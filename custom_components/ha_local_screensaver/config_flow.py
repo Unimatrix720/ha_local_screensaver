@@ -9,7 +9,21 @@ from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResu
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 
-from .const import DEFAULT_KEY, DOMAIN, OPT_CALENDARS, OPT_TABLETS
+from .const import (
+    ACCESS_OPEN,
+    ACCESS_PAIRING,
+    DEFAULT_KEY,
+    DOMAIN,
+    OPT_ACCESS,
+    OPT_CALENDARS,
+    OPT_TABLETS,
+)
+
+ACCESS_OPTIONS = [
+    selector.SelectOptionDict(value=ACCESS_OPEN, label="Open: any device on the home network"),
+    selector.SelectOptionDict(value=ACCESS_PAIRING, label="Pairing: each tablet is approved once"),
+]
+MAX_CODE_TRIES = 5
 
 
 def _slug(name: str) -> str:
@@ -25,11 +39,14 @@ class ScreensaverConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             return self.async_create_entry(
                 title="HA Local Screensaver", data={},
-                options={OPT_CALENDARS: user_input.get(OPT_CALENDARS, []), OPT_TABLETS: {}},
+                options={OPT_CALENDARS: user_input.get(OPT_CALENDARS, []), OPT_TABLETS: {},
+                         OPT_ACCESS: user_input.get(OPT_ACCESS, ACCESS_OPEN)},
             )
         return self.async_show_form(step_id="user", data_schema=vol.Schema({
             vol.Optional(OPT_CALENDARS, default=[]): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="calendar", multiple=True)),
+            vol.Required(OPT_ACCESS, default=ACCESS_OPEN): selector.SelectSelector(selector.SelectSelectorConfig(
+                options=ACCESS_OPTIONS, mode=selector.SelectSelectorMode.LIST)),
         }))
 
     @staticmethod
@@ -39,19 +56,60 @@ class ScreensaverConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class ScreensaverOptionsFlow(OptionsFlow):
-    """Configure: calendars, add a tablet, remove a tablet."""
+    """Configure: calendars, access, add / pair / remove a tablet."""
+
+    _code_tries = 0
 
     def _opts(self) -> dict:
         return {
             OPT_CALENDARS: list(self.config_entry.options.get(OPT_CALENDARS, [])),
             OPT_TABLETS: dict(self.config_entry.options.get(OPT_TABLETS, {})),
+            OPT_ACCESS: self.config_entry.options.get(OPT_ACCESS, ACCESS_OPEN),
         }
 
+    def _mgr(self):
+        return self.hass.data.get(DOMAIN, {}).get("manager")
+
     async def async_step_init(self, user_input=None) -> ConfigFlowResult:
-        menu = ["calendars", "add_tablet"]
-        if self.config_entry.options.get(OPT_TABLETS):
+        menu = ["calendars", "access", "add_tablet"]
+        tablets = self.config_entry.options.get(OPT_TABLETS)
+        if tablets and self.config_entry.options.get(OPT_ACCESS) == ACCESS_PAIRING:
+            menu.append("pair_tablet")
+        if tablets:
             menu.append("remove_tablet")
         return self.async_show_menu(step_id="init", menu_options=menu)
+
+    async def async_step_access(self, user_input=None) -> ConfigFlowResult:
+        opts = self._opts()
+        if user_input is not None:
+            opts[OPT_ACCESS] = user_input[OPT_ACCESS]
+            return self.async_create_entry(data=opts)
+        return self.async_show_form(step_id="access", data_schema=vol.Schema({
+            vol.Required(OPT_ACCESS, default=opts[OPT_ACCESS]): selector.SelectSelector(
+                selector.SelectSelectorConfig(options=ACCESS_OPTIONS, mode=selector.SelectSelectorMode.LIST)),
+        }))
+
+    async def async_step_pair_tablet(self, user_input=None) -> ConfigFlowResult:
+        mgr = self._mgr()
+        if mgr is None:
+            return self.async_abort(reason="not_ready")
+        errors = {}
+        if user_input is not None:
+            req = mgr.approve(user_input["code"])
+            if req:
+                return self.async_abort(reason="paired", description_placeholders={
+                    "name": mgr.tablets.get(req["tablet"], req["tablet"]), "ip": req["ip"]})
+            self._code_tries += 1
+            if self._code_tries >= MAX_CODE_TRIES:
+                return self.async_abort(reason="too_many_tries")
+            errors["code"] = "bad_code"
+        waiting = mgr.pending_list()
+        lines = "\n".join(f"- {mgr.tablets.get(r['tablet'], r['tablet'])} at {r['ip']}" for r in waiting)
+        return self.async_show_form(
+            step_id="pair_tablet", errors=errors,
+            description_placeholders={"waiting": lines or "- none right now. Open the screensaver on the tablet first."},
+            data_schema=vol.Schema({vol.Required("code"): selector.TextSelector()}),
+        )
 
     async def async_step_calendars(self, user_input=None) -> ConfigFlowResult:
         opts = self._opts()
@@ -85,7 +143,7 @@ class ScreensaverOptionsFlow(OptionsFlow):
         if user_input is not None:
             slug = user_input["tablet"]
             opts[OPT_TABLETS].pop(slug, None)
-            mgr = self.hass.data.get(DOMAIN, {}).get("manager")
+            mgr = self._mgr()
             if mgr:
                 mgr.remove_tablet_data(slug)
             return self.async_create_entry(data=opts)

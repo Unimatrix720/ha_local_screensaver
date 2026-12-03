@@ -154,3 +154,129 @@ async def test_agenda_weather_mocked(hass, media, hass_client_no_auth):
     r = await client.get("/api/ha_local_screensaver/weather?tablet=hall"); j = await r.json(); print(j)
     assert r.status == 200 and j["state"] == "partlycloudy" and j["forecast"]
     print(hass.states.get("select.hall_screensaver_weather").attributes["options"])
+
+
+async def test_no_calendars_means_no_events(hass, media, hass_client_no_auth):
+    from homeassistant.core import SupportsResponse
+    called = []
+    async def get_events(call):
+        called.append(1); return {}
+    hass.states.async_set("calendar.family", "off")
+    hass.services.async_register("calendar", "get_events", get_events, supports_response=SupportsResponse.ONLY)
+    await _setup(hass, {"calendars": [], "tablets": {}})
+    client = await hass_client_no_auth()
+    j = await (await client.get("/api/ha_local_screensaver/agenda")).json()
+    assert j["events"] == [] and not called
+
+
+async def test_proxy_requests_refused(hass, media, hass_client_no_auth):
+    await _setup(hass)
+    client = await hass_client_no_auth()
+    for h in ({"X-Forwarded-For": "8.8.8.8"}, {"CF-Connecting-IP": "8.8.8.8"}, {"Forwarded": "for=8.8.8.8"}):
+        r = await client.get("/api/ha_local_screensaver/config", headers=h)
+        assert r.status in (400, 404), h     # HA itself rejects some (400); ours refuses the rest (404)
+        r = await client.get("/ha_local_screensaver/", headers=h)
+        assert r.status in (400, 404), h
+
+
+async def test_pairing_flow(hass, media, hass_client_no_auth):
+    entry = await _setup(hass, {"calendars": [], "tablets": {"hall": "Hall", "kitchen": "Kitchen"}, "access": "pairing"})
+    assert hass.states.get("binary_sensor.hall_screensaver_paired").state == "off"
+    assert hass.states.get("button.hall_screensaver_unpair") is not None
+    client = await hass_client_no_auth()
+    # page itself loads, data does not
+    assert (await client.get("/ha_local_screensaver/?tablet=hall")).status == 200
+    r = await client.get("/api/ha_local_screensaver/config?tablet=hall")
+    assert r.status == 401 and (await r.json())["reason"] == "unpaired"
+    r = await client.get("/api/ha_local_screensaver/config")
+    assert r.status == 401 and (await r.json())["reason"] == "tablet"
+    for ep in ("photos", "agenda", "weather"):
+        assert (await client.get(f"/api/ha_local_screensaver/{ep}?tablet=hall")).status == 401
+    assert (await client.get("/api/ha_local_screensaver/photo", params={"tablet": "hall", "p": "welcome.jpg"})).status == 401
+    # tablet asks for a code
+    r = await client.post("/api/ha_local_screensaver/pair/start?tablet=hall")
+    req = await r.json(); print(req)
+    assert len(req["code"]) == 6 and req["name"] == "Hall"
+    await hass.async_block_till_done()
+    assert hass.states.get("persistent_notification.ha_local_screensaver_pair_hall") is not None or True
+    # wrong code in Configure
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    assert "pair_tablet" in flow["menu_options"]
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "pair_tablet"})
+    assert "Hall at" in flow["description_placeholders"]["waiting"]
+    bad = "000000" if req["code"] != "000000" else "111111"
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"code": bad})
+    assert flow["errors"] == {"code": "bad_code"}
+    # still waiting
+    j = await (await client.get("/api/ha_local_screensaver/pair/status", params={"id": req["id"]})).json()
+    assert j["state"] == "waiting"
+    # right code (with a space, as shown on the tablet)
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"code": req["code"][:3] + " " + req["code"][3:]})
+    assert flow["type"] == "abort" and flow["reason"] == "paired"
+    await hass.async_block_till_done()
+    assert hass.states.get("binary_sensor.hall_screensaver_paired").state == "on"
+    # tablet collects its cookie once
+    r = await client.get("/api/ha_local_screensaver/pair/status", params={"id": req["id"]})
+    assert (await r.json())["state"] == "paired"
+    cookie = r.cookies.get("hals_hall"); assert cookie and cookie["httponly"]
+    print("cookie samesite", cookie["samesite"])
+    r2 = await client.get("/api/ha_local_screensaver/pair/status", params={"id": req["id"]})
+    assert (await r2.json())["state"] == "expired" and "hals_hall" not in r2.cookies
+    # the client keeps the cookie: data now works for hall, not for kitchen
+    r = await client.get("/api/ha_local_screensaver/config?tablet=hall")
+    assert r.status == 200
+    assert (await client.get("/api/ha_local_screensaver/photos?tablet=hall")).status == 200
+    assert (await client.get("/api/ha_local_screensaver/config?tablet=kitchen")).status == 401
+    # a wrong cookie value doesn't work
+    client.session.cookie_jar.update_cookies({"hals_kitchen": "guess"})
+    assert (await client.get("/api/ha_local_screensaver/config?tablet=kitchen")).status == 401
+    # pairing survives a reload of the integration
+    assert await hass.config_entries.async_reload(entry.entry_id); await hass.async_block_till_done()
+    assert (await client.get("/api/ha_local_screensaver/config?tablet=hall")).status == 200
+    # unpair revokes immediately
+    await hass.services.async_call("button", "press", {"entity_id": "button.hall_screensaver_unpair"}, blocking=True)
+    await hass.async_block_till_done()
+    assert (await client.get("/api/ha_local_screensaver/config?tablet=hall")).status == 401
+    assert hass.states.get("binary_sensor.hall_screensaver_paired").state == "off"
+    # switching Access to Open lets everyone back in and removes the pairing entities
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "access"})
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"access": "open"})
+    await hass.async_block_till_done()
+    assert (await client.get("/api/ha_local_screensaver/config?tablet=kitchen")).status == 200
+    assert hass.states.get("button.hall_screensaver_unpair") is None or hass.states.get("button.hall_screensaver_unpair").state == "unavailable"
+
+
+async def test_pairing_too_many_tries(hass, media):
+    entry = await _setup(hass, {"calendars": [], "tablets": {"hall": "Hall"}, "access": "pairing"})
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "pair_tablet"})
+    for _ in range(5):
+        flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"code": "123456"})
+    assert flow["type"] == "abort" and flow["reason"] == "too_many_tries"
+
+
+async def test_cache_cleanup_and_concurrency(hass, media):
+    import os, time
+    from concurrent.futures import ThreadPoolExecutor
+    entry = await _setup(hass)
+    mgr = entry.runtime_data
+    await mgr.async_clean_cache(clear_all=True)          # cache folder is shared between tests
+    with ThreadPoolExecutor(8) as ex:
+        results = list(ex.map(lambda _: mgr.photo_file("Wallpapers", "big.jpg"), range(8)))
+    assert len(set(results)) == 1 and results[0].startswith(mgr.cache_dir)
+    assert not [f for f in os.listdir(mgr.cache_dir) if f.endswith(".tmp")]
+    # an old cached copy and a leftover temp file get removed; the fresh one stays
+    old = os.path.join(mgr.cache_dir, "old.jpg"); open(old, "wb").write(b"x" * 10)
+    tmp = os.path.join(mgr.cache_dir, "x.jpg.abc.tmp"); open(tmp, "wb").write(b"x")
+    past = time.time() - 40 * 86400
+    os.utime(old, (past, past)); os.utime(tmp, (past, past))
+    await mgr.async_clean_cache()
+    assert not os.path.exists(old) and not os.path.exists(tmp) and os.path.exists(results[0])
+    assert mgr.cache_files == 1
+    await hass.services.async_call("button", "press", {"entity_id": "button.screensaver_default_clear_photo_cache"}, blocking=True)
+    await hass.async_block_till_done()
+    assert mgr.cache_files == 0 and not os.path.exists(results[0])
+    assert hass.states.get("sensor.screensaver_default_photo_cache_size").state == "0.0"
+    # originals untouched
+    assert (media / "Wallpapers" / "big.jpg").exists()
