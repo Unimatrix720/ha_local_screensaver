@@ -2,6 +2,9 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.2.1
+- Integration icon (`brand/icon.png` and `icon@2x.png`), shown in Home Assistant 2026.3 and newer.
+
 ## 0.2.0
 - **Access mode:** Open (any device on the home network) or Pairing (each tablet shows a 6-digit code once; approve it under Configure → Pair a tablet). Paired tablets keep an HttpOnly cookie; per-tablet **Unpair** button and **Paired** sensor.
 - Requests that come through a reverse proxy or tunnel are refused, as well as Nabu Casa and outside addresses.

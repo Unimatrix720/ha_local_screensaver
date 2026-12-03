@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  HA Local Screensaver page  -  Version 0.2.0   (served by the HA Local Screensaver integration)
+  HA Local Screensaver page  -  Version 0.2.1   (served by the HA Local Screensaver integration)
   Address for Fully Kiosk's screensaver:
     http://<HA address>/ha_local_screensaver/?tablet=<tablet>     e.g. ?tablet=kitchen
     (no ?tablet= = the Screensaver Default settings)
@@ -112,7 +112,7 @@
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.2.0";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.2.1";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const TABLET = (P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
