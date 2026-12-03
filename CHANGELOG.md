@@ -1,9 +1,20 @@
 # Changelog
 
-Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v1.0.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
+Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
-## 1.0.1
-- First public release as **HA Local Screensaver**.
+## 0.2.0
+- **Access mode:** Open (any device on the home network) or Pairing (each tablet shows a 6-digit code once; approve it under Configure → Pair a tablet). Paired tablets keep an HttpOnly cookie; per-tablet **Unpair** button and **Paired** sensor.
+- Requests that come through a reverse proxy or tunnel are refused, as well as Nabu Casa and outside addresses.
+- No calendars picked now means no calendar is shown (before, it showed all calendars).
+- Photo cache: one resize per photo even when several tablets ask at once, unique temp files, cleanup at startup and every 6 hours (1 GB limit, 30 days unused), **Clear photo cache** button and **Photo cache size** sensor. Large photos that can't be resized are skipped instead of sent full size.
+- Page: 10-second limit on every request and 15 seconds per photo, so a stuck NAS or HA restart can't freeze the slideshow. Settings checks no longer pile up.
+- Fair photo shuffle.
+- Timed events that span several days now show on each day ("All day" in between, "Until 3:00 PM" on the last day).
+- A missing temperature shows "–" instead of 0°.
+- Settings and pairings are saved right away when the integration reloads or HA restarts.
+
+## 0.1.1
+- First test build as **HA Local Screensaver** (pre-release, not for clients yet).
 - Settings as entities on a Default device plus one device per tablet. A tablet follows the Default until you change one of its settings.
 - Calendars are picked in the integration's Configure screen.
 - Photos from any folder in `/media`, including network storage. Large photos are resized before they are sent.

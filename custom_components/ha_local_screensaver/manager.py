@@ -3,13 +3,19 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import hmac
 import logging
 import os
+import secrets
 import shutil
 import tempfile
+import threading
+import time
+import uuid
 from collections.abc import Callable
 from datetime import datetime, timedelta
 
+from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_track_time_interval
@@ -17,13 +23,21 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    ACCESS_OPEN,
+    ACCESS_PAIRING,
+    CACHE_MAX_AGE_DAYS,
+    CACHE_MAX_BYTES,
     DEFAULT_FOLDER,
     DEFAULT_KEY,
     DEFAULT_SETTINGS,
+    OPT_ACCESS,
     OPT_CALENDARS,
     OPT_TABLETS,
+    PAIR_CODE_MINUTES,
+    PAIR_MAX_PENDING,
     PHOTO_EXTENSIONS,
     PHOTO_MAX_SIZE,
+    PHOTO_ORIGINAL_MAX_BYTES,
     SHOWING_TIMEOUT,
 )
 
@@ -49,6 +63,16 @@ class ScreensaverManager:
         self._photo_cache: dict[str, tuple[datetime, list[str]]] = {}
         self._data_cache: dict[str, tuple[datetime, object]] = {}
         self._unsub_timer = None
+        self._unsub_cleanup = None
+        # Pairing: {slug: {"hash", "paired_at", "ip"}}. Only a hash of each tablet's secret is kept.
+        self._pair_store: Store = Store(hass, STORE_VERSION, "ha_local_screensaver.pairing")
+        self.paired: dict[str, dict] = {}
+        self.pending: dict[str, dict] = {}   # pairing requests waiting for approval, by request id
+        # Photo cache bookkeeping (resizing runs in executor threads)
+        self._resize_locks: dict[str, threading.Lock] = {}
+        self._resize_locks_guard = threading.Lock()
+        self.cache_bytes = 0
+        self.cache_files = 0
         self.cache_dir = os.path.join(tempfile.gettempdir(), "ha_local_screensaver_cache")
 
     # ---------------- setup ----------------
@@ -60,6 +84,10 @@ class ScreensaverManager:
     def calendars(self) -> list[str]:
         return list(self.entry.options.get(OPT_CALENDARS, []))
 
+    @property
+    def access(self) -> str:
+        return ACCESS_PAIRING if self.entry.options.get(OPT_ACCESS) == ACCESS_PAIRING else ACCESS_OPEN
+
     async def async_load(self) -> None:
         data = await self._store.async_load() or {}
         self.default.update(data.get("default", {}))
@@ -68,12 +96,24 @@ class ScreensaverManager:
         for slug in self.tablets:
             self.status.setdefault(slug, {"last_seen": None, "showing": False})
             self.tablet_counters.setdefault(slug, {"reload": 0, "next": 0})
+        self.paired = {k: v for k, v in ((await self._pair_store.async_load()) or {}).items() if k in self.tablets}
         await self.hass.async_add_executor_job(self._prepare_media)
         self._unsub_timer = async_track_time_interval(self.hass, self._check_showing, timedelta(seconds=5))
+        # Cache cleanup at startup (in the background) and every 6 hours
+        self.entry.async_create_background_task(self.hass, self.async_clean_cache(), "ha_local_screensaver cache cleanup")
+        self._unsub_cleanup = async_track_time_interval(self.hass, self._scheduled_cleanup, timedelta(hours=6))
 
-    def async_unload(self) -> None:
+    async def async_unload(self) -> None:
         if self._unsub_timer:
             self._unsub_timer()
+        if self._unsub_cleanup:
+            self._unsub_cleanup()
+        # Write now instead of waiting for the delayed save, so a reload or restart never loses a change
+        await self._store.async_save(self._settings_data())
+        await self._pair_store.async_save(self.paired)
+
+    async def _scheduled_cleanup(self, _now=None) -> None:
+        await self.async_clean_cache()
 
     def _media_root(self) -> str | None:
         dirs = self.hass.config.media_dirs or {}
@@ -164,12 +204,108 @@ class ScreensaverManager:
         self.tablet_settings.pop(slug, None)
         self.custom.pop(slug, None)
         self._save()
+        if self.paired.pop(slug, None) is not None:
+            self._save_pairing()
 
     @callback
     def _save(self) -> None:
-        self._store.async_delay_save(
-            lambda: {"default": self.default, "tablets": self.tablet_settings, "custom": self.custom}, 1
+        self._store.async_delay_save(self._settings_data, 1)
+
+    def _settings_data(self) -> dict:
+        return {"default": self.default, "tablets": self.tablet_settings, "custom": self.custom}
+
+    # ---------------- pairing ----------------
+    @callback
+    def _save_pairing(self) -> None:
+        self._pair_store.async_delay_save(lambda: self.paired, 1)
+
+    def is_paired(self, slug: str) -> bool:
+        return slug in self.paired
+
+    def check_secret(self, slug: str, secret: str | None) -> bool:
+        """True if this browser holds the secret the tablet got when it was paired."""
+        rec = self.paired.get(slug)
+        if not rec or not secret:
+            return False
+        digest = hashlib.sha256(secret.encode()).hexdigest()
+        return hmac.compare_digest(digest, rec["hash"])
+
+    def _drop_expired(self) -> None:
+        now = time.monotonic()
+        for pid in [p for p, r in self.pending.items() if r["expires"] < now]:
+            self.pending.pop(pid, None)
+
+    @callback
+    def pair_start(self, slug: str, ip: str) -> dict | None:
+        """A tablet asks to pair. Returns its request id and the code to show, or None if too busy."""
+        self._drop_expired()
+        # One waiting request per tablet and per address: a new one replaces the old
+        for pid in [p for p, r in self.pending.items() if r["tablet"] == slug or r["ip"] == ip]:
+            self.pending.pop(pid, None)
+        if len(self.pending) >= PAIR_MAX_PENDING:
+            return None
+        used = {r["code"] for r in self.pending.values()}
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        while code in used:
+            code = f"{secrets.randbelow(1_000_000):06d}"
+        pid = secrets.token_urlsafe(24)
+        expires_in = PAIR_CODE_MINUTES * 60
+        self.pending[pid] = {"tablet": slug, "code": code, "ip": ip,
+                             "expires": time.monotonic() + expires_in, "secret": None}
+        name = self.tablets.get(slug, slug)
+        persistent_notification.async_create(
+            self.hass,
+            (f"A screensaver at {ip} is asking to pair as **{name}**. If that's your tablet, go to "
+             "Settings → Devices & services → HA Local Screensaver → Configure → Pair a tablet, "
+             f"and enter the code shown on its screen. The code expires in {PAIR_CODE_MINUTES} minutes."),
+            title=f"{name} tablet wants to pair",
+            notification_id=f"ha_local_screensaver_pair_{slug}",
         )
+        return {"id": pid, "code": code, "expires_in": expires_in}
+
+    def pending_list(self) -> list[dict]:
+        self._drop_expired()
+        return [r for r in self.pending.values() if r["secret"] is None]
+
+    @callback
+    def approve(self, code: str) -> dict | None:
+        """Approve the waiting request with this code. Returns the request, or None if no match."""
+        self._drop_expired()
+        code = "".join(ch for ch in str(code) if ch.isdigit())
+        for req in self.pending.values():
+            if req["secret"] is None and hmac.compare_digest(req["code"], code):
+                secret = secrets.token_urlsafe(32)          # 256-bit secret, only ever sent to this tablet
+                req["secret"] = secret
+                req["expires"] = time.monotonic() + 120     # tablet collects it within 2 minutes
+                self.paired[req["tablet"]] = {
+                    "hash": hashlib.sha256(secret.encode()).hexdigest(),
+                    "paired_at": dt_util.utcnow().isoformat(),
+                    "ip": req["ip"],
+                }
+                self._save_pairing()
+                persistent_notification.async_dismiss(self.hass, f"ha_local_screensaver_pair_{req['tablet']}")
+                self._notify(req["tablet"])
+                return req
+        return None
+
+    @callback
+    def pair_collect(self, pid: str) -> tuple[str, str | None, str | None]:
+        """The tablet checks on its request: ('waiting'|'expired'|'paired', slug, secret)."""
+        self._drop_expired()
+        req = self.pending.get(pid)
+        if not req:
+            return "expired", None, None
+        if req["secret"] is None:
+            return "waiting", req["tablet"], None
+        self.pending.pop(pid, None)                        # the secret is handed over only once
+        return "paired", req["tablet"], req["secret"]
+
+    @callback
+    def unpair(self, slug: str) -> None:
+        if self.paired.pop(slug, None) is not None:
+            self._save_pairing()
+            self.tablet_counters.setdefault(slug, {"reload": 0, "next": 0})["reload"] += 1
+            self._notify(slug)
 
     # ---------------- tablet status ----------------
     @callback
@@ -275,12 +411,39 @@ class ScreensaverManager:
             return None
         if not src.lower().endswith(PHOTO_EXTENSIONS):
             return None
-        stat = os.stat(src)
+        try:
+            stat = os.stat(src)
+        except OSError:
+            return None                                       # NAS went away mid-request
         key = hashlib.sha1(f"{src}|{stat.st_mtime}|{stat.st_size}".encode()).hexdigest()
         os.makedirs(self.cache_dir, exist_ok=True)
         dest = os.path.join(self.cache_dir, key + ".jpg")
-        if os.path.isfile(dest):
+        if self._use_cached(dest):
             return dest
+        # Only one thread resizes a given photo; others wait and then reuse its result
+        with self._resize_locks_guard:
+            lock = self._resize_locks.setdefault(key, threading.Lock())
+        with lock:
+            try:
+                if self._use_cached(dest):
+                    return dest
+                return self._resize(src, dest, stat.st_size)
+            finally:
+                with self._resize_locks_guard:
+                    self._resize_locks.pop(key, None)
+
+    @staticmethod
+    def _use_cached(dest: str) -> bool:
+        if not os.path.isfile(dest):
+            return False
+        try:
+            os.utime(dest)                                    # mark as recently used for cleanup
+        except OSError:
+            pass
+        return True
+
+    def _resize(self, src: str, dest: str, size: int) -> str | None:
+        tmp = f"{dest}.{uuid.uuid4().hex}.tmp"                # unique per attempt, then moved into place
         try:
             from PIL import Image, ImageOps  # imported here so HA starts even if Pillow is slow to load
 
@@ -289,13 +452,59 @@ class ScreensaverManager:
                 im.thumbnail(PHOTO_MAX_SIZE)
                 if im.mode != "RGB":
                     im = im.convert("RGB")
-                tmp = dest + ".tmp"
                 im.save(tmp, "JPEG", quality=85, optimize=True)
-                os.replace(tmp, dest)
+            os.replace(tmp, dest)
             return dest
         except Exception as err:  # noqa: BLE001 - a bad photo must never break the page
             _LOGGER.debug("Could not resize %s: %s", src, err)
-            return src
+            # Small originals are still fine to send; big ones are skipped so the tablet doesn't choke
+            return src if size <= PHOTO_ORIGINAL_MAX_BYTES else None
+        finally:
+            if os.path.exists(tmp):
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+
+    # ---------------- photo cache cleanup ----------------
+    async def async_clean_cache(self, clear_all: bool = False) -> None:
+        await self.hass.async_add_executor_job(self._clean_cache, clear_all)
+        self._notify(DEFAULT_KEY)
+
+    def _clean_cache(self, clear_all: bool = False) -> None:
+        """Remove leftovers, copies unused for 30 days, then oldest-used until under the size limit.
+        Only touches the integration's own cache folder, never the original photos."""
+        if not os.path.isdir(self.cache_dir):
+            self.cache_bytes = self.cache_files = 0
+            return
+        now = time.time()
+        files = []
+        for name in os.listdir(self.cache_dir):
+            path = os.path.join(self.cache_dir, name)
+            try:
+                st = os.stat(path)
+            except OSError:
+                continue
+            stale_tmp = name.endswith(".tmp") and now - st.st_mtime > 3600
+            too_old = now - st.st_mtime > CACHE_MAX_AGE_DAYS * 86400
+            if clear_all or stale_tmp or too_old:
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+                continue
+            if name.endswith(".jpg"):
+                files.append((st.st_mtime, st.st_size, path))
+        total = sum(f[1] for f in files)
+        files.sort()                                          # oldest-used first
+        while files and total > CACHE_MAX_BYTES:
+            _m, size, path = files.pop(0)
+            try:
+                os.remove(path)
+                total -= size
+            except OSError:
+                pass
+        self.cache_bytes, self.cache_files = total, len(files)
 
     # ---------------- calendar + weather ----------------
     async def async_agenda(self, days: int) -> dict:
@@ -303,7 +512,7 @@ class ScreensaverManager:
         cached = self._data_cache.get(cache_key)
         if cached and (dt_util.utcnow() - cached[0]).total_seconds() < 60:
             return cached[1]
-        cals = self.calendars or sorted(self.hass.states.async_entity_ids("calendar"))
+        cals = self.calendars                         # none picked = no calendar data is shared
         start = dt_util.start_of_local_day()
         end = start + timedelta(days=days)
         events: list[dict] = []

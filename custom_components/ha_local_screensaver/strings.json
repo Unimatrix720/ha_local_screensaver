@@ -3,11 +3,16 @@
     "step": {
       "user": {
         "title": "HA Local Screensaver",
-        "description": "Pick the calendars to show on the screensaver. You can change this later under Configure.",
-        "data": { "calendars": "Calendars" }
+        "description": "Pick the calendars to show (none = no calendar), and who can open the screensaver. You can change both later under Configure.",
+        "data": {
+          "calendars": "Calendars",
+          "access": "Access"
+        }
       }
     },
-    "abort": { "single_instance_allowed": "HA Local Screensaver is already set up." }
+    "abort": {
+      "single_instance_allowed": "HA Local Screensaver is already set up."
+    }
   },
   "options": {
     "step": {
@@ -15,28 +20,56 @@
         "title": "HA Local Screensaver",
         "menu_options": {
           "calendars": "Choose calendars",
+          "access": "Access: open or pairing",
           "add_tablet": "Add a tablet",
+          "pair_tablet": "Pair a tablet",
           "remove_tablet": "Remove a tablet"
         }
       },
       "calendars": {
         "title": "Calendars",
-        "description": "Calendars shown on every tablet. Leave empty to show all calendars.",
-        "data": { "calendars": "Calendars" }
+        "description": "Calendars shown on every tablet. Leave empty to show no calendar.",
+        "data": {
+          "calendars": "Calendars"
+        }
       },
       "add_tablet": {
         "title": "Add a tablet",
-        "description": "Name it after the room, e.g. Kitchen. It starts out following Screensaver Default. Its screensaver address is http://<HA address>/ha_local_screensaver/?tablet=<name in lowercase, spaces as _>",
-        "data": { "name": "Tablet name" }
+        "description": "Name it after the room, e.g. Kitchen. It starts out following Screensaver Default. Its screensaver address is http://<HA address>/ha_local_screensaver/?tablet=<name in lowercase, spaces as _>. If Access is Pairing, open that address on the tablet and then use Pair a tablet.",
+        "data": {
+          "name": "Tablet name"
+        }
       },
       "remove_tablet": {
         "title": "Remove a tablet",
-        "data": { "tablet": "Tablet" }
+        "data": {
+          "tablet": "Tablet"
+        }
+      },
+      "access": {
+        "title": "Access",
+        "description": "Open: any device on your home network can open a tablet's screensaver address. Pairing: each tablet shows a 6-digit code the first time; enter it under Pair a tablet. The tablet then stays paired until you press its Unpair button. Both only work on the home network, never from outside.",
+        "data": {
+          "access": "Access"
+        }
+      },
+      "pair_tablet": {
+        "title": "Pair a tablet",
+        "description": "Enter the 6-digit code shown on the tablet's screen.\n\nWaiting to pair:\n{waiting}",
+        "data": {
+          "code": "Code"
+        }
       }
     },
     "error": {
       "invalid_name": "Use letters or numbers in the name.",
-      "already_exists": "There is already a tablet with that name."
+      "already_exists": "There is already a tablet with that name.",
+      "bad_code": "That code doesn't match a tablet waiting to pair. Check the tablet's screen; codes expire after 5 minutes."
+    },
+    "abort": {
+      "paired": "{name} ({ip}) is paired. Its screensaver starts within a few seconds.",
+      "too_many_tries": "Too many wrong codes. Open Configure again to retry.",
+      "not_ready": "HA Local Screensaver isn't running yet."
     }
   }
 }

@@ -1,6 +1,6 @@
 # HA Local Screensaver
 
-**Version 1.0.1**
+**Version 0.2.0**
 
 A free, local screensaver for wall tablets running Fully Kiosk Browser. It shows rotating photos, a clock, the weather and a calendar agenda. Every setting is a Home Assistant entity, so you can change it from a dashboard or an automation.
 
@@ -15,14 +15,16 @@ A free, local screensaver for wall tablets running Fully Kiosk Browser. It shows
 - The clock can float over the photo or sit at the top of the cards. There are 4 clock styles: Shadow, Darker shadow, Glow and Panel.
 - The whole page shifts by 1–2 pixels every hour to prevent screen burn-in.
 - Tablets update themselves. When the integration is updated, open screensavers reload on their own.
-- **Home network only.** The page and its data refuse requests that come through Nabu Casa or from outside your network. No tokens or passwords are stored on the tablet or in the URL.
+- **Home network only.** The page and its data refuse requests that come through Nabu Casa, a reverse proxy, a tunnel or from outside your network. No tokens or passwords are stored in the URL.
+- **Open or Pairing access.** Open lets any device on your home network show a tablet's screensaver. Pairing makes each tablet show a 6-digit code once, which you approve in Home Assistant.
+- Built to run for months: every request and photo has a time limit, so a stuck NAS or an HA restart never freezes the screen.
 
 ## Install (HACS)
 
 1. In HACS, open the **⋮** menu and choose **Custom repositories**.
 2. Add `https://github.com/Unimatrix720/ha_local_screensaver` with the category **Integration**.
 3. Find **HA Local Screensaver** in HACS, download it, and restart Home Assistant.
-4. Go to **Settings → Devices & services → Add integration → HA Local Screensaver**. Pick the calendars to show.
+4. Go to **Settings → Devices & services → Add integration → HA Local Screensaver**. Pick the calendars to show (none picked = no calendar is shown) and the Access mode.
 
 On first start it creates `/media/Screensaver` and puts a sample photo in it.
 
@@ -38,7 +40,17 @@ http://<HA address>:8123/ha_local_screensaver/?tablet=hall
 
 The `tablet=` value is the name in lower case, with spaces replaced by `_` (for example, `Master Bedroom` becomes `master_bedroom`).
 
-Use the local address (IP or `homeassistant.local`), not the Nabu Casa address.
+Use HA's own local address (IP or `homeassistant.local`), not the Nabu Casa address, and not an address that goes through a reverse proxy such as NGINX. Requests that arrive through a proxy are refused.
+
+## Access: Open or Pairing
+
+Change it under **Configure → Access**.
+
+- **Open** (default): any device on the home network can load a tablet's screensaver address. Good for most homes.
+- **Pairing**: the first time a tablet opens its address it shows a 6-digit code, and HA shows a notification. Go to **Configure → Pair a tablet** and enter the code. The tablet gets a secret cookie (HttpOnly, never in the URL or Fully's settings) and stays paired through reboots and HA restarts.
+  - To revoke a tablet, press its **Unpair** button. It goes back to showing a code.
+  - Fully's **Clear Web Cache** is fine. **Clear Cookies**, **Clear Web Storage** or reinstalling Fully means pairing that tablet again.
+  - Codes expire after 5 minutes. After 5 wrong codes, Configure closes and you start again.
 
 ## Default and custom settings
 
@@ -65,6 +77,10 @@ The **Screensaver Default** device holds the settings every tablet uses.
 | Photo count | all | How many photos are in the folder |
 | Next photo / Reload page | all | Buttons. On the Default device they act on all tablets |
 | Refresh folder list | Default | Rescans `/media` for new folders |
+| Clear photo cache | Default | Deletes the resized copies (never your photos); they're re-made as needed |
+| Photo cache size | Default | Size of the resized copies. Kept under 1 GB; copies unused for 30 days are removed |
+| Unpair | tablets (Pairing only) | Revokes the tablet's pairing right away |
+| Paired | tablets (Pairing only) | On when the tablet is paired; shows when and from which address |
 | Custom settings | tablets | On when the tablet has its own settings |
 | Showing | tablets | On while the screensaver is open on that tablet |
 | Last seen | tablets | Last time the tablet checked in |

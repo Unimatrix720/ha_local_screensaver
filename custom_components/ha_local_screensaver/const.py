@@ -1,7 +1,7 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "1.0.1"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.2.0"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
 PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button"]
 
@@ -11,6 +11,9 @@ DEFAULT_FOLDER = "Screensaver"
 # Options stored on the config entry (set in Configure)
 OPT_CALENDARS = "calendars"
 OPT_TABLETS = "tablets"      # {slug: display name}
+OPT_ACCESS = "access"        # ACCESS_OPEN or ACCESS_PAIRING
+ACCESS_OPEN = "open"         # any device on the home network can open a tablet's screensaver
+ACCESS_PAIRING = "pairing"   # each tablet must be paired once (code on screen, approved in Configure)
 
 # Select option labels (these are also what automations see)
 CARD_SIDE = ["Right", "Left"]
@@ -35,4 +38,11 @@ DEFAULT_SETTINGS = {
 
 PHOTO_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp")
 PHOTO_MAX_SIZE = (2400, 1440)   # served photos are shrunk to fit this (tablets are 1200 px tall)
+PHOTO_ORIGINAL_MAX_BYTES = 5 * 1024 * 1024   # if a photo can't be resized, send the original only below this size
+CACHE_MAX_BYTES = 1024 * 1024 * 1024         # resized-photo cache limit (oldest-used removed first)
+CACHE_MAX_AGE_DAYS = 30                       # cached copies not used for this long are removed
+PAIR_CODE_MINUTES = 5                         # how long a pairing code on the tablet stays valid
+PAIR_MAX_PENDING = 10                         # most pairing requests waiting at once
+COOKIE_PREFIX = "hals_"                       # pairing cookie name = hals_<tablet>
+COOKIE_MAX_AGE = 10 * 365 * 24 * 3600         # pairing lasts until you unpair the tablet
 SHOWING_TIMEOUT = 20            # seconds without a check-in before "Showing" turns off
