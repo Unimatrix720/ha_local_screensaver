@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<!--
+  HA Local Screensaver page  -  Version 1.0.1   (served by the HA Local Screensaver integration)
+  Address for Fully Kiosk's screensaver:
+    http://<HA address>/ha_local_screensaver/?tablet=<tablet>     e.g. ?tablet=kitchen
+    (no ?tablet= = the Screensaver Default settings)
+  Home network only. No login or token: the integration hands the page its photos, calendar and weather.
+  Settings live in HA as entities on the "Screensaver Default" and "<Tablet> Screensaver" devices
+  and apply within ~5 seconds.  ?demo=1 shows sample data (layout preview, no HA needed).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Screensaver</title>
+<style>
+  :root { --cards: 32vw; --gap: 2.2vw; --pad: 3vh; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { background: #000; }
+  body { transition: transform 2s ease; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #000; color: #fff;
+    font-family: Roboto, "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; cursor: none; }
+
+  .bg { position: absolute; inset: -6%; background-size: cover; background-position: center;
+    filter: blur(40px) brightness(.45) saturate(1.2); opacity: 0; transition: opacity 2.5s ease; }
+  .bg.show { opacity: 1; }
+
+  /* Photo area (and the clock layer on top of it) sit opposite the cards */
+  .zone { position: absolute; top: var(--pad); bottom: var(--pad);
+    left: var(--pad); right: calc(var(--cards) + var(--gap) * 2); }
+  .side-left .zone { left: calc(var(--cards) + var(--gap) * 2); right: var(--pad); }
+  .nocards .zone { left: var(--pad); right: var(--pad); }
+  #photos img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+    opacity: 0; transition: opacity 2.5s ease; filter: drop-shadow(0 6px 24px rgba(0,0,0,.55)); }
+  #photos img.show { opacity: 1; }
+  #clockzone { pointer-events: none; z-index: 2; }
+
+  #side { position: absolute; top: var(--pad); bottom: var(--pad); right: var(--gap); width: var(--cards);
+    display: flex; flex-direction: column; gap: 1.6vh; }
+  .side-left #side { right: auto; left: var(--gap); }
+  .card { background: rgba(14, 18, 28, .58); border: 1px solid rgba(255,255,255,.08);
+    border-radius: 1.4vw; padding: 2.2vh 1.6vw; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+
+  #clock { order: 0; padding-top: 1.6vh; padding-bottom: 1.8vh; }
+  #time { font-size: 9vh; font-weight: 300; line-height: 1; letter-spacing: -.02em; }
+  #time small { font-size: 3.2vh; font-weight: 400; margin-left: .5vw; letter-spacing: 0; opacity: .85; }
+  #date { font-size: 2.9vh; margin-top: .9vh; color: #d6dde8; }
+
+  /* Clock over the photo: 4 styles */
+  #clockzone #clock { position: absolute; top: 1.5vh; left: 1.5vw; background: none; border: 0; padding: 0;
+    backdrop-filter: none; -webkit-backdrop-filter: none;
+    text-shadow: 0 2px 14px rgba(0,0,0,.85), 0 0 3px rgba(0,0,0,.6); }
+  .cs2 #clockzone #clock { text-shadow: 0 1px 3px rgba(0,0,0,1), 0 0 10px rgba(0,0,0,.9), 0 0 26px rgba(0,0,0,.75); }
+  .cs3 #clockzone #clock::before { content: ""; position: absolute; left: -4vw; top: -5vh; z-index: -1;
+    width: calc(100% + 10vw); height: calc(100% + 10vh);
+    background: radial-gradient(ellipse at 40% 50%, rgba(0,0,0,.62) 0%, rgba(0,0,0,.4) 40%, transparent 70%); }
+  .cs4 #clockzone #clock { background: rgba(10,14,22,.42); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    padding: 1.4vh 1.4vw 1.6vh; border-radius: 1.4vw; }
+  /* Cards on the left: the clock moves to the far right edge (mirror of cards-right) */
+  .side-left #clockzone #clock { left: auto; right: 1.5vw; text-align: right; }
+  .side-left.cs3 #clockzone #clock::before { left: auto; right: -4vw;
+    background: radial-gradient(ellipse at 60% 50%, rgba(0,0,0,.62) 0%, rgba(0,0,0,.4) 40%, transparent 70%); }
+
+  #weather { order: 1; flex: 0 0 auto; padding-top: 1.6vh; padding-bottom: 1.6vh; }
+  #agenda { order: 2; flex: 0 1 auto; min-height: 0; overflow: hidden; position: relative; }
+  .cal-first #weather { order: 2; } .cal-first #agenda { order: 1; }
+  .now { display: flex; align-items: center; gap: 1.2vw; }
+  .now svg { width: 5.5vh; height: 5.5vh; flex: 0 0 auto; }
+  .temp { font-size: 4.6vh; font-weight: 300; line-height: 1; }
+  .cond { font-size: 2.3vh; } .hilo { font-size: 1.9vh; color: #b5c2d2; margin-top: .4vh; }
+  .fc { display: flex; justify-content: space-between; margin-top: 1.1vh; text-align: center; }
+  .fc div { font-size: 1.8vh; color: #b5c2d2; } .fc b { display: block; color: #fff; font-weight: 500; font-size: 2.1vh; }
+  .fc svg { width: 3vh; height: 3vh; display: block; margin: .3vh auto; }
+
+  #agenda.fade::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 6vh;
+    background: linear-gradient(transparent, rgba(14,18,28,.95)); border-radius: 0 0 1.4vw 1.4vw; }
+  .h { font-size: 1.9vh; font-weight: 500; text-transform: uppercase; letter-spacing: .14em; color: #8fc9e3; margin-bottom: 1.2vh; }
+  .day { margin-top: 1.4vh; } .day:first-of-type { margin-top: 0; }
+  .dname { font-size: 2.3vh; font-weight: 500; color: #fff; display: flex; justify-content: space-between;
+    border-bottom: 1px solid rgba(255,255,255,.12); padding-bottom: .5vh; margin-bottom: .6vh; }
+  .dname span { color: #9fb0c3; font-weight: 400; font-size: 2vh; }
+  .day.today .dname { color: #8fc9e3; }
+  .ev { display: flex; gap: .9vw; align-items: baseline; font-size: 2.2vh; padding: .45vh 0; }
+  .ev .t { flex: 0 0 7.2vw; color: #b5c2d2; font-size: 1.9vh; white-space: nowrap; }
+  .ev .dot { flex: 0 0 auto; width: 1vh; height: 1vh; border-radius: 50%; transform: translateY(-.15vh); }
+  .ev .s { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ev.past { opacity: .4; }
+  .none { font-size: 2vh; color: #9fb0c3; padding: .3vh 0; }
+
+  .hidden { display: none !important; }
+  #status { position: absolute; left: var(--pad); bottom: 1vh; font-size: 1.5vh; color: rgba(255,255,255,.45); z-index: 3; }
+</style>
+</head>
+<body>
+<div class="bg" id="bg0"></div><div class="bg" id="bg1"></div>
+<div class="zone" id="photos"><img id="img0" alt=""><img id="img1" alt=""></div>
+<div class="zone" id="clockzone"></div>
+<div id="side">
+  <div class="card" id="clock"><div id="time"></div><div id="date"></div></div>
+  <div class="card" id="weather"><div id="wx"></div></div>
+  <div class="card" id="agenda"><div class="h">Calendar</div><div id="days"></div></div>
+</div>
+<div id="status"></div>
+
+<script>
+"use strict";
+const PAGE_VERSION = "1.0.1";   // keep in step with the integration's VERSION
+const P = new URLSearchParams(location.search);
+const TABLET = (P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
+const DEMO = P.get("demo") === "1";
+const API = "/api/ha_local_screensaver/";
+const q = extra => "?" + new URLSearchParams(Object.assign(TABLET ? { tablet: TABLET } : {}, extra || {})).toString();
+const CAL_COLORS = ["#4f8df7", "#f2b33d", "#58c98a", "#e2679b", "#a98bf5"];
+const $ = id => document.getElementById(id);
+const status = { set(k, msg) { this[k] = msg; $("status").textContent = Object.values(this).filter(v => typeof v === "string" && v).join("  ·  "); } };
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const num = v => { const n = Math.round(+v); return isFinite(n) ? n : "–"; };
+const safe = f => () => Promise.resolve().then(f).catch(() => {});
+
+/* Reload only when HA answers with the page, so a reload during an HA restart
+   never leaves Fully on an error screen. Otherwise keep the current screen and retry every 30 s. */
+let reloading = false;
+async function safeReload() {
+  if (DEMO) { location.reload(); return; }
+  if (reloading) return;
+  reloading = true;
+  for (;;) {
+    try {
+      const r = await fetch(location.href, { cache: "reload" });
+      if (r.ok && (await r.text()).includes("PAGE_VERSION")) { location.reload(); return; }
+    } catch (e) { /* HA still down */ }
+    await new Promise(ok => setTimeout(ok, 30000));
+  }
+}
+
+async function getJSON(path, extra) {
+  const r = await fetch(API + path + q(extra), { cache: "no-store" });
+  if (r.status === 404) throw new Error("local");
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+
+/* ---------------- Settings (polled every 5 s; this is also the tablet's check-in) ---------------- */
+let S = null, counters = null;
+const DEMO_S = { card_side: P.get("side") === "left" ? "left" : "right", show_clock: P.get("clock") !== "0",
+  show_weather: P.get("weather") !== "0", show_calendar: P.get("calendar") !== "0",
+  clock_over_photo: P.get("clock_pos") !== "cards", clock_style: +(P.get("clock_style") || 3),
+  weather_first: P.get("order") !== "calendar", card_width: +(P.get("cards") || 32), interval: 60, days: 7, folder: "", weather: "" };
+
+async function pollSettings() {
+  let n, c;
+  if (DEMO) { n = DEMO_S; c = { reload: 0, next: 0 }; }
+  else {
+    try {
+      const r = await getJSON("config");
+      if (r.version && r.version !== PAGE_VERSION) { safeReload(); return; }   // integration was updated
+      n = r.settings; c = { reload: r.reload, next: r.next };
+      status.set("conn", "");
+    } catch (e) {
+      status.set("conn", e.message === "local" ? "This screensaver only works on your home network" : "Can't reach Home Assistant - retrying");
+      return;
+    }
+  }
+  const prev = S; S = n;
+  if (counters && c.reload !== counters.reload) { safeReload(); return; }
+  if (counters && c.next !== counters.next) safe(() => Photos.show())();
+  counters = c;
+  applyLayout();
+  if (!prev) return;
+  if (prev.folder !== n.folder) { Photos.queue = []; safe(() => Photos.refreshList().then(() => Photos.show()))(); }
+  if (prev.interval !== n.interval) Photos.schedule();
+  if (prev.days !== n.days || (!prev.show_calendar && n.show_calendar)) safe(loadAgenda)();
+  if (prev.weather !== n.weather || (!prev.show_weather && n.show_weather)) safe(loadWeather)();
+}
+
+function applyLayout() {
+  const b = document.body.classList, cardsShown = S.show_weather || S.show_calendar;
+  document.documentElement.style.setProperty("--cards", Math.min(60, Math.max(15, S.card_width)) + "vw");
+  b.toggle("side-left", S.card_side === "left");
+  b.toggle("cal-first", !S.weather_first);
+  b.toggle("nocards", !cardsShown);
+  [1, 2, 3, 4].forEach(i => b.toggle("cs" + i, S.clock_style === i));
+  $("weather").classList.toggle("hidden", !S.show_weather);
+  $("agenda").classList.toggle("hidden", !S.show_calendar);
+  $("clock").classList.toggle("hidden", !S.show_clock);
+  // Clock over the photo, or as the top card
+  const overPhoto = S.clock_over_photo || !cardsShown;
+  const home = overPhoto ? $("clockzone") : $("side");
+  if ($("clock").parentElement !== home) home.prepend($("clock"));
+  $("clock").classList.toggle("card", !overPhoto);
+  fitAgenda();
+}
+
+/* ---------------- Photos ---------------- */
+const Photos = {
+  list: [], queue: [], layer: 0, current: null, timer: null,
+  async refreshList() {
+    if (DEMO) { this.list = (P.get("photos") || "").split(",").filter(Boolean); return; }
+    try { this.list = (await getJSON("photos")).photos || []; status.set("photos", this.list.length ? "" : "No photos in the folder"); }
+    catch (e) { status.set("photos", "Can't read the photo folder"); }
+    this.queue = this.queue.filter(p => this.list.includes(p));
+  },
+  next() {
+    if (!this.queue.length) {
+      this.queue = this.list.slice().sort(() => Math.random() - 0.5);
+      if (this.queue.length > 1 && this.queue[0] === this.current) this.queue.push(this.queue.shift());
+    }
+    return this.queue.shift();
+  },
+  url(p) { return DEMO ? p : API + "photo" + q({ p }); },
+  schedule() {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.show().finally(() => this.schedule()), Math.max(5, (S && S.interval) || 60) * 1000);
+  },
+  async show() {
+    if (!this.list.length) return;
+    for (let tries = 0; tries < Math.min(5, this.list.length); tries++) {
+      const p = this.next(), src = this.url(p);
+      try {
+        await new Promise((ok, bad) => { const t = new Image(); t.onload = ok; t.onerror = bad; t.src = src; });
+        const n = 1 - this.layer, img = $("img" + n), bg = $("bg" + n);
+        img.src = src; bg.style.backgroundImage = `url("${src.replace(/["\\\n]/g, encodeURIComponent)}")`;
+        img.classList.add("show"); bg.classList.add("show");
+        $("img" + this.layer).classList.remove("show"); $("bg" + this.layer).classList.remove("show");
+        const old = this.layer; this.layer = n; this.current = p;
+        setTimeout(() => { if (this.layer !== old) { $("img" + old).removeAttribute("src"); $("bg" + old).style.backgroundImage = ""; } }, 3000);
+        return;
+      } catch (e) { /* bad or missing file: try the next one */ }
+    }
+  },
+};
+
+/* ---------------- Clock ---------------- */
+function tickClock() {
+  const d = new Date();
+  const t = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).split(" ");
+  $("time").innerHTML = esc(t[0]) + (t[1] ? `<small>${esc(t[1])}</small>` : "");
+  $("date").textContent = d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
+}
+
+/* ---------------- Agenda ---------------- */
+const dayKey = d => d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+const parseDate = s => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+async function loadAgenda() {
+  if (!S || !S.show_calendar) return;
+  const days = S.days || 7;
+  const start = new Date(); start.setHours(0, 0, 0, 0);
+  const end = new Date(start); end.setDate(end.getDate() + days);
+  let events;
+  if (DEMO) events = demoEvents(start);
+  else {
+    try { events = (await getJSON("agenda")).events || []; status.set("cal", ""); }
+    catch (e) { status.set("cal", "Calendar unavailable"); return; }
+  }
+  const byDay = {};
+  for (let i = 0; i < days; i++) { const d = new Date(start); d.setDate(d.getDate() + i); byDay[dayKey(d)] = { date: d, items: [] }; }
+  for (const e of events) {
+    const s = e.all_day ? parseDate(e.start) : new Date(e.start);
+    const f = e.all_day ? parseDate(e.end) : new Date(e.end);
+    if (e.all_day) f.setDate(f.getDate() - 1);               // all-day end date is exclusive
+    for (let d = new Date(Math.max(s, start)); d <= f && d < end; d.setDate(d.getDate() + 1)) {
+      const k = dayKey(d); if (!byDay[k]) continue;
+      byDay[k].items.push({ allDay: e.all_day, s, f: e.all_day ? null : new Date(e.end), title: e.title, c: e.cal || 0 });
+      if (!e.all_day) break;
+      d.setHours(0, 0, 0, 0);
+    }
+  }
+  const now = new Date(), fmt = d => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  let html = "";
+  Object.values(byDay).forEach((day, i) => {
+    if (i > 0 && !day.items.length) return;
+    day.items.sort((a, b) => (b.allDay - a.allDay) || (a.s - b.s));
+    const label = i === 0 ? "Today" : i === 1 ? "Tomorrow" : day.date.toLocaleDateString([], { weekday: "long" });
+    html += `<div class="day${i === 0 ? " today" : ""}"><div class="dname">${esc(label)}<span>${esc(day.date.toLocaleDateString([], { month: "short", day: "numeric" }))}</span></div>`;
+    if (!day.items.length) html += `<div class="none">Nothing scheduled</div>`;
+    for (const ev of day.items) {
+      const past = !ev.allDay && ev.f < now;
+      html += `<div class="ev${past ? " past" : ""}"><span class="t">${ev.allDay ? "All day" : esc(fmt(ev.s))}</span>` +
+              `<span class="dot" style="background:${CAL_COLORS[(+ev.c || 0) % CAL_COLORS.length]}"></span><span class="s">${esc(ev.title)}</span></div>`;
+    }
+    html += `</div>`;
+  });
+  $("days").innerHTML = html;
+  fitAgenda();
+}
+function fitAgenda() {
+  const a = $("agenda"), side = $("side");
+  a.style.maxHeight = "none"; a.classList.remove("fade");
+  if (!S || !S.show_calendar) return;
+  const gap = parseFloat(getComputedStyle(side).gap) || 0;
+  let used = 0;
+  for (const id of ["clock", "weather"]) {
+    const el = $(id);
+    if (el.parentElement === side && !el.classList.contains("hidden")) used += el.offsetHeight + gap;
+  }
+  const room = side.clientHeight - used;
+  if (a.scrollHeight > room) { a.style.maxHeight = room + "px"; a.classList.add("fade"); }
+}
+
+/* ---------------- Weather ---------------- */
+const ICON = {
+  sun: '<circle cx="12" cy="12" r="4.5" fill="#ffd25e"/><g stroke="#ffd25e" stroke-width="1.6" stroke-linecap="round"><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></g>',
+  moon: '<path d="M15.5 3.5a8.5 8.5 0 1 0 5 14.6A7 7 0 0 1 15.5 3.5z" fill="#d9e2f2"/>',
+  cloud: '<path d="M7 18.5h10.2a4.3 4.3 0 0 0 .6-8.6 5.6 5.6 0 0 0-10.8 1.6A3.6 3.6 0 0 0 7 18.5z" fill="#e6ebf3"/>',
+  rain: '<g stroke="#7fb8ff" stroke-width="1.6" stroke-linecap="round"><path d="M9 20l-1 2.2M13 20l-1 2.2M17 20l-1 2.2"/></g>',
+  snow: '<g fill="#ffffff"><circle cx="8.5" cy="21" r="1"/><circle cx="12.5" cy="22" r="1"/><circle cx="16.5" cy="21" r="1"/></g>',
+  bolt: '<path d="M12.5 16.5l-2.5 4h2.4l-1 3.3 3.6-4.6h-2.5l1.2-2.7z" fill="#ffd25e"/>',
+  fog: '<g stroke="#c9d2de" stroke-width="1.6" stroke-linecap="round"><path d="M4 20.5h16M6 23h12"/></g>',
+};
+function wxIcon(cond) {
+  const c = String(cond || ""), part = (a, b) => `<g transform="translate(3 -2) scale(.75)">${a}</g>${b}`;
+  let g;
+  if (c === "sunny") g = ICON.sun;
+  else if (c === "clear-night") g = ICON.moon;
+  else if (c === "partlycloudy") g = part(ICON.sun, ICON.cloud);
+  else if (c.includes("lightning")) g = ICON.cloud + ICON.bolt;
+  else if (c.includes("snow")) g = ICON.cloud + ICON.snow + (c.includes("rainy") ? ICON.rain : "");
+  else if (c.includes("rain") || c === "pouring" || c === "hail") g = ICON.cloud + ICON.rain;
+  else if (c === "fog") g = ICON.cloud + ICON.fog;
+  else g = ICON.cloud;
+  return `<svg viewBox="0 0 24 24">${g}</svg>`;
+}
+const COND = { "clear-night": "Clear", cloudy: "Cloudy", exceptional: "Unusual", fog: "Fog", hail: "Hail", lightning: "Storms",
+  "lightning-rainy": "Thunderstorms", partlycloudy: "Partly cloudy", pouring: "Heavy rain", rainy: "Rain", snowy: "Snow",
+  "snowy-rainy": "Sleet", sunny: "Sunny", windy: "Windy", "windy-variant": "Windy" };
+async function loadWeather() {
+  if (!S || !S.show_weather) return;
+  let w;
+  if (DEMO) w = demoWeather();
+  else {
+    try { w = await getJSON("weather"); status.set("wx", w && w.state ? "" : "No weather entity found"); }
+    catch (e) { status.set("wx", "Weather unavailable"); return; }
+    if (!w || !w.state) return;
+  }
+  const fc = w.forecast || [], today = fc[0] || {}, unit = String(w.unit || "").replace("°", "");
+  $("wx").innerHTML =
+    `<div class="now">${wxIcon(w.state)}<div><div class="temp">${num(w.temperature)}°${esc(unit)}</div>` +
+    `<div class="cond">${esc(COND[w.state] || w.state)}</div>` +
+    (today.temperature != null ? `<div class="hilo">H ${num(today.temperature)}° · L ${num(today.templow)}°</div>` : "") +
+    `</div></div><div class="fc">` +
+    fc.slice(1, 6).map(f => `<div>${esc(new Date(f.datetime).toLocaleDateString([], { weekday: "short" }))}${wxIcon(f.condition)}` +
+      `<b>${num(f.temperature)}°</b>${f.templow != null ? num(f.templow) + "°" : ""}</div>`).join("") + `</div>`;
+  fitAgenda();
+}
+
+/* ---------------- Demo data (?demo=1) ---------------- */
+function demoEvents(s) {
+  const at = (d, h, m) => { const x = new Date(s); x.setDate(x.getDate() + d); x.setHours(h, m); return x.toISOString(); };
+  const day = d => { const x = new Date(s); x.setDate(x.getDate() + d); return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); };
+  const ad = (t, d, c) => ({ title: t, start: day(d), end: day(d + 1), all_day: true, cal: c });
+  const tm = (t, d, h, m, c) => ({ title: t, start: at(d, h, m), end: at(d, h + 1, m), all_day: false, cal: c });
+  return [ad("Taco night", 0, 0), tm("Team meeting", 0, 10, 30, 0), tm("Piano lessons", 0, 16, 0, 0), ad("Early out", 1, 1),
+    ad("Pizza night", 1, 0), ad("Field trip", 2, 1), ad("Leftovers", 2, 0), tm("Dentist", 2, 15, 15, 0), ad("Book fair", 3, 1), ad("Grill out", 3, 0)];
+}
+function demoWeather() {
+  const d = n => { const x = new Date(); x.setDate(x.getDate() + n); return x.toISOString(); };
+  return { state: "partlycloudy", temperature: 41, unit: "°F",
+    forecast: [["partlycloudy", 44, 31], ["cloudy", 47, 36], ["rainy", 49, 35], ["sunny", 47, 36], ["snowy", 41, 33], ["partlycloudy", 43, 30]]
+      .map((f, i) => ({ datetime: d(i), condition: f[0], temperature: f[1], templow: f[2] })) };
+}
+
+/* ---------------- Burn-in protection: shift up to 2 px each hour ---------------- */
+const SHIFTS = [[0,0],[2,0],[2,2],[0,2],[-2,2],[-2,0],[-2,-2],[0,-2],[2,-2]];
+function pixelShift() {
+  const [x, y] = SHIFTS[Math.floor(Date.now() / 3600000) % SHIFTS.length];
+  document.body.style.transform = (x || y) ? `translate(${x}px, ${y}px)` : "";
+}
+
+/* ---------------- Start ---------------- */
+async function start() {
+  tickClock(); setInterval(tickClock, 1000);
+  pixelShift(); setInterval(pixelShift, 60 * 1000);
+  while (!S) { await pollSettings(); if (!S) await new Promise(r => setTimeout(r, 5000)); }
+  setInterval(safe(pollSettings), 5000);
+  await safe(() => Photos.refreshList())();
+  await safe(() => Photos.show())();
+  Photos.schedule();
+  setInterval(safe(() => Photos.refreshList()), 5 * 60 * 1000);      // new photos picked up every 5 min
+  safe(loadAgenda)(); setInterval(safe(loadAgenda), 5 * 60 * 1000);
+  safe(loadWeather)(); setInterval(safe(loadWeather), 15 * 60 * 1000);
+  setInterval(() => { if (new Date().getMinutes() === 0) safe(loadAgenda)(); }, 60 * 1000);
+  window.addEventListener("resize", fitAgenda);
+  // Tell HA right away when the screensaver closes (Fully unloads the page on touch)
+  const bye = () => { if (!DEMO && TABLET) navigator.sendBeacon(API + "bye" + q()); };
+  window.addEventListener("pagehide", bye);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) bye(); });
+  setTimeout(safeReload, 6 * 3600 * 1000);
+}
+start();
+</script>
+</body>
+</html>

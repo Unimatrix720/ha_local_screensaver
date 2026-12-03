@@ -1,0 +1,15 @@
+{
+  "domain": "ha_local_screensaver",
+  "name": "HA Local Screensaver",
+  "after_dependencies": ["calendar", "weather"],
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": ["http"],
+  "documentation": "https://github.com/Unimatrix720/ha_local_screensaver",
+  "integration_type": "service",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/Unimatrix720/ha_local_screensaver/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "1.0.1"
+}
