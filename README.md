@@ -1,6 +1,6 @@
 # HA Local Screensaver
 
-**Version 0.2.1**
+**Version 0.2.2**
 
 A free, local screensaver for wall tablets running Fully Kiosk Browser. It shows rotating photos, a clock, the weather and a calendar agenda. Every setting is a Home Assistant entity, so you can change it from a dashboard or an automation.
 

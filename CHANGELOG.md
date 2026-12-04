@@ -2,6 +2,9 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.2.2
+- Clock over the photo now lines up with the top card: the top of the digits for Shadow, Darker shadow and Glow (measured from the tablet's font), and the panel's top edge for Panel.
+
 ## 0.2.1
 - Integration icon (`brand/icon.png` and `icon@2x.png`), shown in Home Assistant 2026.3 and newer.
 
