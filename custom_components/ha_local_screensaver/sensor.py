@@ -1,4 +1,4 @@
-"""Sensors: each tablet's last check-in, the photo count, and the photo cache size."""
+"""Sensors: each tablet's last check-in, the photo count, rescan progress, and the photo cache size."""
 from __future__ import annotations
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
@@ -19,6 +19,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
         if key != DEFAULT_KEY:
             ents.append(LastSeen(mgr, key, dev, "last_seen", "Last seen"))
     ents.append(CacheSize(mgr, DEFAULT_KEY, "Screensaver Default", "cache_size", "Photo cache size"))
+    ents.append(RescanStatus(mgr, DEFAULT_KEY, "Screensaver Default", "rescan_status", "Photo rescan"))
     add(ents)
 
 
@@ -33,17 +34,33 @@ class LastSeen(ScreensaverEntity, SensorEntity):
 
 
 class PhotoCount(ScreensaverEntity, SensorEntity):
+    """Photos ready to show in this device's folder (updates after each rescan; no polling)."""
     _attr_icon = "mdi:image-multiple"
     _attr_native_unit_of_measurement = "photos"
-    _attr_should_poll = True              # re-counted every 30 s so new photos show up
 
-    async def async_update(self) -> None:
-        photos = await self.mgr.async_photos(self.mgr.get(self.key, "photo_folder"), max_age=30)
-        self._attr_native_value = len(photos)
+    @property
+    def native_value(self) -> int:
+        return len(self.mgr.index.get(self.mgr.get(self.key, "photo_folder"), {}))
+
+
+class RescanStatus(ScreensaverEntity, SensorEntity):
+    """Idle, Scanning folders, Resizing 120 of 900, or Waiting for photo folder."""
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_icon = "mdi:image-sync"
+
+    @property
+    def native_value(self) -> str:
+        return self.mgr.rescan["state"]
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        r = self.mgr.rescan
+        return {"done": r["done"], "total": r["total"], "last_rescan": r["last"].isoformat() if r["last"] else None,
+                "photo_size": self.mgr.photo_size}
 
 
 class CacheSize(ScreensaverEntity, SensorEntity):
-    """Size of the resized-photo cache (kept under 1 GB; cleaned at startup and every 6 hours)."""
+    """Size of the photo copies in the media folder's hidden .screensaver_cache folder."""
     _attr_device_class = SensorDeviceClass.DATA_SIZE
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_native_unit_of_measurement = UnitOfInformation.MEGABYTES

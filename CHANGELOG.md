@@ -2,6 +2,17 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.3.2
+- **Photo cache redesign.** Photos are copied into a hidden `.screensaver_cache` folder in `/media` by a rescan, and the tablets are only served those copies (works even if the NAS is offline). Big JPEGs are decoded at reduced size, so copying is 3-5x faster.
+- **Rescan photos** button (replaces Refresh folder list). The photo folders are only read at HA startup and when it's pressed, so the NAS isn't touched in between; use an automation to pick up new photos. New **Photo rescan** sensor shows progress. **Clear photo cache** is now **Rebuild photo cache**.
+- **Configure → Photo size:** 1080p, 1440p (default) or 4K.
+- If the photo folder isn't reachable at startup (NAS still waking up), HA retries a few times, and the tablets retry an empty photo list every 30 seconds.
+- A calendar or weather hiccup no longer blanks the cards: the tablets keep what they have and try again.
+- The page stops checking in while the screensaver is closed, so the Showing sensor stays off.
+- AM/PM stays small on browsers that put a narrow space before it.
+- Pairing: a code stays valid as long as the tablet shows it (one notification per attempt); one waiting request per device address; a full list drops its oldest request; new **Clear pairing requests** button.
+- Minimum Home Assistant version is now 2026.3.0. README says Marketplace instead of HACS.
+
 ## 0.3.1
 - **Alarm set up in one place:** pick the alarm panel under **Configure → Alarm** (leave it empty for none), then pick icons for its modes on the next screen. Each device now has a **Show alarm** switch instead of its own panel picker, and **Alarm position** stays.
 - **Show alarm** and **Alarm position** only appear on the devices once a panel is set; clearing the panel removes them again.

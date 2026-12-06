@@ -5,7 +5,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
-from .const import DEFAULT_KEY, DOMAIN, OPT_ALARM_PANEL, PLATFORMS
+from .const import ACCESS_PAIRING, DEFAULT_KEY, DOMAIN, OPT_ALARM_PANEL, PLATFORMS
 from .manager import ScreensaverManager
 from .views import ALL_VIEWS
 
@@ -35,7 +35,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     # Alarm options only exist while an alarm panel is set; remove leftovers so none sit "unavailable"
     ent_reg = er.async_get(hass)
-    stale = ("_alarm_entity",) if mgr.alarm_panel else ("_alarm_entity", "_show_alarm", "_alarm_position")
+    stale = ("_alarm_entity", "_refresh_folders") + (() if mgr.alarm_panel else ("_show_alarm", "_alarm_position"))
+    if mgr.access != ACCESS_PAIRING:
+        stale += ("_clear_pair_requests",)
     for ent in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
         if ent.unique_id.endswith(stale):
             ent_reg.async_remove(ent.entity_id)

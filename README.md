@@ -1,6 +1,6 @@
 # HA Local Screensaver
 
-**Version 0.3.1**
+**Version 0.3.2**
 
 A free, local screensaver for wall tablets running Fully Kiosk Browser. It shows rotating photos, a clock, the weather and a calendar agenda. Every setting is a Home Assistant entity, so you can change it from a dashboard or an automation.
 
@@ -9,7 +9,8 @@ A free, local screensaver for wall tablets running Fully Kiosk Browser. It shows
 ## What it does
 
 - Photos from any folder in `/media`, including a NAS share added through **Settings → System → Storage → Add network storage** (choose *Media*).
-- New photos are picked up automatically within a few minutes. Large photos are shrunk before they are sent to the tablet.
+- Photos are copied into a hidden `.screensaver_cache` folder in `/media`, shrunk to the size you pick (1080p, 1440p or 4K). The tablets are only ever served those copies, so the screensaver keeps working if the NAS is offline.
+- The photo folder is only read at HA startup and when you press **Rescan photos** (or an automation does), so the NAS isn't touched in between.
 - Clock, weather and agenda cards. Each one can be shown or hidden.
 - Cards can sit on the left or the right, with the photo on the other side.
 - Optional alarm icon: a shield that shows your alarm panel's state (red armed, blue disarmed), in the photo's bottom corner or as a small card.
@@ -20,11 +21,11 @@ A free, local screensaver for wall tablets running Fully Kiosk Browser. It shows
 - **Open or Pairing access.** Open lets any device on your home network show a tablet's screensaver. Pairing makes each tablet show a 6-digit code once, which you approve in Home Assistant.
 - Built to run for months: every request and photo has a time limit, so a stuck NAS or an HA restart never freezes the screen.
 
-## Install (HACS)
+## Install (Marketplace)
 
-1. In HACS, open the **⋮** menu and choose **Custom repositories**.
+1. In the Marketplace (HACS), open the **⋮** menu and choose **Custom repositories**.
 2. Add `https://github.com/Unimatrix720/ha_local_screensaver` with the category **Integration**.
-3. Find **HA Local Screensaver** in HACS, download it, and restart Home Assistant.
+3. Find **HA Local Screensaver** in the Marketplace, download it, and restart Home Assistant.
 4. Go to **Settings → Devices & services → Add integration → HA Local Screensaver**. Pick the calendars to show (none picked = no calendar is shown) and the Access mode.
 
 On first start it creates `/media/Screensaver` and puts a sample photo in it.
@@ -43,6 +44,12 @@ The `tablet=` value is the name in lower case, with spaces replaced by `_` (for 
 
 Use HA's own local address (IP or `homeassistant.local`), not the Nabu Casa address, and not an address that goes through a reverse proxy such as NGINX. Requests that arrive through a proxy are refused.
 
+## Photos
+
+- **Photo size** (Configure → Photo size): 1080p (1920 × 1080), **1440p** (2560 × 1440, default) or 4K (3840 × 2160). Bigger photos shrink to fit, keeping their shape; smaller ones are copied as they are. Changing it rebuilds the copies in the background.
+- **New photos:** press **Rescan photos**, or add an automation that presses it (for example every night, or after your photo backup). Until then the tablets keep showing the photos they have. A replaced photo (same name, new file) is picked up on the next rescan too.
+- **The cache** is the hidden `.screensaver_cache` folder in `/media`. It's included in HA backups that include Media; it's safe to lose, the next rescan rebuilds it.
+
 ## Access: Open or Pairing
 
 Change it under **Configure → Access**.
@@ -51,7 +58,9 @@ Change it under **Configure → Access**.
 - **Pairing**: the first time a tablet opens its address it shows a 6-digit code, and HA shows a notification. Go to **Configure → Pair a tablet** and enter the code. The tablet gets a secret cookie (HttpOnly, never in the URL or Fully's settings) and stays paired through reboots and HA restarts.
   - To revoke a tablet, press its **Unpair** button. It goes back to showing a code.
   - Fully's **Clear Web Cache** is fine. **Clear Cookies**, **Clear Web Storage** or reinstalling Fully means pairing that tablet again.
-  - Codes expire after 5 minutes. After 5 wrong codes, Configure closes and you start again.
+  - A code stays valid as long as the tablet shows it. If the tablet goes away (screensaver closed, Wi-Fi drop), it shows a new code when it comes back.
+  - Each device can have one waiting request, so another device asking to pair as the same tablet can't spoil the real tablet's code. Configure → Pair a tablet shows each request's address.
+  - **Clear pairing requests** (Default device) throws away all waiting requests; tablets still showing a code get a new one by themselves. After 5 wrong codes, Configure closes and you start again.
 
 ## Default and custom settings
 
@@ -79,11 +88,13 @@ To show an alarm, go to **Configure → Alarm** and pick the panel. The next scr
 | Photo interval | all | Seconds per photo (10–600) |
 | Card width | all | Width of the card column (20–50 %) |
 | Agenda days | all | How many days of events to show (1–14) |
-| Photo count | all | How many photos are in the folder |
+| Photo count | all | How many photos in the folder are ready to show |
 | Next photo / Reload page | all | Buttons. On the Default device they act on all tablets |
-| Refresh folder list | Default | Rescans `/media` for new folders |
-| Clear photo cache | Default | Deletes the resized copies (never your photos); they're re-made as needed |
-| Photo cache size | Default | Size of the resized copies. Kept under 1 GB; copies unused for 30 days are removed |
+| Rescan photos | Default | Reads the photo folders and the folder list, and copies new or changed photos. Use an automation (e.g. nightly) to pick up new photos automatically |
+| Photo rescan | Default | Rescan progress: Idle, Scanning folders, Resizing 120 of 900, or Waiting for photo folder |
+| Rebuild photo cache | Default | Deletes every copy (never your photos) and makes them again |
+| Photo cache size | Default | Size of the copies in `/media/.screensaver_cache` |
+| Clear pairing requests | Default (Pairing only) | Throws away every waiting pairing request |
 | Unpair | tablets (Pairing only) | Revokes the tablet's pairing right away |
 | Paired | tablets (Pairing only) | On when the tablet is paired; shows when and from which address |
 | Custom settings | tablets | On when the tablet has its own settings |

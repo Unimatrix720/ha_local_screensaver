@@ -13,6 +13,7 @@ from .const import (
     ACCESS_OPEN,
     ACCESS_PAIRING,
     DEFAULT_KEY,
+    DEFAULT_PHOTO_SIZE,
     DOMAIN,
     ALARM_ICON_AUTO,
     ALARM_ICONS,
@@ -21,7 +22,9 @@ from .const import (
     OPT_ALARM_ICONS,
     OPT_ALARM_PANEL,
     OPT_CALENDARS,
+    OPT_PHOTO_SIZE,
     OPT_TABLETS,
+    PHOTO_SIZES,
 )
 
 ACCESS_OPTIONS = [
@@ -71,6 +74,7 @@ class ScreensaverOptionsFlow(OptionsFlow):
             OPT_TABLETS: dict(self.config_entry.options.get(OPT_TABLETS, {})),
             OPT_ACCESS: self.config_entry.options.get(OPT_ACCESS, ACCESS_OPEN),
             OPT_ALARM_PANEL: self.config_entry.options.get(OPT_ALARM_PANEL, ""),
+            OPT_PHOTO_SIZE: self.config_entry.options.get(OPT_PHOTO_SIZE, DEFAULT_PHOTO_SIZE),
             OPT_ALARM_ICONS: {k: dict(v) for k, v in self.config_entry.options.get(OPT_ALARM_ICONS, {}).items()},
         }
 
@@ -78,7 +82,7 @@ class ScreensaverOptionsFlow(OptionsFlow):
         return self.hass.data.get(DOMAIN, {}).get("manager")
 
     async def async_step_init(self, user_input=None) -> ConfigFlowResult:
-        menu = ["calendars", "access", "add_tablet"]
+        menu = ["calendars", "photos", "access", "add_tablet"]
         if self.hass.states.async_entity_ids("alarm_control_panel") or self.config_entry.options.get(OPT_ALARM_PANEL):
             menu.append("alarm")
         tablets = self.config_entry.options.get(OPT_TABLETS)
@@ -137,6 +141,18 @@ class ScreensaverOptionsFlow(OptionsFlow):
             description_placeholders={"panel": name},
             data_schema=vol.Schema({vol.Required(m, default=current.get(m, ALARM_ICON_AUTO)): choices for m in modes}),
         )
+
+    async def async_step_photos(self, user_input=None) -> ConfigFlowResult:
+        """Photo size for the whole install. Changing it rebuilds the copies (the originals are never touched)."""
+        opts = self._opts()
+        if user_input is not None:
+            opts[OPT_PHOTO_SIZE] = user_input[OPT_PHOTO_SIZE]
+            return self.async_create_entry(data=opts)
+        return self.async_show_form(step_id="photos", data_schema=vol.Schema({
+            vol.Required(OPT_PHOTO_SIZE, default=opts[OPT_PHOTO_SIZE]): selector.SelectSelector(
+                selector.SelectSelectorConfig(options=list(PHOTO_SIZES), translation_key="photo_size",
+                                              mode=selector.SelectSelectorMode.LIST)),
+        }))
 
     async def async_step_access(self, user_input=None) -> ConfigFlowResult:
         opts = self._opts()

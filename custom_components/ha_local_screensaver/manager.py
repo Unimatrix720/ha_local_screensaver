@@ -1,9 +1,11 @@
 """Settings, tablet status and photo handling for HA Local Screensaver."""
 from __future__ import annotations
 
+import asyncio
 import copy
 import hashlib
 import hmac
+import json
 import logging
 import os
 import secrets
@@ -25,21 +27,24 @@ from homeassistant.util import dt as dt_util
 from .const import (
     ACCESS_OPEN,
     ACCESS_PAIRING,
-    CACHE_MAX_AGE_DAYS,
-    CACHE_MAX_BYTES,
+    CACHE_FOLDER,
+    CACHE_INDEX,
     DEFAULT_FOLDER,
+    DEFAULT_PHOTO_SIZE,
     DEFAULT_KEY,
     DEFAULT_SETTINGS,
     OPT_ACCESS,
     OPT_ALARM_ICONS,
     OPT_ALARM_PANEL,
     OPT_CALENDARS,
+    OPT_PHOTO_SIZE,
     OPT_TABLETS,
-    PAIR_CODE_MINUTES,
+    PAIR_CODE_GRACE,
     PAIR_MAX_PENDING,
     PHOTO_EXTENSIONS,
-    PHOTO_MAX_SIZE,
     PHOTO_ORIGINAL_MAX_BYTES,
+    PHOTO_SIZES,
+    STARTUP_RETRIES,
     SHOWING_TIMEOUT,
 )
 
@@ -62,7 +67,6 @@ class ScreensaverManager:
         self.tablet_counters: dict[str, dict] = {}
         self.folders: list[str] = [DEFAULT_FOLDER]
         self._listeners: dict[str, list[Callable[[], None]]] = {}
-        self._photo_cache: dict[str, tuple[datetime, list[str]]] = {}
         self._data_cache: dict[str, tuple[datetime, object]] = {}
         self._unsub_timer = None
         self._unsub_cleanup = None
@@ -70,12 +74,16 @@ class ScreensaverManager:
         self._pair_store: Store = Store(hass, STORE_VERSION, "ha_local_screensaver.pairing")
         self.paired: dict[str, dict] = {}
         self.pending: dict[str, dict] = {}   # pairing requests waiting for approval, by request id
-        # Photo cache bookkeeping (resizing runs in executor threads)
-        self._resize_locks: dict[str, threading.Lock] = {}
-        self._resize_locks_guard = threading.Lock()
+        # Photo cache: every photo the tablets get is a ready-made copy in the cache folder, made by a rescan.
+        # index = {folder: {photo path: {"key": ..., "file": copy name}}}; the tablets' lists come from it.
+        self.index: dict[str, dict[str, dict]] = {}
         self.cache_bytes = 0
         self.cache_files = 0
-        self.cache_dir = os.path.join(tempfile.gettempdir(), "ha_local_screensaver_cache")
+        self.cache_dir = os.path.join(tempfile.gettempdir(), "ha_local_screensaver_cache")   # replaced in async_load
+        self.rescan = {"state": "Idle", "done": 0, "total": 0, "last": None}
+        self._rescan_lock = asyncio.Lock()
+        self._stop = threading.Event()               # set on unload so a running rescan stops
+        self.migrated_alarm_panel: str | None = None
 
     # ---------------- setup ----------------
     @property
@@ -102,29 +110,31 @@ class ScreensaverManager:
         self.paired = {k: v for k, v in ((await self._pair_store.async_load()) or {}).items() if k in self.tablets}
         await self.hass.async_add_executor_job(self._prepare_media)
         self._unsub_timer = async_track_time_interval(self.hass, self._check_showing, timedelta(seconds=5))
-        # Cache cleanup at startup (in the background) and every 6 hours
-        self.entry.async_create_background_task(self.hass, self.async_clean_cache(), "ha_local_screensaver cache cleanup")
-        self._unsub_cleanup = async_track_time_interval(self.hass, self._scheduled_cleanup, timedelta(hours=6))
+        # Tablets can be served from the cache right away (even if the NAS isn't up yet), then the folders are
+        # read once in the background, with a few retries if the photo folder isn't reachable yet.
+        self.start_rescan(retries=True)
 
     async def async_unload(self) -> None:
+        self._stop.set()
         if self._unsub_timer:
             self._unsub_timer()
-        if self._unsub_cleanup:
-            self._unsub_cleanup()
         # Write now instead of waiting for the delayed save, so a reload or restart never loses a change
         await self._store.async_save(self._settings_data())
         await self._pair_store.async_save(self.paired)
-
-    async def _scheduled_cleanup(self, _now=None) -> None:
-        await self.async_clean_cache()
 
     def _media_root(self) -> str | None:
         dirs = self.hass.config.media_dirs or {}
         return dirs.get("local") or next(iter(dirs.values()), None)
 
     def _prepare_media(self) -> None:
-        """Create the default photo folder with a sample photo, and list the folders."""
+        """Create the default photo folder with a sample photo, find the cache, and list the folders."""
+        old_tmp_cache = os.path.join(tempfile.gettempdir(), "ha_local_screensaver_cache")   # used before 0.3.2
+        if os.path.isdir(old_tmp_cache):
+            shutil.rmtree(old_tmp_cache, ignore_errors=True)
         root = self._media_root()
+        if root:
+            self.cache_dir = os.path.join(root, CACHE_FOLDER)
+        self._load_index()
         if not root:
             return
         default_dir = os.path.join(root, DEFAULT_FOLDER)
@@ -143,22 +153,28 @@ class ScreensaverManager:
         for cur, dirs, _files in os.walk(root):
             depth = os.path.relpath(cur, root).count(os.sep)
             dirs[:] = sorted(d for d in dirs if not d.startswith((".", "@", "#")))
-            if cur != root:
+            if cur != root and os.path.basename(cur) != CACHE_FOLDER:
                 found.append(os.path.relpath(cur, root).replace(os.sep, "/"))
             if depth >= 2:
                 dirs[:] = []
         return found or [DEFAULT_FOLDER]
 
-    async def async_refresh_folders(self) -> None:
-        root = self._media_root()
-        if root:
-            self.folders = await self.hass.async_add_executor_job(self._scan_folders, root)
+    def folders_in_use(self) -> list[str]:
+        """Photo folders picked on the Default device or any custom tablet."""
+        used = {self.get(DEFAULT_KEY, "photo_folder")} | {self.get(s, "photo_folder") for s in self.tablets}
+        return sorted(f for f in used if f)
 
     # ---------------- listeners ----------------
     @callback
     def async_add_listener(self, key: str, cb: Callable[[], None]) -> Callable[[], None]:
         self._listeners.setdefault(key, []).append(cb)
         return lambda: self._listeners[key].remove(cb)
+
+    @callback
+    def _notify_all(self) -> None:
+        for k in [DEFAULT_KEY, *self.tablets]:
+            for cb in list(self._listeners.get(k, [])):
+                cb()
 
     @callback
     def _notify(self, key: str) -> None:
@@ -191,6 +207,8 @@ class ScreensaverManager:
             self.tablet_settings.setdefault(key, copy.deepcopy(self.default))[field] = value
         self._save()
         self._notify(key)
+        if field == "photo_folder" and value and value not in self.index:
+            self.start_rescan([value])           # a folder no tablet used before: make its copies now
 
     @callback
     def set_custom(self, key: str, on: bool) -> None:
@@ -209,6 +227,8 @@ class ScreensaverManager:
         self._save()
         if self.paired.pop(slug, None) is not None:
             self._save_pairing()
+        self.pending = {p: r for p, r in self.pending.items() if r["tablet"] != slug}
+        persistent_notification.async_dismiss(self.hass, f"ha_local_screensaver_pair_{slug}")
 
     @callback
     def _save(self) -> None:
@@ -225,10 +245,12 @@ class ScreensaverManager:
         for d in dicts:
             if d.get("alarm_entity") and not found:
                 found = d["alarm_entity"]
+        moved = False
         for d in dicts:
             if "alarm_entity" in d:
                 d["show_alarm"] = bool(d.pop("alarm_entity"))
-        if found or any("show_alarm" in d for d in dicts):
+                moved = True
+        if moved:
             self._save()
         return found
 
@@ -254,32 +276,34 @@ class ScreensaverManager:
             self.pending.pop(pid, None)
 
     @callback
-    def pair_start(self, slug: str, ip: str) -> dict | None:
-        """A tablet asks to pair. Returns its request id and the code to show, or None if too busy."""
+    def pair_start(self, slug: str, ip: str) -> dict:
+        """A tablet asks to pair. Returns its request id and the code to show.
+        One waiting request per device address: asking again from the same address replaces it (new code),
+        but another device asking as the same tablet can't touch it. When the list is full the oldest goes."""
         self._drop_expired()
-        # One waiting request per tablet and per address: a new one replaces the old
-        for pid in [p for p, r in self.pending.items() if r["tablet"] == slug or r["ip"] == ip]:
+        for pid in [p for p, r in self.pending.items() if r["ip"] == ip and r["secret"] is None]:
             self.pending.pop(pid, None)
-        if len(self.pending) >= PAIR_MAX_PENDING:
-            return None
+        while len(self.pending) >= PAIR_MAX_PENDING:
+            oldest = min(self.pending, key=lambda p: self.pending[p]["created"])
+            self.pending.pop(oldest, None)
         used = {r["code"] for r in self.pending.values()}
         code = f"{secrets.randbelow(1_000_000):06d}"
         while code in used:
             code = f"{secrets.randbelow(1_000_000):06d}"
         pid = secrets.token_urlsafe(24)
-        expires_in = PAIR_CODE_MINUTES * 60
-        self.pending[pid] = {"tablet": slug, "code": code, "ip": ip,
-                             "expires": time.monotonic() + expires_in, "secret": None}
+        now = time.monotonic()
+        self.pending[pid] = {"tablet": slug, "code": code, "ip": ip, "created": now,
+                             "expires": now + PAIR_CODE_GRACE, "secret": None}
         name = self.tablets.get(slug, slug)
-        persistent_notification.async_create(
+        persistent_notification.async_create(            # same id per tablet: replaced, never stacked
             self.hass,
             (f"A screensaver at {ip} is asking to pair as **{name}**. If that's your tablet, go to "
              "Settings → Devices & services → HA Local Screensaver → Configure → Pair a tablet, "
-             f"and enter the code shown on its screen. The code expires in {PAIR_CODE_MINUTES} minutes."),
+             "and enter the code shown on its screen. The code stays valid while the tablet shows it."),
             title=f"{name} tablet wants to pair",
             notification_id=f"ha_local_screensaver_pair_{slug}",
         )
-        return {"id": pid, "code": code, "expires_in": expires_in}
+        return {"id": pid, "code": code}
 
     def pending_list(self) -> list[dict]:
         self._drop_expired()
@@ -314,9 +338,18 @@ class ScreensaverManager:
         if not req:
             return "expired", None, None
         if req["secret"] is None:
+            req["expires"] = time.monotonic() + PAIR_CODE_GRACE     # still on screen: the code stays valid
             return "waiting", req["tablet"], None
         self.pending.pop(pid, None)                        # the secret is handed over only once
         return "paired", req["tablet"], req["secret"]
+
+    @callback
+    def clear_pairing_requests(self) -> None:
+        """Throw away every waiting request (paired tablets are not affected)."""
+        tablets = {r["tablet"] for r in self.pending.values()} | set(self.tablets)
+        self.pending = {p: r for p, r in self.pending.items() if r["secret"] is not None}   # keep approved hand-overs
+        for slug in tablets:
+            persistent_notification.async_dismiss(self.hass, f"ha_local_screensaver_pair_{slug}")
 
     @callback
     def unpair(self, slug: str) -> None:
@@ -416,134 +449,239 @@ class ScreensaverManager:
         path = os.path.realpath(os.path.join(root, folder))
         if os.path.commonpath([path, os.path.realpath(root)]) != os.path.realpath(root):
             return None                                       # never outside the media folder
+        if os.path.basename(path) == CACHE_FOLDER:
+            return None                                       # the cache is not a photo folder
         return path
 
-    def _list_photos(self, folder: str) -> list[str]:
+    def _list_photos(self, folder: str) -> list[str] | None:
+        """Photo paths in a folder (3 levels deep), or None if the folder can't be read (e.g. NAS offline)."""
         base = self._folder_path(folder)
         if not base or not os.path.isdir(base):
-            return []
+            return None
         out: list[str] = []
-        for cur, dirs, files in os.walk(base):
-            dirs[:] = [d for d in dirs if not d.startswith((".", "@", "#"))]
-            if os.path.relpath(cur, base).count(os.sep) >= 3:
-                dirs[:] = []
-            for f in files:
-                if f.lower().endswith(PHOTO_EXTENSIONS) and not f.startswith("."):
-                    out.append(os.path.relpath(os.path.join(cur, f), base).replace(os.sep, "/"))
+        try:
+            for cur, dirs, files in os.walk(base):
+                dirs[:] = [d for d in dirs if not d.startswith((".", "@", "#"))]
+                if os.path.relpath(cur, base).count(os.sep) >= 3:
+                    dirs[:] = []
+                for f in files:
+                    if f.lower().endswith(PHOTO_EXTENSIONS) and not f.startswith("."):
+                        out.append(os.path.relpath(os.path.join(cur, f), base).replace(os.sep, "/"))
+        except OSError:
+            return None
         return sorted(out)
 
-    async def async_photos(self, folder: str, max_age: int = 60) -> list[str]:
-        cached = self._photo_cache.get(folder)
-        if cached and (dt_util.utcnow() - cached[0]).total_seconds() < max_age:
-            return cached[1]
-        photos = await self.hass.async_add_executor_job(self._list_photos, folder)
-        self._photo_cache[folder] = (dt_util.utcnow(), photos)
-        return photos
+    async def async_photos(self, folder: str) -> list[str]:
+        """The photos ready to show for a folder (from memory; never touches the NAS)."""
+        return sorted(self.index.get(folder, {}))
 
-    def photo_file(self, folder: str, rel: str) -> str | None:
-        """Return a resized copy of one photo (made once, then reused). Runs in the executor."""
-        base = self._folder_path(folder)
-        if not base:
+    def photo_path(self, folder: str, rel: str) -> str | None:
+        """The ready-made copy for one photo, or None. Only files listed in the index are ever served."""
+        ent = self.index.get(folder, {}).get(rel)
+        if not ent:
             return None
-        src = os.path.realpath(os.path.join(base, rel))
-        if os.path.commonpath([src, base]) != base or not os.path.isfile(src):
-            return None
-        if not src.lower().endswith(PHOTO_EXTENSIONS):
-            return None
-        try:
-            stat = os.stat(src)
-        except OSError:
-            return None                                       # NAS went away mid-request
-        key = hashlib.sha1(f"{src}|{stat.st_mtime}|{stat.st_size}".encode()).hexdigest()
+        path = os.path.join(self.cache_dir, ent["file"])
+        return path if os.path.isfile(path) else None
+
+    @property
+    def photo_size(self) -> str:
+        size = self.entry.options.get(OPT_PHOTO_SIZE, DEFAULT_PHOTO_SIZE)
+        return size if size in PHOTO_SIZES else DEFAULT_PHOTO_SIZE
+
+    # ---------------- rescan: read the folders and make the copies ----------------
+    @callback
+    def start_rescan(self, folders: list[str] | None = None, retries: bool = False) -> None:
+        """Rescan in the background (one at a time). folders=None means every folder in use, plus cleanup."""
+        self.entry.async_create_background_task(
+            self.hass, self._async_rescan(folders, retries), "ha_local_screensaver rescan")
+
+    async def async_rescan(self, folders: list[str] | None = None, retries: bool = False) -> None:
+        await self._async_rescan(folders, retries)
+
+    async def _async_rescan(self, folders: list[str] | None, retries: bool) -> None:
+        async with self._rescan_lock:
+            root = self._media_root()
+            if root:
+                self.folders = await self.hass.async_add_executor_job(self._scan_folders, root)
+            full = folders is None
+            todo = self.folders_in_use() if full else folders
+            for delay in (0, *(STARTUP_RETRIES if retries else ())):
+                if delay:
+                    self._set_rescan("Waiting for photo folder")
+                    await asyncio.sleep(delay)
+                if self._stop.is_set():
+                    return
+                ok = await self.hass.async_add_executor_job(self._rescan_sync, todo, full)
+                if ok:
+                    break
+            self.rescan.update(state="Idle", last=dt_util.utcnow())
+            self._notify_all()
+
+    @callback
+    def _set_rescan(self, state: str) -> None:
+        self.rescan["state"] = state
+        self._notify_all()
+
+    def _publish(self, state: str | None = None) -> None:
+        """Called from the rescan thread: hand progress to the event loop."""
+        if state:
+            self.rescan["state"] = state
+        self.hass.loop.call_soon_threadsafe(self._notify_all)
+
+    def _rescan_sync(self, folders: list[str], full: bool) -> bool:
+        """Runs in the executor. Returns False if a folder couldn't be read (its old copies are kept)."""
+        box = PHOTO_SIZES[self.photo_size]
+        tag = f"{box[0]}x{box[1]}"
         os.makedirs(self.cache_dir, exist_ok=True)
-        dest = os.path.join(self.cache_dir, key + ".jpg")
-        if self._use_cached(dest):
-            return dest
-        # Only one thread resizes a given photo; others wait and then reuse its result
-        with self._resize_locks_guard:
-            lock = self._resize_locks.setdefault(key, threading.Lock())
-        with lock:
-            try:
-                if self._use_cached(dest):
-                    return dest
-                return self._resize(src, dest, stat.st_size)
-            finally:
-                with self._resize_locks_guard:
-                    self._resize_locks.pop(key, None)
+        all_ok = True
+        self._publish("Scanning folders")
+        todo: list[tuple[str, str, str, str, int]] = []
+        for folder in folders:
+            rels = self._list_photos(folder)
+            if rels is None:
+                all_ok = False                                  # unreadable: keep serving what we have
+                continue
+            base = self._folder_path(folder)
+            old = self.index.get(folder, {})
+            keep: dict[str, dict] = {}
+            for rel in rels:
+                src = os.path.join(base, rel)
+                try:
+                    st = os.stat(src)
+                except OSError:
+                    continue
+                key = hashlib.sha1(f"{folder}/{rel}|{st.st_mtime_ns}|{st.st_size}|{tag}".encode()).hexdigest()
+                prev = old.get(rel)
+                if prev and prev["key"] == key and os.path.isfile(os.path.join(self.cache_dir, prev["file"])):
+                    keep[rel] = prev                            # unchanged: reuse the copy
+                else:
+                    todo.append((folder, rel, src, key, st.st_size))
+            # Deleted photos drop out now; changed/new ones are added as their copies are made
+            replaced = {rel: old[rel] for f, rel, *_ in todo if f == folder and rel in old}
+            self.index[folder] = {**keep, **replaced}           # keep showing the old copy until the new one is ready
+        self.rescan.update(done=0, total=len(todo))
+        last = time.monotonic()
+        for n, (folder, rel, src, key, size) in enumerate(todo, 1):
+            if self._stop.is_set():
+                return True
+            made = self._make_copy(src, key, size, box)
+            entries = dict(self.index.get(folder, {}))
+            prev = entries.get(rel)
+            if made:
+                entries[rel] = {"key": key, "file": made}
+                if prev and prev["file"] != made:
+                    self._remove(prev["file"])
+            elif prev:
+                entries.pop(rel, None)
+                self._remove(prev["file"])
+            self.index[folder] = entries
+            self.rescan["done"] = n
+            if time.monotonic() - last > 2 or n == len(todo):
+                last = time.monotonic()
+                self._publish(f"Resizing {n} of {len(todo)}")
+        if full:
+            self.index = {f: v for f, v in self.index.items() if f in folders}
+            self._collect_garbage()
+        self._save_index()
+        self._count_cache()
+        return all_ok
 
-    @staticmethod
-    def _use_cached(dest: str) -> bool:
-        if not os.path.isfile(dest):
-            return False
-        try:
-            os.utime(dest)                                    # mark as recently used for cleanup
-        except OSError:
-            pass
-        return True
-
-    def _resize(self, src: str, dest: str, size: int) -> str | None:
-        tmp = f"{dest}.{uuid.uuid4().hex}.tmp"                # unique per attempt, then moved into place
+    def _make_copy(self, src: str, key: str, size: int, box: tuple[int, int]) -> str | None:
+        """Copy small photos as they are; shrink bigger ones to fit the box. Returns the copy's file name."""
+        ext = os.path.splitext(src)[1].lower()
+        tmp = os.path.join(self.cache_dir, f"{key}.{uuid.uuid4().hex}.tmp")   # unique, then moved into place
         try:
             from PIL import Image, ImageOps  # imported here so HA starts even if Pillow is slow to load
 
             with Image.open(src) as im:
-                im = ImageOps.exif_transpose(im)
-                im.thumbnail(PHOTO_MAX_SIZE)
-                if im.mode != "RGB":
-                    im = im.convert("RGB")
-                im.save(tmp, "JPEG", quality=85, optimize=True)
-            os.replace(tmp, dest)
-            return dest
-        except Exception as err:  # noqa: BLE001 - a bad photo must never break the page
-            _LOGGER.debug("Could not resize %s: %s", src, err)
-            # Small originals are still fine to send; big ones are skipped so the tablet doesn't choke
-            return src if size <= PHOTO_ORIGINAL_MAX_BYTES else None
+                w, h = im.size
+                turned = im.getexif().get(0x0112, 1) in (5, 6, 7, 8)        # EXIF says rotate 90 degrees
+                sw, sh = (h, w) if turned else (w, h)                        # size as it will be shown
+                if sw <= box[0] and sh <= box[1]:
+                    shutil.copyfile(src, tmp)                                # already small enough
+                    name = key + ext
+                else:
+                    scale = min(box[0] / sw, box[1] / sh)
+                    tw, th = max(1, int(sw * scale)), max(1, int(sh * scale))
+                    if im.format == "JPEG":
+                        im.draft("RGB", (th, tw) if turned else (tw, th))   # decode big JPEGs at reduced size
+                    im = ImageOps.exif_transpose(im)
+                    im.thumbnail(box, Image.Resampling.LANCZOS)
+                    if im.mode != "RGB":
+                        im = im.convert("RGB")
+                    im.save(tmp, "JPEG", quality=85, optimize=True)
+                    name = key + ".jpg"
+            os.replace(tmp, os.path.join(self.cache_dir, name))
+            return name
+        except Exception as err:  # noqa: BLE001 - a bad photo must never stop the rescan
+            _LOGGER.debug("Could not copy %s: %s", src, err)
+            if size <= PHOTO_ORIGINAL_MAX_BYTES:              # small originals are still fine to show as they are
+                try:
+                    shutil.copyfile(src, tmp)
+                    os.replace(tmp, os.path.join(self.cache_dir, key + ext))
+                    return key + ext
+                except OSError:
+                    pass
+            return None
         finally:
             if os.path.exists(tmp):
-                try:
-                    os.remove(tmp)
-                except OSError:
-                    pass
+                self._remove(os.path.basename(tmp))
 
-    # ---------------- photo cache cleanup ----------------
-    async def async_clean_cache(self, clear_all: bool = False) -> None:
-        await self.hass.async_add_executor_job(self._clean_cache, clear_all)
-        self._notify(DEFAULT_KEY)
+    def _remove(self, name: str) -> None:
+        try:
+            os.remove(os.path.join(self.cache_dir, name))
+        except OSError:
+            pass
 
-    def _clean_cache(self, clear_all: bool = False) -> None:
-        """Remove leftovers, copies unused for 30 days, then oldest-used until under the size limit.
-        Only touches the integration's own cache folder, never the original photos."""
-        if not os.path.isdir(self.cache_dir):
-            self.cache_bytes = self.cache_files = 0
-            return
-        now = time.time()
-        files = []
+    def _collect_garbage(self) -> None:
+        """Delete copies no photo points to any more (deleted photos, old sizes, folders no longer used)."""
+        used = {e["file"] for f in self.index.values() for e in f.values()}
         for name in os.listdir(self.cache_dir):
-            path = os.path.join(self.cache_dir, name)
-            try:
-                st = os.stat(path)
-            except OSError:
-                continue
-            stale_tmp = name.endswith(".tmp") and now - st.st_mtime > 3600
-            too_old = now - st.st_mtime > CACHE_MAX_AGE_DAYS * 86400
-            if clear_all or stale_tmp or too_old:
+            if name != CACHE_INDEX and name not in used and not name.endswith(".tmp"):
+                self._remove(name)
+
+    def _count_cache(self) -> None:
+        total = files = 0
+        for name in os.listdir(self.cache_dir) if os.path.isdir(self.cache_dir) else []:
+            if name != CACHE_INDEX:
                 try:
-                    os.remove(path)
+                    total += os.path.getsize(os.path.join(self.cache_dir, name))
+                    files += 1
                 except OSError:
                     pass
-                continue
-            if name.endswith(".jpg"):
-                files.append((st.st_mtime, st.st_size, path))
-        total = sum(f[1] for f in files)
-        files.sort()                                          # oldest-used first
-        while files and total > CACHE_MAX_BYTES:
-            _m, size, path = files.pop(0)
-            try:
-                os.remove(path)
-                total -= size
-            except OSError:
-                pass
-        self.cache_bytes, self.cache_files = total, len(files)
+        self.cache_bytes, self.cache_files = total, files
+
+    def _load_index(self) -> None:
+        try:
+            with open(os.path.join(self.cache_dir, CACHE_INDEX), encoding="utf-8") as f:
+                data = json.load(f)
+            self.index = data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            self.index = {}
+        self._count_cache()
+
+    def _save_index(self) -> None:
+        path = os.path.join(self.cache_dir, CACHE_INDEX)
+        tmp = path + f".{uuid.uuid4().hex}.tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(self.index, f)
+            os.replace(tmp, path)
+        except OSError as err:
+            _LOGGER.warning("Could not save the photo cache index: %s", err)
+
+    async def async_rebuild_cache(self) -> None:
+        """Delete every copy and make them again (the original photos are never touched)."""
+        async with self._rescan_lock:
+            def wipe() -> None:
+                if os.path.isdir(self.cache_dir):
+                    for name in os.listdir(self.cache_dir):
+                        self._remove(name)
+                self.index = {}
+                self._count_cache()
+            await self.hass.async_add_executor_job(wipe)
+            self._notify_all()
+        self.start_rescan()
 
     # ---------------- calendar + weather ----------------
     async def async_agenda(self, days: int) -> dict:
@@ -563,8 +701,9 @@ class ScreensaverManager:
                     blocking=True, return_response=True,
                 )
             except Exception as err:  # noqa: BLE001
+                # Don't cache or hand out an empty agenda: the tablets keep what they have and try again
                 _LOGGER.debug("Calendar read failed: %s", err)
-                resp = {}
+                raise DataUnavailable("calendar") from err
             for idx, cal in enumerate(cals):
                 for ev in (resp or {}).get(cal, {}).get("events", []):
                     s, e = str(ev.get("start", "")), str(ev.get("end", ""))
@@ -595,7 +734,15 @@ class ScreensaverManager:
             )
             forecast = (resp or {}).get(ent, {}).get("forecast", [])
         except Exception as err:  # noqa: BLE001
+            # Keep handing out the last good weather; with none yet, the tablets keep what they show
             _LOGGER.debug("Forecast read failed: %s", err)
+            if cached:
+                return cached[1]
+            raise DataUnavailable("weather") from err
+        if st.state in ("unavailable", "unknown"):
+            if cached:
+                return cached[1]
+            raise DataUnavailable("weather")
         result = {
             "state": st.state,
             "temperature": st.attributes.get("temperature"),
@@ -609,3 +756,7 @@ class ScreensaverManager:
 
 
 CLOCK_STYLE_INDEX = {"Shadow": 1, "Darker shadow": 2, "Glow": 3, "Panel": 4}
+
+
+class DataUnavailable(Exception):
+    """Calendar or weather couldn't be read right now; the tablets keep showing what they have."""

@@ -18,6 +18,7 @@ from homeassistant.helpers.network import is_cloud_connection
 from homeassistant.util.network import is_local
 
 from .const import ACCESS_PAIRING, COOKIE_MAX_AGE, COOKIE_PREFIX, DEFAULT_KEY, DOMAIN, VERSION
+from .manager import DataUnavailable
 
 NO_STORE = {"Cache-Control": "no-store, max-age=0"}
 _SLUG = re.compile(r"[^a-z0-9_]")
@@ -151,7 +152,7 @@ class PhotosView(_Base):
         if err:
             return err
         key = _tablet(request, mgr)
-        photos = await mgr.async_photos(mgr.get(key, "photo_folder"))
+        photos = await mgr.async_photos(mgr.get(key, "photo_folder"))     # from memory, never the NAS
         return web.json_response({"photos": photos}, headers=NO_STORE)
 
 
@@ -165,7 +166,7 @@ class PhotoView(_Base):
             return err
         key = _tablet(request, mgr)
         rel = request.query.get("p", "")
-        path = await hass.async_add_executor_job(mgr.photo_file, mgr.get(key, "photo_folder"), rel)
+        path = await hass.async_add_executor_job(mgr.photo_path, mgr.get(key, "photo_folder"), rel)
         if not path:
             return web.Response(status=404)
         return web.FileResponse(path, headers={"Cache-Control": "private, max-age=3600"})
@@ -180,7 +181,11 @@ class AgendaView(_Base):
         if err:
             return err
         key = _tablet(request, mgr)
-        return web.json_response(await mgr.async_agenda(int(mgr.get(key, "agenda_days"))), headers=NO_STORE)
+        try:
+            data = await mgr.async_agenda(int(mgr.get(key, "agenda_days")))
+        except DataUnavailable:
+            return web.json_response({"error": "unavailable"}, status=503, headers=NO_STORE)
+        return web.json_response(data, headers=NO_STORE)
 
 
 class WeatherView(_Base):
@@ -192,7 +197,11 @@ class WeatherView(_Base):
         if err:
             return err
         key = _tablet(request, mgr)
-        return web.json_response(await mgr.async_weather(mgr.weather_entity(key)), headers=NO_STORE)
+        try:
+            data = await mgr.async_weather(mgr.weather_entity(key))
+        except DataUnavailable:
+            return web.json_response({"error": "unavailable"}, status=503, headers=NO_STORE)
+        return web.json_response(data, headers=NO_STORE)
 
 
 class PairStartView(_Base):
@@ -212,10 +221,8 @@ class PairStartView(_Base):
         if mgr.check_secret(key, request.cookies.get(_cookie_name(key))):
             return web.json_response({"paired": True}, headers=NO_STORE)
         req = mgr.pair_start(key, request.remote or "")
-        if req is None:
-            return web.json_response({"error": "busy"}, status=429, headers=NO_STORE)
-        return web.json_response({"id": req["id"], "code": req["code"], "expires_in": req["expires_in"],
-                                  "name": mgr.tablets.get(key, key)}, headers=NO_STORE)
+        return web.json_response({"id": req["id"], "code": req["code"], "name": mgr.tablets.get(key, key)},
+                                 headers=NO_STORE)
 
 
 class PairStatusView(_Base):
