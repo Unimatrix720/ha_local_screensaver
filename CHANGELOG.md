@@ -2,6 +2,12 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.3.0
+- **Alarm icon.** Pick an alarm panel (**Alarm panel**, Off by default) and where it goes (**Alarm position**): the bottom corner of the photo, on the side away from the cards, or a small card under the weather and calendar with the state written next to it. Both follow the Default/custom rule like every other setting.
+- Shield icons for each state: red when armed (Home, Away, Night, Vacation, Custom), blue when disarmed, amber and slowly pulsing while arming or pending, red and flashing when triggered, grey when the panel is unavailable. Display only; the tablet can't arm or disarm anything.
+- **Configure → Alarm icons:** pick an icon for each mode your alarm panel actually has (read from the panel's supported modes), e.g. a plain shield for a panel that only has Armed and Disarmed. Choices: shield with house, lock, moon, star or check mark, plain shield, crossed-out shield, or Automatic. Set per panel, so every tablet shows the same icon; colors stay automatic.
+- Updates within about 5 seconds of a state change.
+
 ## 0.2.2
 - Clock over the photo now lines up with the top card: the top of the digits for Shadow, Darker shadow and Glow (measured from the tablet's font), and the panel's top edge for Panel.
 

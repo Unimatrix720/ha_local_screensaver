@@ -31,6 +31,7 @@ from .const import (
     DEFAULT_KEY,
     DEFAULT_SETTINGS,
     OPT_ACCESS,
+    OPT_ALARM_ICONS,
     OPT_CALENDARS,
     OPT_TABLETS,
     PAIR_CODE_MINUTES,
@@ -360,7 +361,24 @@ class ScreensaverManager:
             "days": int(s["agenda_days"]),
             "folder": s["photo_folder"],
             "weather": self.weather_entity(key),
+            "alarm": bool(s.get("alarm_entity")),
+            "alarm_corner": s.get("alarm_position", "Bottom corner") != "Card stack",
         }
+
+    def alarm_icon(self, key: str, state: str | None) -> str | None:
+        """The icon picked for this state in Configure -> Alarm icons, or None for the automatic one."""
+        ent = self.effective(key).get("alarm_entity")
+        if not ent or not state:
+            return None
+        return (self.entry.options.get(OPT_ALARM_ICONS, {}).get(ent) or {}).get(state)
+
+    def alarm_state(self, key: str) -> str | None:
+        """State of this tablet's alarm panel (e.g. armed_away), 'unavailable' if missing, None if off."""
+        ent = self.effective(key).get("alarm_entity")
+        if not ent:
+            return None
+        st = self.hass.states.get(ent)
+        return st.state if st else "unavailable"
 
     def weather_entity(self, key: str) -> str:
         ent = self.get(key, "weather_entity")

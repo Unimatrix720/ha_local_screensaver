@@ -1,4 +1,4 @@
-"""Select settings: card side, clock position, clock style, card order, weather, photo folder."""
+"""Select settings: card side, clock position, clock style, card order, weather, photo folder, alarm."""
 from __future__ import annotations
 
 from homeassistant.components.select import SelectEntity
@@ -7,7 +7,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import CARD_ORDER, CARD_SIDE, CLOCK_POSITION, CLOCK_STYLE
+from .const import ALARM_POSITION, CARD_ORDER, CARD_SIDE, CLOCK_POSITION, CLOCK_STYLE
 from .entity import ScreensaverEntity, device_keys
 
 FIXED = [
@@ -15,8 +15,10 @@ FIXED = [
     ("clock_position", "Clock position", CLOCK_POSITION, "mdi:clock-outline"),
     ("clock_style", "Clock style", CLOCK_STYLE, "mdi:format-color-highlight"),
     ("card_order", "Card order", CARD_ORDER, "mdi:sort"),
+    ("alarm_position", "Alarm position", ALARM_POSITION, "mdi:shield-home-outline"),
 ]
 AUTO_WEATHER = "Automatic"
+NO_ALARM = "Off"
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
@@ -25,7 +27,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     for key, dev in device_keys(mgr):
         ents += [FixedSelect(mgr, key, dev, f, n, o, i) for f, n, o, i in FIXED]
         ents += [WeatherSelect(mgr, key, dev, "weather_entity", "Weather"),
-                 FolderSelect(mgr, key, dev, "photo_folder", "Photo folder")]
+                 FolderSelect(mgr, key, dev, "photo_folder", "Photo folder"),
+                 AlarmSelect(mgr, key, dev, "alarm_entity", "Alarm panel")]
     add(ents)
 
 
@@ -79,3 +82,24 @@ class FolderSelect(ScreensaverEntity, SelectEntity):
 
     async def async_select_option(self, option: str) -> None:
         self.mgr.set(self.key, self.field, option)
+
+
+class AlarmSelect(ScreensaverEntity, SelectEntity):
+    """Which alarm panel to show as an icon, or Off."""
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_icon = "mdi:shield-home"
+
+    @property
+    def options(self) -> list[str]:
+        opts = [NO_ALARM] + sorted(self.hass.states.async_entity_ids("alarm_control_panel"))
+        cur = self.mgr.get(self.key, self.field)
+        if cur and cur not in opts:
+            opts.append(cur)                 # keep showing a panel that is temporarily missing
+        return opts
+
+    @property
+    def current_option(self) -> str | None:
+        return self.mgr.get(self.key, self.field) or NO_ALARM
+
+    async def async_select_option(self, option: str) -> None:
+        self.mgr.set(self.key, self.field, "" if option == NO_ALARM else option)
