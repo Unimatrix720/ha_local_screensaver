@@ -42,9 +42,50 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if ent.unique_id.endswith(stale):
             ent_reg.async_remove(ent.entity_id)
 
+    _rename_entity_ids(ent_reg, entry)
+
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_options_updated))
     return True
+
+
+# 0.3.4 renamed entities so each topic sorts together (Photo..., Clock..., Pairing...).
+# unique_id field -> (old entity_id ending, new ending). Only IDs still on the old default are renamed.
+ENTITY_ID_RENAMES = {
+    "show_clock": ("show_clock", "clock_visible"),
+    "show_weather": ("show_weather", "weather_visible"),
+    "show_calendar": ("show_calendar", "calendar_visible"),
+    "show_alarm": ("show_alarm", "alarm_visible"),
+    "agenda_days": ("agenda_days", "calendar_days"),
+    "edge_medium": ("medium_edge_fade", "photo_edge_fade_medium"),
+    "edge_soft": ("soft_edge_fade", "photo_edge_fade_soft"),
+    "weather_entity": ("weather", "weather_entity"),
+    "next_button": ("next_photo", "photo_next"),
+    "reload_button": ("reload_page", "page_reload"),
+    "unpair": ("unpair", "pairing_unpair"),
+    "rescan_photos": ("rescan_photos", "photo_rescan"),
+    "clear_cache": ("rebuild_photo_cache", "photo_cache_rebuild"),
+    "clear_pair_requests": ("clear_pairing_requests", "pairing_clear_requests"),
+    "rescan_status": ("photo_rescan", "photo_rescan_status"),
+    "showing": ("showing", "page_showing"),
+}
+
+
+def _rename_entity_ids(ent_reg: er.EntityRegistry, entry: ConfigEntry) -> None:
+    for ent in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
+        for field, (old, new) in ENTITY_ID_RENAMES.items():
+            if not ent.unique_id.endswith("_" + field):
+                continue
+            domain, obj = ent.entity_id.split(".", 1)
+            for tail in ("_all_tablets", ""):          # Default device buttons end in "(all tablets)"
+                if obj.endswith(f"_{new}{tail}"):       # already renamed (e.g. pairing_unpair ends in _unpair)
+                    break
+                if obj.endswith(f"_{old}{tail}"):
+                    new_id = f"{domain}.{obj[: -len(old + tail)]}{new}{tail}"
+                    if not ent_reg.async_get(new_id):
+                        ent_reg.async_update_entity(ent.entity_id, new_entity_id=new_id)
+                    break
+            break
 
 
 async def _options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:

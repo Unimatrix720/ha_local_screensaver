@@ -1,6 +1,6 @@
 # HA Local Screensaver
 
-**Version 0.3.3**
+**Version 0.3.4**
 
 A free, local screensaver for wall tablets running Fully Kiosk Browser. It shows rotating photos, a clock, the weather and a calendar agenda. Every setting is a Home Assistant entity, so you can change it from a dashboard or an automation.
 
@@ -10,7 +10,7 @@ A free, local screensaver for wall tablets running Fully Kiosk Browser. It shows
 
 - Photos from any folder in `/media`, including a NAS share added through **Settings → System → Storage → Add network storage** (choose *Media*).
 - Photos are copied into a hidden `.screensaver_cache` folder in `/media`, shrunk to the size you pick (1080p, 1440p or 4K). The tablets are only ever served those copies, so the screensaver keeps working if the NAS is offline.
-- The photo folder is only read at HA startup and when you press **Rescan photos** (or an automation does), so the NAS isn't touched in between.
+- The photo folder is only read at HA startup and when you press **Photo rescan** (or an automation does), so the NAS isn't touched in between.
 - Clock, weather and agenda cards. Each one can be shown or hidden.
 - Cards can sit on the left or the right, with the photo on the other side.
 - Photo edges (Hard, Medium or Soft fade, adjustable) and rounded corners (No radius, Medium or Strong).
@@ -48,7 +48,7 @@ Use HA's own local address (IP or `homeassistant.local`), not the Nabu Casa addr
 ## Photos
 
 - **Photo size** (Configure → Photo size): 1080p (1920 × 1080), **1440p** (2560 × 1440, default) or 4K (3840 × 2160). Bigger photos shrink to fit, keeping their shape; smaller ones are copied as they are. Changing it rebuilds the copies in the background.
-- **New photos:** press **Rescan photos**, or add an automation that presses it (for example every night, or after your photo backup). Until then the tablets keep showing the photos they have. A replaced photo (same name, new file) is picked up on the next rescan too.
+- **New photos:** press **Photo rescan**, or add an automation that presses it (for example every night, or after your photo backup). Until then the tablets keep showing the photos they have. A replaced photo (same name, new file) is picked up on the next rescan too.
 - **The cache** is the hidden `.screensaver_cache` folder in `/media`. It's included in HA backups that include Media; it's safe to lose, the next rescan rebuilds it.
 
 ## Access: Open or Pairing
@@ -57,11 +57,11 @@ Change it under **Configure → Access**.
 
 - **Open** (default): any device on the home network can load a tablet's screensaver address. Good for most homes.
 - **Pairing**: the first time a tablet opens its address it shows a 6-digit code, and HA shows a notification. Go to **Configure → Pair a tablet** and enter the code. The tablet gets a secret cookie (HttpOnly, never in the URL or Fully's settings) and stays paired through reboots and HA restarts.
-  - To revoke a tablet, press its **Unpair** button. It goes back to showing a code.
+  - To revoke a tablet, press its **Pairing unpair** button. It goes back to showing a code.
   - Fully's **Clear Web Cache** is fine. **Clear Cookies**, **Clear Web Storage** or reinstalling Fully means pairing that tablet again.
   - A code stays valid as long as the tablet shows it. If the tablet goes away (screensaver closed, Wi-Fi drop), it shows a new code when it comes back.
   - Each device can have one waiting request, so another device asking to pair as the same tablet can't spoil the real tablet's code. Configure → Pair a tablet shows each request's address.
-  - **Clear pairing requests** (Default device) throws away all waiting requests; tablets still showing a code get a new one by themselves. After 5 wrong codes, Configure closes and you start again.
+  - **Pairing clear requests** (Default device) throws away all waiting requests; tablets still showing a code get a new one by themselves. After 5 wrong codes, Configure closes and you start again.
 
 ## Default and custom settings
 
@@ -75,35 +75,42 @@ The **Screensaver Default** device holds the settings every tablet uses.
 
 | Entity | Where | What it does |
 |---|---|---|
+| **Configuration** | | |
+| Alarm position | all (once a panel is set) | Bottom corner (of the photo, away from the cards) or Card stack (with the state written out) |
+| Alarm visible | all (once a panel is set) | Show or hide the alarm icon |
+| Calendar days | all | How many days of events to show (1–14) |
+| Calendar visible | all | Show or hide the calendar card |
+| Card order | all | Weather on top, or Calendar on top |
 | Card side | all | Right or Left |
+| Card width | all | Width of the card column (20–50 %) |
 | Clock position | all | Over photo, or Top of cards |
 | Clock style | all | Shadow, Darker shadow, Glow, or Panel |
-| Card order | all | Weather on top, or Calendar on top |
-| Weather | all | Which weather entity to use (Automatic picks the first one) |
+| Clock visible | all | Show or hide the clock |
+| Custom settings | tablets | On when the tablet has its own settings |
+| Pairing clear requests | Default (Pairing only) | Throws away every waiting pairing request |
+| Pairing unpair | tablets (Pairing only) | Revokes the tablet's pairing right away |
+| Photo cache rebuild | Default | Deletes every copy (never your photos) and makes them again |
+| Photo corners | all | No radius, Medium or Strong rounding |
+| Photo edge fade medium / soft | all | How much fades, as % of the photo's shorter side (Medium 1–10 %, default 3; Soft 5–25 %, default 10) |
+| Photo edges | all | Hard, Medium or Soft. Medium and Soft fade the photo's edges into the blurred background |
 | Photo folder | all | A folder inside `/media` |
-| Show alarm | all (once a panel is set) | Show or hide the alarm icon |
-| Alarm position | all (once a panel is set) | Bottom corner (of the photo, away from the cards) or Card stack (with the state written out) |
+| Photo interval | all | Seconds per photo (10–600) |
+| Weather entity | all | Which weather entity to use (Automatic picks the first one) |
+| Weather visible | all | Show or hide the weather card |
+| **Controls** | | |
+| Page reload / Photo next | all | Buttons. On the Default device they act on all tablets |
+| Page showing | tablets | On while the screensaver is open on that tablet |
+| Photo count | all | How many photos in the folder are ready to show |
+| Photo rescan | Default | Reads the photo folders and the folder list, and copies new or changed photos. Use an automation (e.g. nightly) to pick up new photos automatically |
+| **Diagnostic** | | |
+| Last seen | tablets | Last time the tablet checked in |
+| Paired | tablets (Pairing only) | On when the tablet is paired; shows when and from which address |
+| Photo cache size | Default | Size of the copies in `/media/.screensaver_cache` |
+| Photo rescan status | Default | Rescan progress: Idle, Scanning folders, Resizing 120 of 900, or Waiting for photo folder |
+
+Names start with their topic (Alarm, Calendar, Card, Clock, Pairing, Photo, Weather) so each group sits together on the device page.
 
 To show an alarm, go to **Configure → Alarm** and pick the panel. The next screen lets you choose an icon for each mode that panel has (Automatic keeps the standard icon). Leave the panel empty to turn the alarm off everywhere.
-| Show clock / Show weather / Show calendar | all | Show or hide each card |
-| Photo interval | all | Seconds per photo (10–600) |
-| Card width | all | Width of the card column (20–50 %) |
-| Photo edges | all | Hard, Medium or Soft. Medium and Soft fade the photo's edges into the blurred background |
-| Medium edge fade / Soft edge fade | all | How much fades, as % of the photo's shorter side (Medium 1–10 %, default 3; Soft 5–25 %, default 10) |
-| Photo corners | all | No radius, Medium or Strong rounding |
-| Agenda days | all | How many days of events to show (1–14) |
-| Photo count | all | How many photos in the folder are ready to show |
-| Next photo / Reload page | all | Buttons. On the Default device they act on all tablets |
-| Rescan photos | Default | Reads the photo folders and the folder list, and copies new or changed photos. Use an automation (e.g. nightly) to pick up new photos automatically |
-| Photo rescan | Default | Rescan progress: Idle, Scanning folders, Resizing 120 of 900, or Waiting for photo folder |
-| Rebuild photo cache | Default | Deletes every copy (never your photos) and makes them again |
-| Photo cache size | Default | Size of the copies in `/media/.screensaver_cache` |
-| Clear pairing requests | Default (Pairing only) | Throws away every waiting pairing request |
-| Unpair | tablets (Pairing only) | Revokes the tablet's pairing right away |
-| Paired | tablets (Pairing only) | On when the tablet is paired; shows when and from which address |
-| Custom settings | tablets | On when the tablet has its own settings |
-| Showing | tablets | On while the screensaver is open on that tablet |
-| Last seen | tablets | Last time the tablet checked in |
 
 ## Fully Kiosk tips
 

@@ -16,15 +16,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     ents: list[ButtonEntity] = []
     for key, dev in device_keys(mgr):
         all_ = " (all tablets)" if key == DEFAULT_KEY else ""
-        ents.append(CounterButton(mgr, key, dev, "next", "Next photo" + all_, "mdi:skip-next"))
-        ents.append(CounterButton(mgr, key, dev, "reload", "Reload page" + all_, "mdi:refresh"))
+        ents.append(CounterButton(mgr, key, dev, "next", "Photo next" + all_, "mdi:skip-next"))
+        ents.append(CounterButton(mgr, key, dev, "reload", "Page reload" + all_, "mdi:refresh"))
         if key != DEFAULT_KEY and mgr.access == ACCESS_PAIRING:
-            ents.append(UnpairButton(mgr, key, dev, "unpair", "Unpair"))
-    ents.append(RescanButton(mgr, DEFAULT_KEY, "Screensaver Default", "rescan_photos", "Rescan photos"))
-    ents.append(RebuildCacheButton(mgr, DEFAULT_KEY, "Screensaver Default", "clear_cache", "Rebuild photo cache"))
+            ents.append(UnpairButton(mgr, key, dev, "unpair", "Pairing unpair"))
+    ents.append(RescanButton(mgr, DEFAULT_KEY, "Screensaver Default", "rescan_photos", "Photo rescan"))
+    ents.append(RebuildCacheButton(mgr, DEFAULT_KEY, "Screensaver Default", "clear_cache", "Photo cache rebuild"))
     if mgr.access == ACCESS_PAIRING:
         ents.append(ClearRequestsButton(mgr, DEFAULT_KEY, "Screensaver Default", "clear_pair_requests",
-                                        "Clear pairing requests"))
+                                        "Pairing clear requests"))
     add(ents)
 
 

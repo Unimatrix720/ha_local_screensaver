@@ -29,7 +29,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
         ents += [FixedSelect(mgr, key, dev, f, n, o, i) for f, n, o, i in FIXED]
         if mgr.alarm_panel:
             ents.append(FixedSelect(mgr, key, dev, *ALARM_POS))
-        ents += [WeatherSelect(mgr, key, dev, "weather_entity", "Weather"),
+        ents += [WeatherSelect(mgr, key, dev, "weather_entity", "Weather entity"),
                  FolderSelect(mgr, key, dev, "photo_folder", "Photo folder")]
     add(ents)
 

@@ -19,7 +19,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
         if key != DEFAULT_KEY:
             ents.append(LastSeen(mgr, key, dev, "last_seen", "Last seen"))
     ents.append(CacheSize(mgr, DEFAULT_KEY, "Screensaver Default", "cache_size", "Photo cache size"))
-    ents.append(RescanStatus(mgr, DEFAULT_KEY, "Screensaver Default", "rescan_status", "Photo rescan"))
+    ents.append(RescanStatus(mgr, DEFAULT_KEY, "Screensaver Default", "rescan_status", "Photo rescan status"))
     add(ents)
 
 

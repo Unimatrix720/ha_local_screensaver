@@ -18,7 +18,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     for key, dev in device_keys(mgr):
         if key == DEFAULT_KEY:
             continue
-        ents.append(Showing(mgr, key, dev, "showing", "Showing"))
+        ents.append(Showing(mgr, key, dev, "showing", "Page showing"))
         if mgr.access == ACCESS_PAIRING:
             ents.append(Paired(mgr, key, dev, "paired", "Paired"))
     add(ents)
