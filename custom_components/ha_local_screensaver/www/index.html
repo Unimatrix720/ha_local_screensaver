@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  HA Local Screensaver page  -  Version 0.3.2   (served by the HA Local Screensaver integration)
+  HA Local Screensaver page  -  Version 0.3.3   (served by the HA Local Screensaver integration)
   Address for Fully Kiosk's screensaver:
     http://<HA address>/ha_local_screensaver/?tablet=<tablet>     e.g. ?tablet=kitchen
     (no ?tablet= = the Screensaver Default settings)
@@ -129,7 +129,7 @@
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.3.2";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.3.3";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const TABLET = (P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
@@ -213,7 +213,8 @@ const DEMO_S = { card_side: P.get("side") === "left" ? "left" : "right", show_cl
   show_weather: P.get("weather") !== "0", show_calendar: P.get("calendar") !== "0",
   clock_over_photo: P.get("clock_pos") !== "cards", clock_style: +(P.get("clock_style") || 3),
   weather_first: P.get("order") !== "calendar", card_width: +(P.get("cards") || 32), interval: 60, days: 7, folder: "", weather: "",
-  alarm: !!P.get("alarm"), alarm_corner: P.get("alarm_pos") !== "cards" };
+  alarm: !!P.get("alarm"), alarm_corner: P.get("alarm_pos") !== "cards",
+  edge_fade: ({ medium: .03, soft: .10 })[P.get("edge")] || 0, corner_radius: ({ medium: .03, strong: .08 })[P.get("corner")] || 0 };
 let ALARM = DEMO ? (P.get("alarm") || null) : null;   // alarm panel state, e.g. "armed_away"
 let ALARM_ICON = DEMO ? (P.get("alarm_icon") || null) : null;   // icon picked in Configure -> Alarm icons
 
@@ -266,6 +267,7 @@ function applyLayout() {
   if ($("clock").parentElement !== home) home.prepend($("clock"));
   $("clock").classList.toggle("card", !overPhoto);
   renderAlarm(cardsShown);
+  fitPhotos();                                          // card side/width or edge settings may have changed
   alignClock();
   fitAgenda();
 }
@@ -281,16 +283,36 @@ const CUT = {   // shapes cut out of the shield
   check: '<path d="M8.4 12.3l2.5 2.5 4.8-5" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
   alert: '<rect x="10.9" y="6.5" width="2.2" height="7.5" rx="1.1" fill="#000"/><circle cx="12" cy="17" r="1.35" fill="#000"/>',
 };
+/* Metallic look matched to the cards: the state color with soft brushed-metal shading, and a thin satin
+   rim in the cards' own greys. */
+const mixHex = (c, t, a) => "#" + [1, 3, 5].map(i => {
+  const x = parseInt(c.substr(i, 2), 16), y = parseInt(t.substr(i, 2), 16);
+  return Math.round(x + (y - x) * a).toString(16).padStart(2, "0"); }).join("");
+const lighten = (c, a) => mixHex(c, "#ffffff", a), darken = (c, a) => mixHex(c, "#000000", a);
 let alarmMask = 0;
-function shieldSvg(kind) {
-  const id = "am" + (++alarmMask);
-  if (kind === "off") return `<svg viewBox="0 0 24 24" fill="currentColor"><mask id="${id}"><rect width="24" height="24" fill="#fff"/>` +
-    `<path d="M1 1L23 23" stroke="#000" stroke-width="4.2"/></mask><path d="${SHIELD}" mask="url(#${id})"/>` +
-    `<path d="M2.5 2.5L21.5 21.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
-  if (kind === "outline") return `<svg viewBox="0 0 24 24"><path d="${SHIELD}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
-  if (kind === "plain") return `<svg viewBox="0 0 24 24" fill="currentColor"><path d="${SHIELD}"/></svg>`;
-  return `<svg viewBox="0 0 24 24" fill="currentColor"><mask id="${id}"><rect width="24" height="24" fill="#fff"/>${CUT[kind]}</mask>` +
-    `<path d="${SHIELD}" mask="url(#${id})"/></svg>`;
+function shieldSvg(kind, color) {
+  const n = ++alarmMask, fill = "af" + n, rim = "ar" + n, cut = "am" + n;
+  const defs = `<defs><linearGradient id="${fill}" x1="0" y1="0" x2="0.35" y2="1">` +
+    `<stop offset="0" stop-color="${lighten(color, .32)}"/><stop offset=".38" stop-color="${lighten(color, .06)}"/>` +
+    `<stop offset=".5" stop-color="${darken(color, .18)}"/><stop offset=".78" stop-color="${color}"/>` +
+    `<stop offset="1" stop-color="${lighten(color, .16)}"/></linearGradient>` +
+    `<linearGradient id="${rim}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e8edf5"/>` +
+    `<stop offset=".45" stop-color="#9aa6bb"/><stop offset=".7" stop-color="#d6dde8"/><stop offset="1" stop-color="#7d889b"/>` +
+    `</linearGradient></defs>`;
+  const edge = `<path d="${SHIELD}" fill="none" stroke="url(#${rim})" stroke-width=".9" stroke-linejoin="round"/>`;
+  if (kind === "outline")          // unavailable: an empty shield in the state color
+    return `<svg viewBox="0 0 24 24">${defs}<path d="${SHIELD}" fill="none" stroke="url(#${fill})" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
+  let body;
+  if (kind === "off")
+    body = `<mask id="${cut}"><rect width="24" height="24" fill="#fff"/><path d="M1 1L23 23" stroke="#000" stroke-width="4.2"/></mask>` +
+      `<path d="${SHIELD}" mask="url(#${cut})" fill="url(#${fill})"/>${edge}` +
+      `<path d="M2.5 2.5L21.5 21.5" stroke="url(#${rim})" stroke-width="2" stroke-linecap="round"/>`;
+  else if (kind === "plain" || !CUT[kind])
+    body = `<path d="${SHIELD}" fill="url(#${fill})"/>${edge}`;
+  else
+    body = `<mask id="${cut}"><rect width="24" height="24" fill="#fff"/>${CUT[kind]}</mask>` +
+      `<path d="${SHIELD}" mask="url(#${cut})" fill="url(#${fill})"/>${edge}`;
+  return `<svg viewBox="0 0 24 24">${defs}${body}</svg>`;
 }
 const RED = "#ef5350", BLUE = "#42a5f5", AMBER = "#ffb74d", GREY = "#9e9e9e";
 const ALARM_LOOK = {
@@ -300,8 +322,8 @@ const ALARM_LOOK = {
   armed_vacation:      ["lock",    RED,   "Armed Vacation"],
   armed_custom_bypass: ["plain",   RED,   "Armed Custom"],
   disarmed:            ["off",     BLUE,  "Disarmed"],
-  arming:              ["outline", AMBER, "Arming", "pulse"],
-  pending:             ["outline", AMBER, "Pending", "pulse"],
+  arming:              ["plain",   AMBER, "Arming", "pulse"],
+  pending:             ["plain",   AMBER, "Pending", "pulse"],
   triggered:           ["alert",   RED,   "Triggered", "flash"],
 };
 const PICKED_ICON = { shield_home: "home", shield_lock: "lock", shield_moon: "moon", shield_star: "star",
@@ -318,7 +340,7 @@ function renderAlarm(cardsShown) {
   if (ALARM_ICON && PICKED_ICON[ALARM_ICON]) kind = PICKED_ICON[ALARM_ICON];   // chosen in Configure
   const shownKey = ALARM + "|" + kind;
   if (alarmShown !== shownKey) {                        // only redraw when the state or icon changes
-    el.innerHTML = shieldSvg(kind) + `<span class="lbl">${esc(label)}</span>`;
+    el.innerHTML = shieldSvg(kind, color) + `<span class="lbl">${esc(label)}</span>`;
     alarmShown = shownKey;
   }
   el.style.color = color;
@@ -381,13 +403,14 @@ const Photos = {
     for (let tries = 0; tries < Math.min(5, this.list.length); tries++) {
       const p = this.next(), src = this.url(p);
       try {
-        await new Promise((ok, bad) => {               // give up on a photo after 15 s (e.g. the NAS stalls)
+        const size = await new Promise((ok, bad) => {   // give up on a photo after 15 s (e.g. the NAS stalls)
           const t = new Image(), timer = setTimeout(() => { t.src = ""; bad(new Error("timeout")); }, IMG_TIMEOUT_MS);
-          t.onload = () => { clearTimeout(timer); ok(); };
+          t.onload = () => { clearTimeout(timer); ok([t.naturalWidth, t.naturalHeight]); };
           t.onerror = () => { clearTimeout(timer); bad(new Error("load")); };
           t.src = src;
         });
         const n = 1 - this.layer, img = $("img" + n), bg = $("bg" + n);
+        img.dataset.w = size[0]; img.dataset.h = size[1]; fitPhoto(img);
         img.src = src; bg.style.backgroundImage = `url("${src.replace(/["\\\n]/g, encodeURIComponent)}")`;
         img.classList.add("show"); bg.classList.add("show");
         $("img" + this.layer).classList.remove("show"); $("bg" + this.layer).classList.remove("show");
@@ -398,6 +421,24 @@ const Photos = {
     }
   },
 };
+
+/* Size the photo's box to the picture itself, so the edge fade and rounded corners follow the photo's real
+   edges (landscape or portrait). Fade and rounding are a share of the photo's shorter side. */
+function fitPhoto(img) {
+  const nw = +img.dataset.w, nh = +img.dataset.h, z = $("photos").getBoundingClientRect();
+  if (!nw || !nh || !z.width) return;
+  const s = Math.min(z.width / nw, z.height / nh), w = nw * s, h = nh * s, short = Math.min(w, h);
+  Object.assign(img.style, { inset: "auto", width: w + "px", height: h + "px",
+    left: (z.width - w) / 2 + "px", top: (z.height - h) / 2 + "px" });
+  const f = Math.round(short * ((S && S.edge_fade) || 0)), r = Math.round(short * ((S && S.corner_radius) || 0));
+  const m = f ? `linear-gradient(to right, transparent, #000 ${f}px, #000 calc(100% - ${f}px), transparent),` +
+                `linear-gradient(to bottom, transparent, #000 ${f}px, #000 calc(100% - ${f}px), transparent)` : "none";
+  img.style.webkitMaskImage = img.style.maskImage = m;
+  img.style.webkitMaskComposite = "source-in"; img.style.maskComposite = "intersect";
+  img.style.borderRadius = r + "px";
+}
+const fitPhotos = () => ["img0", "img1"].forEach(id => fitPhoto($(id)));
+window.addEventListener("resize", fitPhotos);
 
 /* ---------------- Clock ---------------- */
 function tickClock() {
