@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  HA Local Screensaver page  -  Version 0.2.2   (served by the HA Local Screensaver integration)
+  HA Local Screensaver page  -  Version 0.3.0   (served by the HA Local Screensaver integration)
   Address for Fully Kiosk's screensaver:
     http://<HA address>/ha_local_screensaver/?tablet=<tablet>     e.g. ?tablet=kitchen
     (no ?tablet= = the Screensaver Default settings)
@@ -97,6 +97,22 @@
   #pair h1 { font-weight: 300; font-size: 4.2vh; margin-bottom: 1vh; }
   #pair .code { font-size: 15vh; font-weight: 200; letter-spacing: 1.2vw; margin: 2vh 0; font-variant-numeric: tabular-nums; }
   #pair p { font-size: 2.3vh; color: rgba(255,255,255,.7); max-width: 70vw; line-height: 1.5; }
+  /* Alarm icon: bottom corner of the photo (away from the cards), or a small card under the others */
+  #alarm { display: none; line-height: 0; }
+  #alarm.on { display: flex; align-items: center; }
+  #alarm svg { flex: 0 0 auto; }
+  #clockzone #alarm { position: absolute; bottom: 0; left: 1.5vw;
+    filter: drop-shadow(0 2px 6px rgba(0,0,0,.85)) drop-shadow(0 0 2px rgba(0,0,0,.6)); }
+  .side-left #clockzone #alarm { left: auto; right: 1.5vw; }
+  #clockzone #alarm svg { width: 7.5vh; height: 7.5vh; }
+  #side #alarm { order: 3; gap: 1.2vw; padding-top: 1.6vh; padding-bottom: 1.6vh; }
+  #side #alarm svg { width: 5vh; height: 5vh; }
+  #alarm .lbl { display: none; font-size: 2.6vh; line-height: 1.2; color: #e8edf5; }
+  #side #alarm .lbl { display: block; }
+  #alarm.pulse svg { animation: alarmPulse 2.4s ease-in-out infinite; }
+  #alarm.flash svg { animation: alarmFlash 1s steps(2, jump-none) infinite; }
+  @keyframes alarmPulse { 50% { opacity: .4; } }
+  @keyframes alarmFlash { 50% { opacity: .15; } }
   #status { position: absolute; left: var(--pad); bottom: 1vh; font-size: 1.5vh; color: rgba(255,255,255,.45); z-index: 3; }
 </style>
 </head>
@@ -108,13 +124,14 @@
   <div class="card" id="clock"><div id="time"></div><div id="date"></div></div>
   <div class="card" id="weather"><div id="wx"></div></div>
   <div class="card" id="agenda"><div class="h">Calendar</div><div id="days"></div></div>
+  <div class="card" id="alarm"></div>
 </div>
 <div id="status"></div>
 <div id="pair"><h1 id="pairTitle">Pair this screen</h1><div class="code" id="pairCode"></div><p id="pairText"></p></div>
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.2.2";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.3.0";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const TABLET = (P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
@@ -198,7 +215,10 @@ let S = null, counters = null;
 const DEMO_S = { card_side: P.get("side") === "left" ? "left" : "right", show_clock: P.get("clock") !== "0",
   show_weather: P.get("weather") !== "0", show_calendar: P.get("calendar") !== "0",
   clock_over_photo: P.get("clock_pos") !== "cards", clock_style: +(P.get("clock_style") || 3),
-  weather_first: P.get("order") !== "calendar", card_width: +(P.get("cards") || 32), interval: 60, days: 7, folder: "", weather: "" };
+  weather_first: P.get("order") !== "calendar", card_width: +(P.get("cards") || 32), interval: 60, days: 7, folder: "", weather: "",
+  alarm: !!P.get("alarm"), alarm_corner: P.get("alarm_pos") !== "cards" };
+let ALARM = DEMO ? (P.get("alarm") || null) : null;   // alarm panel state, e.g. "armed_away"
+let ALARM_ICON = DEMO ? (P.get("alarm_icon") || null) : null;   // icon picked in Configure -> Alarm icons
 
 let polling = false;
 async function pollSettings() {
@@ -213,7 +233,7 @@ async function pollSettingsOnce() {
     try {
       const r = await getJSON("config");
       if (r.version && r.version !== PAGE_VERSION) { safeReload(); return; }   // integration was updated
-      n = r.settings; c = { reload: r.reload, next: r.next };
+      n = r.settings; c = { reload: r.reload, next: r.next }; ALARM = r.alarm || null; ALARM_ICON = r.alarm_icon || null;
       status.set("conn", "");
     } catch (e) {
       if (e.message === "pair") return;
@@ -248,8 +268,66 @@ function applyLayout() {
   const home = overPhoto ? $("clockzone") : $("side");
   if ($("clock").parentElement !== home) home.prepend($("clock"));
   $("clock").classList.toggle("card", !overPhoto);
+  renderAlarm(cardsShown);
   alignClock();
   fitAgenda();
+}
+
+/* ---------------- Alarm icon (shield icons, drawn as vectors so they stay sharp on any screen) ---------------- */
+const SHIELD = "M12 1.5L3.5 5v6c0 5.3 3.6 10.2 8.5 11.5 4.9-1.3 8.5-6.2 8.5-11.5V5z";
+const CUT = {   // shapes cut out of the shield
+  home: '<path d="M10.5 17.5v-3.5h3v3.5h3v-5h1.8L12 7l-6.3 5.5h1.8v5z" fill="#000"/>',
+  lock: '<path d="M8.5 11.5h7a.8.8 0 0 1 .8.8v4.6a.8.8 0 0 1-.8.8h-7a.8.8 0 0 1-.8-.8v-4.6a.8.8 0 0 1 .8-.8z" fill="#000"/>' +
+        '<path d="M9.8 11.6V10a2.2 2.2 0 0 1 4.4 0v1.6" fill="none" stroke="#000" stroke-width="1.5"/>',
+  moon: '<circle cx="12" cy="12" r="4.6" fill="#000"/><circle cx="14.2" cy="10.4" r="4" fill="#fff"/>',
+  star: '<path d="M12 7.2l1.35 2.95 3.2.33-2.4 2.15.68 3.15L12 14.2l-2.83 1.58.68-3.15-2.4-2.15 3.2-.33z" fill="#000"/>',
+  check: '<path d="M8.4 12.3l2.5 2.5 4.8-5" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  alert: '<rect x="10.9" y="6.5" width="2.2" height="7.5" rx="1.1" fill="#000"/><circle cx="12" cy="17" r="1.35" fill="#000"/>',
+};
+let alarmMask = 0;
+function shieldSvg(kind) {
+  const id = "am" + (++alarmMask);
+  if (kind === "off") return `<svg viewBox="0 0 24 24" fill="currentColor"><mask id="${id}"><rect width="24" height="24" fill="#fff"/>` +
+    `<path d="M1 1L23 23" stroke="#000" stroke-width="4.2"/></mask><path d="${SHIELD}" mask="url(#${id})"/>` +
+    `<path d="M2.5 2.5L21.5 21.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
+  if (kind === "outline") return `<svg viewBox="0 0 24 24"><path d="${SHIELD}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
+  if (kind === "plain") return `<svg viewBox="0 0 24 24" fill="currentColor"><path d="${SHIELD}"/></svg>`;
+  return `<svg viewBox="0 0 24 24" fill="currentColor"><mask id="${id}"><rect width="24" height="24" fill="#fff"/>${CUT[kind]}</mask>` +
+    `<path d="${SHIELD}" mask="url(#${id})"/></svg>`;
+}
+const RED = "#ef5350", BLUE = "#42a5f5", AMBER = "#ffb74d", GREY = "#9e9e9e";
+const ALARM_LOOK = {
+  armed_home:          ["home",    RED,   "Armed Home"],
+  armed_away:          ["lock",    RED,   "Armed Away"],
+  armed_night:         ["moon",    RED,   "Armed Night"],
+  armed_vacation:      ["lock",    RED,   "Armed Vacation"],
+  armed_custom_bypass: ["plain",   RED,   "Armed Custom"],
+  disarmed:            ["off",     BLUE,  "Disarmed"],
+  arming:              ["outline", AMBER, "Arming", "pulse"],
+  pending:             ["outline", AMBER, "Pending", "pulse"],
+  triggered:           ["alert",   RED,   "Triggered", "flash"],
+};
+const PICKED_ICON = { shield_home: "home", shield_lock: "lock", shield_moon: "moon", shield_star: "star",
+  shield_check: "check", shield: "plain", shield_off: "off" };
+let alarmShown = "";
+function renderAlarm(cardsShown) {
+  const el = $("alarm");
+  if (!S || !S.alarm || !ALARM) { el.classList.remove("on"); alarmShown = ""; return; }
+  const corner = S.alarm_corner || !cardsShown;       // no cards on screen: use the corner
+  const home = corner ? $("clockzone") : $("side");
+  if (el.parentElement !== home) home.appendChild(el);
+  el.classList.toggle("card", !corner);
+  let [kind, color, label, anim] = ALARM_LOOK[ALARM] || ["outline", GREY, "Unavailable"];
+  if (ALARM_ICON && PICKED_ICON[ALARM_ICON]) kind = PICKED_ICON[ALARM_ICON];   // chosen in Configure
+  const shownKey = ALARM + "|" + kind;
+  if (alarmShown !== shownKey) {                        // only redraw when the state or icon changes
+    el.innerHTML = shieldSvg(kind) + `<span class="lbl">${esc(label)}</span>`;
+    alarmShown = shownKey;
+  }
+  el.style.color = color;
+  el.classList.toggle("pulse", anim === "pulse");
+  el.classList.toggle("flash", anim === "flash");
+  el.classList.add("on");
 }
 
 /* Pull the text clock up so the tops of its digits line up with the top of the first card */
@@ -388,7 +466,7 @@ function fitAgenda() {
   if (!S || !S.show_calendar) return;
   const gap = parseFloat(getComputedStyle(side).gap) || 0;
   let used = 0;
-  for (const id of ["clock", "weather"]) {
+  for (const id of ["clock", "weather", "alarm"]) {
     const el = $(id);
     if (el.parentElement === side && !el.classList.contains("hidden")) used += el.offsetHeight + gap;
   }

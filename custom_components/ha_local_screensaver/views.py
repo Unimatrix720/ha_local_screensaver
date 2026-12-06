@@ -123,6 +123,8 @@ class ConfigView(_Base):
             "settings": mgr.page_settings(key),
             "reload": mgr.counter(key, "reload"),
             "next": mgr.counter(key, "next"),
+            "alarm": (alarm := mgr.alarm_state(key)),
+            "alarm_icon": mgr.alarm_icon(key, alarm),
         }, headers=NO_STORE)
 
 

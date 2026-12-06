@@ -1,7 +1,7 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.2.2"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.3.0"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
 PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button"]
 
@@ -20,6 +20,13 @@ CARD_SIDE = ["Right", "Left"]
 CLOCK_POSITION = ["Over photo", "Top of cards"]
 CLOCK_STYLE = ["Shadow", "Darker shadow", "Glow", "Panel"]
 CARD_ORDER = ["Weather on top", "Calendar on top"]
+ALARM_POSITION = ["Bottom corner", "Card stack"]
+OPT_ALARM_ICONS = "alarm_icons"   # {alarm entity: {mode: icon}}; modes not listed use the automatic icon
+# Alarm modes in the order shown, with the supported_features bit HA uses for each (None = always there)
+ALARM_MODES = [("armed_home", 1), ("armed_away", 2), ("armed_night", 4), ("armed_vacation", 32),
+               ("armed_custom_bypass", 16), ("disarmed", None)]
+ALARM_ICON_AUTO = "automatic"
+ALARM_ICONS = ["shield_home", "shield_lock", "shield_moon", "shield_star", "shield_check", "shield", "shield_off"]   # corner = bottom of the photo, on the side away from the cards
 
 DEFAULT_SETTINGS = {
     "card_side": "Right",
@@ -34,6 +41,8 @@ DEFAULT_SETTINGS = {
     "agenda_days": 7,
     "weather_entity": "",      # empty = first weather entity in HA
     "photo_folder": DEFAULT_FOLDER,
+    "alarm_entity": "",        # empty = no alarm icon
+    "alarm_position": "Bottom corner",
 }
 
 PHOTO_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp")

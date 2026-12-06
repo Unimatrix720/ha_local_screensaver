@@ -23,7 +23,8 @@
           "access": "Access: open or pairing",
           "add_tablet": "Add a tablet",
           "pair_tablet": "Pair a tablet",
-          "remove_tablet": "Remove a tablet"
+          "remove_tablet": "Remove a tablet",
+          "alarm_icons": "Alarm icons"
         }
       },
       "calendars": {
@@ -59,6 +60,25 @@
         "data": {
           "code": "Code"
         }
+      },
+      "alarm_icons": {
+        "title": "Alarm icons",
+        "description": "Pick the alarm panel to choose icons for. The next screen lists only the modes that panel has.",
+        "data": {
+          "panel": "Alarm panel"
+        }
+      },
+      "alarm_icon_modes": {
+        "title": "Alarm icons",
+        "description": "Icons for {panel} on every tablet. Automatic keeps the standard icon. Colors stay automatic: red when armed, blue when disarmed.",
+        "data": {
+          "armed_home": "Armed Home",
+          "armed_away": "Armed Away",
+          "armed_night": "Armed Night",
+          "armed_vacation": "Armed Vacation",
+          "armed_custom_bypass": "Armed Custom",
+          "disarmed": "Disarmed"
+        }
       }
     },
     "error": {
@@ -70,6 +90,20 @@
       "paired": "{name} ({ip}) is paired. Its screensaver starts within a few seconds.",
       "too_many_tries": "Too many wrong codes. Open Configure again to retry.",
       "not_ready": "HA Local Screensaver isn't running yet."
+    }
+  },
+  "selector": {
+    "alarm_icon": {
+      "options": {
+        "automatic": "Automatic",
+        "shield_home": "Shield with house",
+        "shield_lock": "Shield with lock",
+        "shield_moon": "Shield with moon",
+        "shield_star": "Shield with star",
+        "shield_check": "Shield with check mark",
+        "shield": "Plain shield",
+        "shield_off": "Crossed-out shield"
+      }
     }
   }
 }
