@@ -1,4 +1,4 @@
-"""Buttons: next photo, reload page, refresh folder list, clear photo cache, unpair."""
+"""Buttons: next photo, reload page, rescan photos, rebuild photo cache, clear pairing requests, unpair."""
 from __future__ import annotations
 
 from homeassistant.components.button import ButtonEntity
@@ -20,8 +20,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
         ents.append(CounterButton(mgr, key, dev, "reload", "Reload page" + all_, "mdi:refresh"))
         if key != DEFAULT_KEY and mgr.access == ACCESS_PAIRING:
             ents.append(UnpairButton(mgr, key, dev, "unpair", "Unpair"))
-    ents.append(FoldersButton(mgr, DEFAULT_KEY, "Screensaver Default", "refresh_folders", "Refresh folder list"))
-    ents.append(ClearCacheButton(mgr, DEFAULT_KEY, "Screensaver Default", "clear_cache", "Clear photo cache"))
+    ents.append(RescanButton(mgr, DEFAULT_KEY, "Screensaver Default", "rescan_photos", "Rescan photos"))
+    ents.append(RebuildCacheButton(mgr, DEFAULT_KEY, "Screensaver Default", "clear_cache", "Rebuild photo cache"))
+    if mgr.access == ACCESS_PAIRING:
+        ents.append(ClearRequestsButton(mgr, DEFAULT_KEY, "Screensaver Default", "clear_pair_requests",
+                                        "Clear pairing requests"))
     add(ents)
 
 
@@ -35,24 +38,33 @@ class CounterButton(ScreensaverEntity, ButtonEntity):
         self.mgr.bump(self.key, self._what)    # tablets act on it at their next check-in (within ~5 s)
 
 
-class FoldersButton(ScreensaverEntity, ButtonEntity):
-    _attr_entity_category = EntityCategory.CONFIG
+class RescanButton(ScreensaverEntity, ButtonEntity):
+    """Re-reads the photo folders and the folder list, and makes copies of new or changed photos.
+    This is the only time the photo folders are read (plus HA startup), so press it, or use an automation,
+    after adding photos."""
     _attr_icon = "mdi:folder-refresh"
 
     async def async_press(self) -> None:
-        await self.mgr.async_refresh_folders()
-        self.mgr._notify(DEFAULT_KEY)
-        for slug in self.mgr.tablets:
-            self.mgr._notify(slug)
+        self.mgr.start_rescan()
 
 
-class ClearCacheButton(ScreensaverEntity, ButtonEntity):
-    """Deletes the resized copies (never the original photos); they are re-made as needed."""
+class RebuildCacheButton(ScreensaverEntity, ButtonEntity):
+    """Deletes every copy (never the original photos) and makes them all again."""
     _attr_entity_category = EntityCategory.CONFIG
-    _attr_icon = "mdi:image-remove"
+    _attr_icon = "mdi:image-refresh"
 
     async def async_press(self) -> None:
-        await self.mgr.async_clean_cache(clear_all=True)
+        await self.mgr.async_rebuild_cache()
+
+
+class ClearRequestsButton(ScreensaverEntity, ButtonEntity):
+    """Throws away every waiting pairing request. Paired tablets keep working; a tablet still showing
+    a code asks again by itself and shows a new one."""
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_icon = "mdi:link-variant-remove"
+
+    async def async_press(self) -> None:
+        self.mgr.clear_pairing_requests()
 
 
 class UnpairButton(ScreensaverEntity, ButtonEntity):

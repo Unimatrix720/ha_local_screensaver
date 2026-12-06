@@ -20,6 +20,7 @@
         "title": "HA Local Screensaver",
         "menu_options": {
           "calendars": "Choose calendars",
+          "photos": "Photo size",
           "access": "Access: open or pairing",
           "add_tablet": "Add a tablet",
           "pair_tablet": "Pair a tablet",
@@ -56,7 +57,7 @@
       },
       "pair_tablet": {
         "title": "Pair a tablet",
-        "description": "Enter the 6-digit code shown on the tablet's screen.\n\nWaiting to pair:\n{waiting}",
+        "description": "Enter the 6-digit code shown on the tablet's screen. The code stays valid as long as the tablet shows it.\n\nWaiting to pair:\n{waiting}",
         "data": {
           "code": "Code"
         }
@@ -79,12 +80,19 @@
         "data": {
           "panel": "Alarm panel"
         }
+      },
+      "photos": {
+        "title": "Photo size",
+        "description": "The size the photos are copied at for the tablets. Bigger photos shrink to fit, keeping their shape; smaller ones are copied as they are. Changing this rebuilds all the copies in the background (your original photos are never changed).",
+        "data": {
+          "photo_size": "Photo size"
+        }
       }
     },
     "error": {
       "invalid_name": "Use letters or numbers in the name.",
       "already_exists": "There is already a tablet with that name.",
-      "bad_code": "That code doesn't match a tablet waiting to pair. Check the tablet's screen; codes expire after 5 minutes."
+      "bad_code": "That code doesn't match a tablet waiting to pair. Check the code on the tablet's screen."
     },
     "abort": {
       "paired": "{name} ({ip}) is paired. Its screensaver starts within a few seconds.",
@@ -103,6 +111,13 @@
         "shield_check": "Shield with check mark",
         "shield": "Plain shield",
         "shield_off": "Crossed-out shield"
+      }
+    },
+    "photo_size": {
+      "options": {
+        "1080p": "1080p (1920 × 1080)",
+        "1440p": "1440p (2560 × 1440, recommended)",
+        "4K": "4K (3840 × 2160)"
       }
     }
   }

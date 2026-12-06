@@ -1,7 +1,7 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.3.1"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.3.2"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
 PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button"]
 
@@ -47,12 +47,16 @@ DEFAULT_SETTINGS = {
 }
 
 PHOTO_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp")
-PHOTO_MAX_SIZE = (2400, 1440)   # served photos are shrunk to fit this (tablets are 1200 px tall)
-PHOTO_ORIGINAL_MAX_BYTES = 5 * 1024 * 1024   # if a photo can't be resized, send the original only below this size
-CACHE_MAX_BYTES = 1024 * 1024 * 1024         # resized-photo cache limit (oldest-used removed first)
-CACHE_MAX_AGE_DAYS = 30                       # cached copies not used for this long are removed
-PAIR_CODE_MINUTES = 5                         # how long a pairing code on the tablet stays valid
-PAIR_MAX_PENDING = 10                         # most pairing requests waiting at once
+PHOTO_ORIGINAL_MAX_BYTES = 5 * 1024 * 1024   # if a photo can't be resized, copy the original only below this size
+# Photo size for the whole install (Configure -> Photos). Photos shrink to fit inside the box, keeping their shape.
+OPT_PHOTO_SIZE = "photo_size"
+PHOTO_SIZES = {"1080p": (1920, 1080), "1440p": (2560, 1440), "4K": (3840, 2160)}
+DEFAULT_PHOTO_SIZE = "1440p"
+CACHE_FOLDER = ".screensaver_cache"           # in the media folder; hidden, never offered as a photo folder
+CACHE_INDEX = "index.json"                    # which copy belongs to which photo
+STARTUP_RETRIES = (30, 60, 120, 300)          # seconds to wait between tries if the photo folder isn't ready at startup
+PAIR_CODE_GRACE = 120                         # a pairing code expires this long after the tablet stops asking about it
+PAIR_MAX_PENDING = 10                         # most pairing requests waiting at once (oldest dropped when full)
 COOKIE_PREFIX = "hals_"                       # pairing cookie name = hals_<tablet>
 COOKIE_MAX_AGE = 10 * 365 * 24 * 3600         # pairing lasts until you unpair the tablet
 SHOWING_TIMEOUT = 20            # seconds without a check-in before "Showing" turns off

@@ -25,7 +25,19 @@ async def _setup(hass, options=None):
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
+    await _rescanned(hass, entry)
     return entry
+
+
+async def _rescanned(hass, entry):
+    """Wait for any rescan in progress (they run one at a time), then let entities update."""
+    mgr = entry.runtime_data
+    async with mgr._rescan_lock:
+        pass
+    await hass.async_block_till_done()
+    async with mgr._rescan_lock:
+        pass
+    await hass.async_block_till_done()
 
 async def test_setup_entities_and_override(hass: HomeAssistant, media, hass_client_no_auth):
     entry = await _setup(hass)
@@ -59,6 +71,7 @@ async def test_setup_entities_and_override(hass: HomeAssistant, media, hass_clie
     await hass.async_block_till_done()
     assert hass.states.get("select.kitchen_screensaver_card_side").state == "Right"
 
+    await _rescanned(hass, entry)          # picking Wallpapers made its copies in the background
     client = await hass_client_no_auth()
     # local requests from the test client come from 127.0.0.1
     r = await client.get("/ha_local_screensaver/?tablet=kitchen")
@@ -82,9 +95,10 @@ async def test_setup_entities_and_override(hass: HomeAssistant, media, hass_clie
     r = await client.get("/api/ha_local_screensaver/photo", params={"p": "/etc/passwd"})
     assert r.status in (400, 404)
     mgr = entry.runtime_data
-    for bad in ["../Screensaver/welcome.jpg", "/etc/passwd", "sub/../../../etc/passwd", "notes.txt"]:
-        assert await hass.async_add_executor_job(mgr.photo_file, "Wallpapers", bad) is None, bad
+    for bad in ["../Screensaver/welcome.jpg", "/etc/passwd", "sub/../../../etc/passwd", "notes.txt", "index.json"]:
+        assert await hass.async_add_executor_job(mgr.photo_path, "Wallpapers", bad) is None, bad
     assert mgr._folder_path("../..") is None
+    assert mgr._folder_path(".screensaver_cache") is None
     r = await client.post("/api/ha_local_screensaver/bye?tablet=kitchen")
     await hass.async_block_till_done()
     assert hass.states.get("binary_sensor.kitchen_screensaver_showing").state == "off"
@@ -256,30 +270,161 @@ async def test_pairing_too_many_tries(hass, media):
     assert flow["type"] == "abort" and flow["reason"] == "too_many_tries"
 
 
-async def test_cache_cleanup_and_concurrency(hass, media):
-    import os, time
-    from concurrent.futures import ThreadPoolExecutor
-    entry = await _setup(hass)
+async def test_photo_cache_rescan(hass, media, hass_client_no_auth):
+    import io, time as _t
+    entry = await _setup(hass, {"calendars": [], "tablets": {"hall": "Hall"}})
     mgr = entry.runtime_data
-    await mgr.async_clean_cache(clear_all=True)          # cache folder is shared between tests
-    with ThreadPoolExecutor(8) as ex:
-        results = list(ex.map(lambda _: mgr.photo_file("Wallpapers", "big.jpg"), range(8)))
-    assert len(set(results)) == 1 and results[0].startswith(mgr.cache_dir)
-    assert not [f for f in os.listdir(mgr.cache_dir) if f.endswith(".tmp")]
-    # an old cached copy and a leftover temp file get removed; the fresh one stays
-    old = os.path.join(mgr.cache_dir, "old.jpg"); open(old, "wb").write(b"x" * 10)
-    tmp = os.path.join(mgr.cache_dir, "x.jpg.abc.tmp"); open(tmp, "wb").write(b"x")
-    past = time.time() - 40 * 86400
-    os.utime(old, (past, past)); os.utime(tmp, (past, past))
-    await mgr.async_clean_cache()
-    assert not os.path.exists(old) and not os.path.exists(tmp) and os.path.exists(results[0])
-    assert mgr.cache_files == 1
-    await hass.services.async_call("button", "press", {"entity_id": "button.screensaver_default_clear_photo_cache"}, blocking=True)
+    cache = media / ".screensaver_cache"
+    assert mgr.cache_dir == str(cache)
+    await hass.services.async_call("select", "select_option", {"entity_id": "select.screensaver_default_photo_folder", "option": "Wallpapers"}, blocking=True)
+    await _rescanned(hass, entry)
+    assert ".screensaver_cache" not in hass.states.get("select.screensaver_default_photo_folder").attributes["options"]
+    client = await hass_client_no_auth()
+    photos = lambda: client.get("/api/ha_local_screensaver/photos?tablet=hall")
+    async def served(name):
+        r = await client.get("/api/ha_local_screensaver/photo", params={"tablet": "hall", "p": name})
+        return r.status, (await r.read() if r.status == 200 else b"")
+    assert (await (await photos()).json())["photos"] == ["big.jpg", "sub/small.png"]
+    st, data = await served("big.jpg")
+    assert st == 200 and Image.open(io.BytesIO(data)).size == (1920, 1440)      # 4000x3000 into the 1440p box
+    st, data = await served("sub/small.png")
+    assert st == 200 and data == (media / "Wallpapers/sub/small.png").read_bytes()  # small: copied as is
+    assert hass.states.get("sensor.hall_screensaver_photo_count").state == "2"
+    assert hass.states.get("sensor.screensaver_default_photo_rescan").state == "Idle"
+    assert (cache / "index.json").exists()
+
+    # a new photo only appears after a rescan; replacing a small photo with a big one re-makes its copy
+    Image.new("RGB", (800, 600), (0, 0, 200)).save(media / "Wallpapers" / "new.jpg")
+    old_small = mgr.index["Wallpapers"]["sub/small.png"]["file"]
+    _t.sleep(0.01)
+    Image.new("RGB", (5000, 3000), (9, 9, 9)).save(media / "Wallpapers" / "sub" / "small.png")
+    (media / "Wallpapers" / "big.jpg").unlink()
+    assert "new.jpg" not in (await (await photos()).json())["photos"]
+    st, data = await served("sub/small.png")
+    assert data and Image.open(io.BytesIO(data)).size == (300, 200)          # still the old copy until a rescan
+    await hass.services.async_call("button", "press", {"entity_id": "button.screensaver_default_rescan_photos"}, blocking=True)
+    await _rescanned(hass, entry)
+    assert (await (await photos()).json())["photos"] == ["new.jpg", "sub/small.png"]
+    st, data = await served("sub/small.png")
+    assert Image.open(io.BytesIO(data)).size == (2400, 1440)                 # the new, bigger file, resized
+    assert not (cache / old_small).exists()                                    # old copy gone
+    assert (await served("big.jpg"))[0] == 404                                 # deleted photo gone
+    files = sorted(f.name for f in cache.iterdir() if f.name != "index.json")
+    assert len(files) == 2, files                                              # only folders in use are kept
+
+    # NAS offline: the tablets keep getting the copies
+    (media / "Wallpapers").rename(media / "Wallpapers_away")
+    await hass.services.async_call("button", "press", {"entity_id": "button.screensaver_default_rescan_photos"}, blocking=True)
+    await _rescanned(hass, entry)
+    assert (await (await photos()).json())["photos"] == ["new.jpg", "sub/small.png"]
+    assert (await served("new.jpg"))[0] == 200
+    (media / "Wallpapers_away").rename(media / "Wallpapers")
+
+    # Configure -> Photo size 1080p: copies are rebuilt smaller, old ones removed
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    assert "photos" in flow["menu_options"]
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "photos"})
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"photo_size": "1080p"})
     await hass.async_block_till_done()
-    assert mgr.cache_files == 0 and not os.path.exists(results[0])
-    assert hass.states.get("sensor.screensaver_default_photo_cache_size").state == "0.0"
-    # originals untouched
-    assert (media / "Wallpapers" / "big.jpg").exists()
+    await _rescanned(hass, entry)
+    st, data = await served("sub/small.png")
+    assert Image.open(io.BytesIO(data)).size == (1800, 1080)
+    assert len([f for f in cache.iterdir() if f.name != "index.json"]) == 2
+
+    # Rebuild photo cache: everything deleted and made again; originals untouched
+    mgr = entry.runtime_data
+    before = {f.name for f in cache.iterdir()}
+    await hass.services.async_call("button", "press", {"entity_id": "button.screensaver_default_rebuild_photo_cache"}, blocking=True)
+    await _rescanned(hass, entry)
+    assert {f.name for f in cache.iterdir()} == before                         # same names (same files, same size)
+    assert (media / "Wallpapers" / "new.jpg").exists()
+    assert hass.states.get("sensor.screensaver_default_photo_cache_size").attributes["cached_photos"] == 2
+
+
+async def test_rescan_retries_when_folder_missing(hass, media):
+    """At startup a missing folder (NAS not mounted yet) is retried instead of giving up."""
+    import asyncio
+    from custom_components.ha_local_screensaver import manager as m
+    hass_storage_default = {"photo_folder": "Wallpapers"}
+    (media / "Wallpapers").rename(media / "later")
+    with patch.object(m, "STARTUP_RETRIES", (0.05, 0.05, 0.05)):
+        assert await async_setup_component(hass, "http", {})
+        entry = MockConfigEntry(domain=DOMAIN, data={}, options={"calendars": [], "tablets": {}})
+        entry.add_to_hass(hass)
+        await hass.config_entries.async_setup(entry.entry_id)
+        mgr = entry.runtime_data
+        mgr.default.update(hass_storage_default)
+        await mgr.async_rescan(["Wallpapers"], retries=True)       # folder never appears: gives up quietly
+        assert "Wallpapers" not in mgr.index
+        async def mount_soon():
+            await asyncio.sleep(0.07)
+            (media / "later").rename(media / "Wallpapers")
+        hass.async_create_task(mount_soon())
+        await mgr.async_rescan(["Wallpapers"], retries=True)       # appears during the retries
+        assert sorted(mgr.index["Wallpapers"]) == ["big.jpg", "sub/small.png"]
+        await hass.async_block_till_done()
+
+
+async def test_calendar_weather_hiccups(hass, media, hass_client_no_auth):
+    from homeassistant.core import SupportsResponse
+    from homeassistant.exceptions import HomeAssistantError
+    hass.states.async_set("calendar.family", "off")
+    hass.states.async_set("weather.home", "sunny", {"temperature": 50, "temperature_unit": "°F"})
+    fail = {"cal": True, "wx": False}
+    async def get_events(call):
+        if fail["cal"]:
+            raise HomeAssistantError("calendar not ready")
+        return {"calendar.family": {"events": []}}
+    async def get_forecasts(call):
+        if fail["wx"]:
+            raise HomeAssistantError("forecast down")
+        return {"weather.home": {"forecast": [{"datetime": "2026-12-06T00:00:00", "condition": "sunny", "temperature": 50, "templow": 30}]}}
+    hass.services.async_register("calendar", "get_events", get_events, supports_response=SupportsResponse.ONLY)
+    hass.services.async_register("weather", "get_forecasts", get_forecasts, supports_response=SupportsResponse.ONLY)
+    entry = await _setup(hass, {"calendars": ["calendar.family"], "tablets": {}})
+    client = await hass_client_no_auth()
+    assert (await client.get("/api/ha_local_screensaver/agenda")).status == 503    # not an empty agenda
+    fail["cal"] = False
+    assert (await client.get("/api/ha_local_screensaver/agenda")).status == 200    # failure wasn't cached
+    j = await (await client.get("/api/ha_local_screensaver/weather")).json()
+    assert j["forecast"]
+    fail["wx"] = True
+    entry.runtime_data._data_cache["wx:weather.home"] = (entry.runtime_data._data_cache["wx:weather.home"][0].replace(year=2000), j)
+    j2 = await (await client.get("/api/ha_local_screensaver/weather")).json()
+    assert j2 == j                                                                  # last good weather kept
+    entry.runtime_data._data_cache.clear()
+    assert (await client.get("/api/ha_local_screensaver/weather")).status == 503   # nothing good yet: 503
+
+
+async def test_pairing_requests_per_address(hass, media):
+    from custom_components.ha_local_screensaver import manager as m
+    entry = await _setup(hass, {"calendars": [], "tablets": {"hall": "Hall", "kitchen": "Kitchen"}, "access": "pairing"})
+    mgr = entry.runtime_data
+    real = mgr.pair_start("hall", "192.168.1.20")
+    other = mgr.pair_start("hall", "192.168.1.66")              # another device asking as Hall
+    assert {r["code"] for r in mgr.pending_list()} == {real["code"], other["code"]}   # the real one is untouched
+    again = mgr.pair_start("hall", "192.168.1.20")              # same device asks again: replaces its own
+    assert real["id"] not in mgr.pending and again["id"] in mgr.pending
+    # the code stays valid while the tablet keeps asking, and expires once it stops
+    clock = [1000.0]
+    with patch.object(m.time, "monotonic", lambda: clock[0]):
+        mgr.pending[again["id"]]["expires"] = clock[0] + m.PAIR_CODE_GRACE
+        for _ in range(10):
+            clock[0] += 60
+            assert mgr.pair_collect(again["id"])[0] == "waiting"
+        clock[0] += m.PAIR_CODE_GRACE + 1
+        assert mgr.pair_collect(again["id"])[0] == "expired"
+    # full list: the oldest is dropped, the new one always gets in
+    mgr.pending.clear()
+    first = mgr.pair_start("hall", "10.0.0.1")
+    for i in range(2, 12):
+        mgr.pair_start("kitchen", f"10.0.0.{i}")
+    assert len(mgr.pending) == m.PAIR_MAX_PENDING and first["id"] not in mgr.pending
+    # Clear pairing requests: waiting requests gone, paired tablets untouched
+    mgr.paired["kitchen"] = {"hash": "x", "paired_at": "", "ip": ""}
+    assert hass.states.get("button.screensaver_default_clear_pairing_requests") is not None
+    await hass.services.async_call("button", "press", {"entity_id": "button.screensaver_default_clear_pairing_requests"}, blocking=True)
+    assert mgr.pending_list() == [] and "kitchen" in mgr.paired
 
 
 async def _configure_alarm(hass, entry, panel, icons=None):

@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  HA Local Screensaver page  -  Version 0.3.1   (served by the HA Local Screensaver integration)
+  HA Local Screensaver page  -  Version 0.3.2   (served by the HA Local Screensaver integration)
   Address for Fully Kiosk's screensaver:
     http://<HA address>/ha_local_screensaver/?tablet=<tablet>     e.g. ?tablet=kitchen
     (no ?tablet= = the Screensaver Default settings)
@@ -129,7 +129,7 @@
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.3.1";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.3.2";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const TABLET = (P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
@@ -195,8 +195,7 @@ const Pairing = {
       $("pairTitle").textContent = `Pair this screen as ${req.name}`;
       $("pairCode").textContent = req.code.slice(0, 3) + " " + req.code.slice(3);
       $("pairText").textContent = "In Home Assistant go to Settings > Devices & services > HA Local Screensaver > Configure > Pair a tablet, and enter this code.";
-      const until = Date.now() + (req.expires_in || 300) * 1000;
-      while (Date.now() < until) {
+      for (;;) {                                      // the code stays valid as long as this screen keeps asking
         await sleep(3000);
         try {
           const st = await getJSON("pair/status", { id: req.id });
@@ -220,7 +219,7 @@ let ALARM_ICON = DEMO ? (P.get("alarm_icon") || null) : null;   // icon picked i
 
 let polling = false;
 async function pollSettings() {
-  if (polling || Pairing.active) return;
+  if (polling || Pairing.active || document.hidden) return;   // no check-ins while the screensaver is closed
   polling = true;
   try { await pollSettingsOnce(); } finally { polling = false; }
 }
@@ -346,11 +345,16 @@ window.addEventListener("resize", () => S && alignClock());
 /* ---------------- Photos ---------------- */
 const Photos = {
   list: [], queue: [], layer: 0, current: null, timer: null,
+  retry: null,
   async refreshList() {
     if (DEMO) { this.list = (P.get("photos") || "").split(",").filter(Boolean); return; }
-    try { this.list = (await getJSON("photos")).photos || []; status.set("photos", this.list.length ? "" : "No photos in the folder"); }
-    catch (e) { status.set("photos", "Can't read the photo folder"); }
+    try { this.list = (await getJSON("photos")).photos || []; status.set("photos", this.list.length ? "" : "Waiting for photos"); }
+    catch (e) { status.set("photos", "Can't read the photo list"); }
     this.queue = this.queue.filter(p => this.list.includes(p));
+    // Nothing to show yet (e.g. HA is still making the copies after a restart): try again in 30 s
+    clearTimeout(this.retry);
+    if (!this.list.length) this.retry = setTimeout(safe(() => this.refreshList()), 30000);
+    else if (!this.current) safe(() => this.show())();
   },
   next() {
     if (!this.queue.length) {
@@ -398,7 +402,7 @@ const Photos = {
 /* ---------------- Clock ---------------- */
 function tickClock() {
   const d = new Date();
-  const t = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).split(" ");
+  const t = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).split(/\s+/);   // any space, incl. narrow ones
   $("time").innerHTML = esc(t[0]) + (t[1] ? `<small>${esc(t[1])}</small>` : "");
   $("date").textContent = d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
 }
@@ -558,7 +562,7 @@ async function start() {
   // Tell HA right away when the screensaver closes (Fully unloads the page on touch)
   const bye = () => { if (!DEMO && TABLET) navigator.sendBeacon(API + "bye" + q()); };
   window.addEventListener("pagehide", bye);
-  document.addEventListener("visibilitychange", () => { if (document.hidden) bye(); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) bye(); else safe(pollSettings)(); });
   setTimeout(safeReload, 6 * 3600 * 1000);
 }
 start();
