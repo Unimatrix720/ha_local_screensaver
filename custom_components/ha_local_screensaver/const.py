@@ -1,7 +1,7 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.3.0"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.3.1"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
 PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button"]
 
@@ -21,6 +21,7 @@ CLOCK_POSITION = ["Over photo", "Top of cards"]
 CLOCK_STYLE = ["Shadow", "Darker shadow", "Glow", "Panel"]
 CARD_ORDER = ["Weather on top", "Calendar on top"]
 ALARM_POSITION = ["Bottom corner", "Card stack"]
+OPT_ALARM_PANEL = "alarm_panel"   # the alarm panel for the whole install ("" or missing = none)
 OPT_ALARM_ICONS = "alarm_icons"   # {alarm entity: {mode: icon}}; modes not listed use the automatic icon
 # Alarm modes in the order shown, with the supported_features bit HA uses for each (None = always there)
 ALARM_MODES = [("armed_home", 1), ("armed_away", 2), ("armed_night", 4), ("armed_vacation", 32),
@@ -41,7 +42,7 @@ DEFAULT_SETTINGS = {
     "agenda_days": 7,
     "weather_entity": "",      # empty = first weather entity in HA
     "photo_folder": DEFAULT_FOLDER,
-    "alarm_entity": "",        # empty = no alarm icon
+    "show_alarm": True,        # only used once an alarm panel is set in Configure -> Alarm
     "alarm_position": "Bottom corner",
 }
 

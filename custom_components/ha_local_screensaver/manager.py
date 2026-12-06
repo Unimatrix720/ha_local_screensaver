@@ -32,6 +32,7 @@ from .const import (
     DEFAULT_SETTINGS,
     OPT_ACCESS,
     OPT_ALARM_ICONS,
+    OPT_ALARM_PANEL,
     OPT_CALENDARS,
     OPT_TABLETS,
     PAIR_CODE_MINUTES,
@@ -94,6 +95,7 @@ class ScreensaverManager:
         self.default.update(data.get("default", {}))
         self.tablet_settings = data.get("tablets", {})
         self.custom = data.get("custom", {})
+        self.migrated_alarm_panel = self._migrate_alarm_setting()
         for slug in self.tablets:
             self.status.setdefault(slug, {"last_seen": None, "showing": False})
             self.tablet_counters.setdefault(slug, {"reload": 0, "next": 0})
@@ -214,6 +216,21 @@ class ScreensaverManager:
 
     def _settings_data(self) -> dict:
         return {"default": self.default, "tablets": self.tablet_settings, "custom": self.custom}
+
+    def _migrate_alarm_setting(self) -> str | None:
+        """0.3.0 kept an 'alarm_entity' per device. 0.3.1 has one panel in Configure plus a Show alarm switch.
+        Turns each device's old pick into Show alarm on/off and returns the panel to move into Configure."""
+        found = None
+        dicts = [self.default] + list(self.tablet_settings.values())
+        for d in dicts:
+            if d.get("alarm_entity") and not found:
+                found = d["alarm_entity"]
+        for d in dicts:
+            if "alarm_entity" in d:
+                d["show_alarm"] = bool(d.pop("alarm_entity"))
+        if found or any("show_alarm" in d for d in dicts):
+            self._save()
+        return found
 
     # ---------------- pairing ----------------
     @callback
@@ -361,21 +378,25 @@ class ScreensaverManager:
             "days": int(s["agenda_days"]),
             "folder": s["photo_folder"],
             "weather": self.weather_entity(key),
-            "alarm": bool(s.get("alarm_entity")),
+            "alarm": bool(self.alarm_panel and s.get("show_alarm", True)),
             "alarm_corner": s.get("alarm_position", "Bottom corner") != "Card stack",
         }
 
+    @property
+    def alarm_panel(self) -> str:
+        """The install's alarm panel from Configure -> Alarm ("" = none)."""
+        return self.entry.options.get(OPT_ALARM_PANEL) or ""
+
     def alarm_icon(self, key: str, state: str | None) -> str | None:
-        """The icon picked for this state in Configure -> Alarm icons, or None for the automatic one."""
-        ent = self.effective(key).get("alarm_entity")
-        if not ent or not state:
+        """The icon picked for this state in Configure -> Alarm, or None for the automatic one."""
+        if not state or not self.page_settings(key)["alarm"]:
             return None
-        return (self.entry.options.get(OPT_ALARM_ICONS, {}).get(ent) or {}).get(state)
+        return (self.entry.options.get(OPT_ALARM_ICONS, {}).get(self.alarm_panel) or {}).get(state)
 
     def alarm_state(self, key: str) -> str | None:
-        """State of this tablet's alarm panel (e.g. armed_away), 'unavailable' if missing, None if off."""
-        ent = self.effective(key).get("alarm_entity")
-        if not ent:
+        """State of the alarm panel for this tablet (e.g. armed_away), 'unavailable' if missing, None if hidden."""
+        ent = self.alarm_panel
+        if not ent or not self.effective(key).get("show_alarm", True):
             return None
         st = self.hass.states.get(ent)
         return st.state if st else "unavailable"

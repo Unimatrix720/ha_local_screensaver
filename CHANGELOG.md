@@ -2,6 +2,12 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.3.1
+- **Alarm set up in one place:** pick the alarm panel under **Configure → Alarm** (leave it empty for none), then pick icons for its modes on the next screen. Each device now has a **Show alarm** switch instead of its own panel picker, and **Alarm position** stays.
+- **Show alarm** and **Alarm position** only appear on the devices once a panel is set; clearing the panel removes them again.
+- Upgrading from 0.3.0 moves the panel picked on the devices into Configure, and turns on Show alarm wherever it was showing.
+- **New Glow clock style:** no more dark oval behind the clock. The time and date get a soft shadow that follows the letters (about 25 px), so bright photos stay clean.
+
 ## 0.3.0
 - **Alarm icon.** Pick an alarm panel (**Alarm panel**, Off by default) and where it goes (**Alarm position**): the bottom corner of the photo, on the side away from the cards, or a small card under the weather and calendar with the state written next to it. Both follow the Default/custom rule like every other setting.
 - Shield icons for each state: red when armed (Home, Away, Night, Vacation, Custom), blue when disarmed, amber and slowly pulsing while arming or pending, red and flashing when triggered, grey when the panel is unavailable. Display only; the tablet can't arm or disarm anything.

@@ -1,4 +1,4 @@
-"""Switches: show clock / weather / calendar, and each tablet's "Custom settings"."""
+"""Switches: show clock / weather / calendar / alarm, and each tablet's "Custom settings"."""
 from __future__ import annotations
 
 from homeassistant.components.switch import SwitchEntity
@@ -22,6 +22,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     ents: list[SwitchEntity] = []
     for key, dev in device_keys(mgr):
         ents += [ShowSwitch(mgr, key, dev, f, n, i) for f, n, i in SHOW]
+        if mgr.alarm_panel:
+            ents.append(ShowSwitch(mgr, key, dev, "show_alarm", "Show alarm", "mdi:shield-home"))
         if key != DEFAULT_KEY:
             ents.append(CustomSwitch(mgr, key, dev, "custom", "Custom settings"))
     add(ents)
