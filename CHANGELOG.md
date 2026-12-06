@@ -2,6 +2,13 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.3.3
+- **Metallic alarm icons** matched to the cards: the state color with soft brushed-metal shading and a thin satin rim in the cards' greys. Arming and Pending are now a filled amber shield (still pulsing).
+- **Photo edges:** Hard (default), Medium or Soft. Medium and Soft fade the photo's own edges into the blurred background; how much is adjustable per device (**Medium edge fade** 1–10 %, default 3; **Soft edge fade** 5–25 %, default 10; % of the photo's shorter side).
+- **Photo corners:** No radius (default), Medium or Strong.
+- **Photo cache size** now climbs while a rescan runs instead of jumping at the end.
+- README pictures use AI-generated example photos.
+
 ## 0.3.2
 - **Photo cache redesign.** Photos are copied into a hidden `.screensaver_cache` folder in `/media` by a rescan, and the tablets are only served those copies (works even if the NAS is offline). Big JPEGs are decoded at reduced size, so copying is 3-5x faster.
 - **Rescan photos** button (replaces Refresh folder list). The photo folders are only read at HA startup and when it's pressed, so the NAS isn't touched in between; use an automation to pick up new photos. New **Photo rescan** sensor shows progress. **Clear photo cache** is now **Rebuild photo cache**.

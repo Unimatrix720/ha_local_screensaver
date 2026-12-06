@@ -1,4 +1,4 @@
-"""Number settings: photo interval, card width, agenda days."""
+"""Number settings: photo interval, card width, agenda days, edge fade widths."""
 from __future__ import annotations
 
 from homeassistant.components.number import NumberEntity, NumberMode
@@ -14,6 +14,8 @@ NUMBERS = [
     ("photo_interval", "Photo interval", 10, 600, 5, UnitOfTime.SECONDS, NumberMode.BOX, "mdi:timer-outline"),
     ("card_width", "Card width", 20, 50, 1, PERCENTAGE, NumberMode.SLIDER, "mdi:arrow-expand-horizontal"),
     ("agenda_days", "Agenda days", 1, 14, 1, "days", NumberMode.SLIDER, "mdi:calendar-range"),
+    ("edge_medium", "Medium edge fade", 1, 10, 1, PERCENTAGE, NumberMode.SLIDER, "mdi:blur-linear"),
+    ("edge_soft", "Soft edge fade", 5, 25, 1, PERCENTAGE, NumberMode.SLIDER, "mdi:blur"),
 ]
 
 

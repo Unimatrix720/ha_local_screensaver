@@ -29,6 +29,7 @@ from .const import (
     ACCESS_PAIRING,
     CACHE_FOLDER,
     CACHE_INDEX,
+    CORNER_RADIUS,
     DEFAULT_FOLDER,
     DEFAULT_PHOTO_SIZE,
     DEFAULT_KEY,
@@ -413,7 +414,19 @@ class ScreensaverManager:
             "weather": self.weather_entity(key),
             "alarm": bool(self.alarm_panel and s.get("show_alarm", True)),
             "alarm_corner": s.get("alarm_position", "Bottom corner") != "Card stack",
+            "edge_fade": self._edge_fade(s),
+            "corner_radius": CORNER_RADIUS.get(s.get("photo_corners", "No radius"), 0.0),
         }
+
+    @staticmethod
+    def _edge_fade(s: dict) -> float:
+        """Share of the photo's shorter side that fades out (0 for Hard)."""
+        edges = s.get("photo_edges", "Hard")
+        if edges == "Medium":
+            return float(s.get("edge_medium", 3)) / 100
+        if edges == "Soft":
+            return float(s.get("edge_soft", 10)) / 100
+        return 0.0
 
     @property
     def alarm_panel(self) -> str:
@@ -567,12 +580,16 @@ class ScreensaverManager:
             made = self._make_copy(src, key, size, box)
             entries = dict(self.index.get(folder, {}))
             prev = entries.get(rel)
+            # Keep Photo cache size moving during the rescan (an exact recount runs at the end)
             if made:
                 entries[rel] = {"key": key, "file": made}
+                self._track(made, +1)
                 if prev and prev["file"] != made:
+                    self._track(prev["file"], -1)
                     self._remove(prev["file"])
             elif prev:
                 entries.pop(rel, None)
+                self._track(prev["file"], -1)
                 self._remove(prev["file"])
             self.index[folder] = entries
             self.rescan["done"] = n
@@ -626,6 +643,15 @@ class ScreensaverManager:
         finally:
             if os.path.exists(tmp):
                 self._remove(os.path.basename(tmp))
+
+    def _track(self, name: str, sign: int) -> None:
+        """Add (+1) or take away (-1) one copy from the running cache-size total."""
+        try:
+            size = os.path.getsize(os.path.join(self.cache_dir, name))
+        except OSError:
+            return
+        self.cache_bytes = max(0, self.cache_bytes + sign * size)
+        self.cache_files = max(0, self.cache_files + sign)
 
     def _remove(self, name: str) -> None:
         try:

@@ -1,6 +1,6 @@
 # HA Local Screensaver
 
-**Version 0.3.2**
+**Version 0.3.3**
 
 A free, local screensaver for wall tablets running Fully Kiosk Browser. It shows rotating photos, a clock, the weather and a calendar agenda. Every setting is a Home Assistant entity, so you can change it from a dashboard or an automation.
 
@@ -13,6 +13,7 @@ A free, local screensaver for wall tablets running Fully Kiosk Browser. It shows
 - The photo folder is only read at HA startup and when you press **Rescan photos** (or an automation does), so the NAS isn't touched in between.
 - Clock, weather and agenda cards. Each one can be shown or hidden.
 - Cards can sit on the left or the right, with the photo on the other side.
+- Photo edges (Hard, Medium or Soft fade, adjustable) and rounded corners (No radius, Medium or Strong).
 - Optional alarm icon: a shield that shows your alarm panel's state (red armed, blue disarmed), in the photo's bottom corner or as a small card.
 - The clock can float over the photo or sit at the top of the cards. There are 4 clock styles: Shadow, Darker shadow, Glow and Panel.
 - The whole page shifts by 1–2 pixels every hour to prevent screen burn-in.
@@ -87,6 +88,9 @@ To show an alarm, go to **Configure → Alarm** and pick the panel. The next scr
 | Show clock / Show weather / Show calendar | all | Show or hide each card |
 | Photo interval | all | Seconds per photo (10–600) |
 | Card width | all | Width of the card column (20–50 %) |
+| Photo edges | all | Hard, Medium or Soft. Medium and Soft fade the photo's edges into the blurred background |
+| Medium edge fade / Soft edge fade | all | How much fades, as % of the photo's shorter side (Medium 1–10 %, default 3; Soft 5–25 %, default 10) |
+| Photo corners | all | No radius, Medium or Strong rounding |
 | Agenda days | all | How many days of events to show (1–14) |
 | Photo count | all | How many photos in the folder are ready to show |
 | Next photo / Reload page | all | Buttons. On the Default device they act on all tablets |

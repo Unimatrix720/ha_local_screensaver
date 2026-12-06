@@ -1,7 +1,7 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.3.2"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.3.3"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
 PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button"]
 
@@ -21,6 +21,9 @@ CLOCK_POSITION = ["Over photo", "Top of cards"]
 CLOCK_STYLE = ["Shadow", "Darker shadow", "Glow", "Panel"]
 CARD_ORDER = ["Weather on top", "Calendar on top"]
 ALARM_POSITION = ["Bottom corner", "Card stack"]
+PHOTO_EDGES = ["Hard", "Medium", "Soft"]            # Medium/Soft fade the photo's own edges inward
+PHOTO_CORNERS = ["No radius", "Medium", "Strong"]
+CORNER_RADIUS = {"No radius": 0.0, "Medium": 0.03, "Strong": 0.08}   # share of the photo's shorter side
 OPT_ALARM_PANEL = "alarm_panel"   # the alarm panel for the whole install ("" or missing = none)
 OPT_ALARM_ICONS = "alarm_icons"   # {alarm entity: {mode: icon}}; modes not listed use the automatic icon
 # Alarm modes in the order shown, with the supported_features bit HA uses for each (None = always there)
@@ -44,6 +47,10 @@ DEFAULT_SETTINGS = {
     "photo_folder": DEFAULT_FOLDER,
     "show_alarm": True,        # only used once an alarm panel is set in Configure -> Alarm
     "alarm_position": "Bottom corner",
+    "photo_edges": "Hard",
+    "edge_medium": 3,          # % of the photo's shorter side faded when Photo edges is Medium
+    "edge_soft": 10,           # ... and when it's Soft
+    "photo_corners": "No radius",
 }
 
 PHOTO_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp")
