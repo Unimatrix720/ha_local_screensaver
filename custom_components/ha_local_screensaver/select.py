@@ -7,7 +7,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import ALARM_POSITION, CARD_ORDER, CARD_SIDE, CLOCK_POSITION, CLOCK_STYLE, PHOTO_CORNERS, PHOTO_EDGES
+from .const import ALARM_POSITION, CARD_ORDER, CARD_SIDE, CLOCK_POSITION, CLOCK_STYLE
 from .entity import ScreensaverEntity, device_keys
 
 FIXED = [
@@ -15,8 +15,6 @@ FIXED = [
     ("clock_position", "Clock position", CLOCK_POSITION, "mdi:clock-outline"),
     ("clock_style", "Clock style", CLOCK_STYLE, "mdi:format-color-highlight"),
     ("card_order", "Card order", CARD_ORDER, "mdi:sort"),
-    ("photo_edges", "Photo edges", PHOTO_EDGES, "mdi:blur"),
-    ("photo_corners", "Photo corners", PHOTO_CORNERS, "mdi:rounded-corner"),
 ]
 ALARM_POS = ("alarm_position", "Alarm position", ALARM_POSITION, "mdi:shield-home-outline")
 AUTO_WEATHER = "Automatic"

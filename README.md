@@ -1,6 +1,6 @@
 # HA Local Screensaver
 
-**Version 0.3.4**
+**Version 0.3.5**
 
 A free, local screensaver for wall tablets running Fully Kiosk Browser. It shows rotating photos, a clock, the weather and a calendar agenda. Every setting is a Home Assistant entity, so you can change it from a dashboard or an automation.
 
@@ -13,7 +13,7 @@ A free, local screensaver for wall tablets running Fully Kiosk Browser. It shows
 - The photo folder is only read at HA startup and when you press **Photo rescan** (or an automation does), so the NAS isn't touched in between.
 - Clock, weather and agenda cards. Each one can be shown or hidden.
 - Cards can sit on the left or the right, with the photo on the other side.
-- Photo edges (Hard, Medium or Soft fade, adjustable) and rounded corners (No radius, Medium or Strong).
+- Photo edge fade and rounded corners, each a slider from 0 to 15 %.
 - Optional alarm icon: a shield that shows your alarm panel's state (red armed, blue disarmed), in the photo's bottom corner or as a small card.
 - The clock can float over the photo or sit at the top of the cards. There are 4 clock styles: Shadow, Darker shadow, Glow and Panel.
 - The whole page shifts by 1–2 pixels every hour to prevent screen burn-in.
@@ -90,9 +90,8 @@ The **Screensaver Default** device holds the settings every tablet uses.
 | Pairing clear requests | Default (Pairing only) | Throws away every waiting pairing request |
 | Pairing unpair | tablets (Pairing only) | Revokes the tablet's pairing right away |
 | Photo cache rebuild | Default | Deletes every copy (never your photos) and makes them again |
-| Photo corners | all | No radius, Medium or Strong rounding |
-| Photo edge fade medium / soft | all | How much fades, as % of the photo's shorter side (Medium 1–10 %, default 3; Soft 5–25 %, default 10) |
-| Photo edges | all | Hard, Medium or Soft. Medium and Soft fade the photo's edges into the blurred background |
+| Photo corner radius | all | Rounds the photo's corners, 0–15 % of its shorter side in 0.5 steps (0 = square, default). About 3.5 % matches the cards |
+| Photo edge fade | all | Fades the photo's edges into the blurred background, 0–15 % of its shorter side in 0.5 steps (0 = hard edges, default). 10 % is a soft fade |
 | Photo folder | all | A folder inside `/media` |
 | Photo interval | all | Seconds per photo (10–600) |
 | Weather entity | all | Which weather entity to use (Automatic picks the first one) |

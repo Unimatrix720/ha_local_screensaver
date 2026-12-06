@@ -35,7 +35,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     # Alarm options only exist while an alarm panel is set; remove leftovers so none sit "unavailable"
     ent_reg = er.async_get(hass)
-    stale = ("_alarm_entity", "_refresh_folders") + (() if mgr.alarm_panel else ("_show_alarm", "_alarm_position"))
+    stale = ("_alarm_entity", "_refresh_folders", "_photo_edges", "_photo_corners", "_edge_medium", "_edge_soft") + (() if mgr.alarm_panel else ("_show_alarm", "_alarm_position"))
     if mgr.access != ACCESS_PAIRING:
         stale += ("_clear_pair_requests",)
     for ent in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
@@ -57,8 +57,6 @@ ENTITY_ID_RENAMES = {
     "show_calendar": ("show_calendar", "calendar_visible"),
     "show_alarm": ("show_alarm", "alarm_visible"),
     "agenda_days": ("agenda_days", "calendar_days"),
-    "edge_medium": ("medium_edge_fade", "photo_edge_fade_medium"),
-    "edge_soft": ("soft_edge_fade", "photo_edge_fade_soft"),
     "weather_entity": ("weather", "weather_entity"),
     "next_button": ("next_photo", "photo_next"),
     "reload_button": ("reload_page", "page_reload"),

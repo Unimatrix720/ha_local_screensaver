@@ -2,6 +2,10 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.3.5
+- **Photo edge fade** and **Photo corner radius** are now sliders: 0–15 % of the photo's shorter side, in 0.5 steps. 0 is the default for both (hard, square edges). About 3.5 % corner radius matches the cards; 10 % fade is a soft fade.
+- They replace **Photo edges** (Hard/Medium/Soft), **Photo edge fade medium / soft** and **Photo corners** (No radius/Medium/Strong). Those entities are removed on upgrade, and every device starts at 0, so set the sliders again after updating.
+
 ## 0.3.4
 - **Entities renamed so each topic groups together** on the device page (HA sorts A–Z): Alarm…, Calendar…, Card…, Clock…, Pairing…, Photo…, Weather…, Page…
   - Show clock / weather / calendar / alarm → **Clock / Weather / Calendar / Alarm visible**

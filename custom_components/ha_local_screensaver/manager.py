@@ -29,11 +29,11 @@ from .const import (
     ACCESS_PAIRING,
     CACHE_FOLDER,
     CACHE_INDEX,
-    CORNER_RADIUS,
     DEFAULT_FOLDER,
     DEFAULT_PHOTO_SIZE,
     DEFAULT_KEY,
     DEFAULT_SETTINGS,
+    RETIRED_SETTINGS,
     OPT_ACCESS,
     OPT_ALARM_ICONS,
     OPT_ALARM_PANEL,
@@ -104,6 +104,9 @@ class ScreensaverManager:
         self.default.update(data.get("default", {}))
         self.tablet_settings = data.get("tablets", {})
         self.custom = data.get("custom", {})
+        for s in [self.default, *self.tablet_settings.values()]:      # 0.3.4 pickers: dropped, sliders start at 0
+            for old in RETIRED_SETTINGS:
+                s.pop(old, None)
         self.migrated_alarm_panel = self._migrate_alarm_setting()
         for slug in self.tablets:
             self.status.setdefault(slug, {"last_seen": None, "showing": False})
@@ -414,19 +417,9 @@ class ScreensaverManager:
             "weather": self.weather_entity(key),
             "alarm": bool(self.alarm_panel and s.get("show_alarm", True)),
             "alarm_corner": s.get("alarm_position", "Bottom corner") != "Card stack",
-            "edge_fade": self._edge_fade(s),
-            "corner_radius": CORNER_RADIUS.get(s.get("photo_corners", "No radius"), 0.0),
+            "edge_fade": float(s.get("photo_edge_fade", 0)) / 100,
+            "corner_radius": float(s.get("photo_corner_radius", 0)) / 100,
         }
-
-    @staticmethod
-    def _edge_fade(s: dict) -> float:
-        """Share of the photo's shorter side that fades out (0 for Hard)."""
-        edges = s.get("photo_edges", "Hard")
-        if edges == "Medium":
-            return float(s.get("edge_medium", 3)) / 100
-        if edges == "Soft":
-            return float(s.get("edge_soft", 10)) / 100
-        return 0.0
 
     @property
     def alarm_panel(self) -> str:

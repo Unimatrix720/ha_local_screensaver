@@ -546,34 +546,55 @@ async def test_upgrade_from_030_alarm(hass, media, hass_client_no_auth, hass_sto
     assert (await (await client.get("/api/ha_local_screensaver/config?tablet=kitchen")).json())["alarm"] is None
 
 
-async def test_photo_edges_and_corners(hass, media, hass_client_no_auth):
+async def test_photo_edge_fade_and_corner_radius(hass, media, hass_client_no_auth):
     entry = await _setup(hass, {"calendars": [], "tablets": {"hall": "Hall"}})
     client = await hass_client_no_auth()
     cfg = lambda t: client.get(f"/api/ha_local_screensaver/config?tablet={t}")
     s = (await (await cfg("hall")).json())["settings"]
-    assert s["edge_fade"] == 0 and s["corner_radius"] == 0                     # Hard + No radius by default
-    assert hass.states.get("select.screensaver_default_photo_edges").attributes["options"] == ["Hard", "Medium", "Soft"]
-    assert hass.states.get("select.hall_screensaver_photo_corners").state == "No radius"
-    med = hass.states.get("number.screensaver_default_photo_edge_fade_medium")
-    soft = hass.states.get("number.screensaver_default_photo_edge_fade_soft")
-    assert (med.state, med.attributes["min"], med.attributes["max"]) == ("3.0", 1, 10)
-    assert (soft.state, soft.attributes["min"], soft.attributes["max"]) == ("10.0", 5, 25)
-    call = lambda d, e, o: hass.services.async_call(d, "select_option" if d == "select" else "set_value",
-                                                     {"entity_id": e, ("option" if d == "select" else "value"): o}, blocking=True)
-    await call("select", "select.screensaver_default_photo_edges", "Medium")
-    assert (await (await cfg("hall")).json())["settings"]["edge_fade"] == 0.03
-    await call("number", "number.screensaver_default_photo_edge_fade_medium", 5)
-    assert (await (await cfg("hall")).json())["settings"]["edge_fade"] == 0.05
-    await call("select", "select.screensaver_default_photo_edges", "Soft")
-    assert (await (await cfg("hall")).json())["settings"]["edge_fade"] == 0.10
-    await call("select", "select.screensaver_default_photo_corners", "Strong")
-    assert (await (await cfg("hall")).json())["settings"]["corner_radius"] == 0.08
-    # Hall goes its own way; the Default keeps its settings
-    await call("select", "select.hall_screensaver_photo_edges", "Hard")
-    await call("select", "select.hall_screensaver_photo_corners", "Medium")
+    assert s["edge_fade"] == 0 and s["corner_radius"] == 0                      # hard, square by default
+    for name in ("photo_edge_fade", "photo_corner_radius"):
+        st = hass.states.get(f"number.screensaver_default_{name}")
+        assert (st.state, st.attributes["min"], st.attributes["max"], st.attributes["step"]) == ("0.0", 0, 15, 0.5)
+    for gone in ("select.screensaver_default_photo_edges", "select.screensaver_default_photo_corners"):
+        assert hass.states.get(gone) is None
+    setv = lambda e, v: hass.services.async_call("number", "set_value", {"entity_id": e, "value": v}, blocking=True)
+    await setv("number.screensaver_default_photo_edge_fade", 10)
+    await setv("number.screensaver_default_photo_corner_radius", 3.5)
     s = (await (await cfg("hall")).json())["settings"]
-    assert s["edge_fade"] == 0 and s["corner_radius"] == 0.03
+    assert s["edge_fade"] == 0.10 and s["corner_radius"] == 0.035
+    # Hall goes its own way; the Default keeps its settings
+    await setv("number.hall_screensaver_photo_edge_fade", 0)
+    s = (await (await cfg("hall")).json())["settings"]
+    assert s["edge_fade"] == 0 and s["corner_radius"] == 0.035
     assert (await (await cfg("")).json())["settings"]["edge_fade"] == 0.10
+
+
+async def test_upgrade_from_034_photo_look(hass, media, hass_client_no_auth, hass_storage):
+    """0.3.5 drops the Photo edges / Photo corners pickers; the new sliders start at 0 everywhere."""
+    hass_storage["ha_local_screensaver.settings"] = {"version": 1, "minor_version": 1, "key": "ha_local_screensaver.settings", "data": {
+        "default": {"photo_edges": "Soft", "edge_soft": 12, "photo_corners": "Strong"},
+        "tablets": {"hall": {"photo_edges": "Medium", "edge_medium": 4, "card_side": "Left"}},
+        "custom": {"hall": True}}}
+    entry = MockConfigEntry(domain=DOMAIN, data={}, options={"calendars": [], "tablets": {"hall": "Hall"}})
+    entry.add_to_hass(hass)
+    reg = er.async_get(hass)
+    for uid, obj in (("default_photo_edges", "screensaver_default_photo_edges"), ("hall_edge_soft", "hall_screensaver_photo_edge_fade_soft"),
+                     ("default_photo_corners", "screensaver_default_photo_corners")):
+        reg.async_get_or_create("select" if "photo_" in uid and "edge_soft" not in uid else "number", DOMAIN, uid,
+                                suggested_object_id=obj, config_entry=entry)
+    assert await async_setup_component(hass, "http", {})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    await _rescanned(hass, entry)
+    left = [e.entity_id for e in er.async_entries_for_config_entry(reg, entry.entry_id)
+            if e.unique_id.endswith(("_photo_edges", "_photo_corners", "_edge_soft", "_edge_medium"))]
+    assert left == [], left
+    client = await hass_client_no_auth()
+    for t in ("", "hall"):
+        s = (await (await client.get(f"/api/ha_local_screensaver/config?tablet={t}")).json())["settings"]
+        assert s["edge_fade"] == 0 and s["corner_radius"] == 0
+    assert hass.states.get("select.hall_screensaver_card_side").state == "Left"       # other custom settings kept
+    assert "photo_edges" not in entry.runtime_data.default
 
 
 async def test_cache_size_moves_during_rescan(hass, media):
@@ -600,7 +621,7 @@ async def test_entity_ids_renamed_on_upgrade(hass, media):
     reg = er.async_get(hass)
     old = {
         ("switch", "kitchen_show_clock", "kitchen_screensaver_show_clock"),
-        ("number", "default_edge_soft", "screensaver_default_soft_edge_fade"),
+        ("number", "default_photo_interval", "screensaver_default_photo_interval"),
         ("button", "default_next_button", "screensaver_default_next_photo_all_tablets"),
         ("button", "default_rescan_photos", "screensaver_default_rescan_photos"),
         ("sensor", "default_rescan_status", "screensaver_default_photo_rescan"),
@@ -613,7 +634,7 @@ async def test_entity_ids_renamed_on_upgrade(hass, media):
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     await _rescanned(hass, entry)
-    for eid in ("switch.kitchen_screensaver_clock_visible", "number.screensaver_default_photo_edge_fade_soft",
+    for eid in ("switch.kitchen_screensaver_clock_visible", "number.screensaver_default_photo_interval",
                 "button.screensaver_default_photo_next_all_tablets", "button.screensaver_default_photo_rescan",
                 "sensor.screensaver_default_photo_rescan_status", "select.kitchen_screensaver_weather_entity",
                 "switch.my_own_weather_switch"):
