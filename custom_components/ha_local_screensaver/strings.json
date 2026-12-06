@@ -24,7 +24,7 @@
           "add_tablet": "Add a tablet",
           "pair_tablet": "Pair a tablet",
           "remove_tablet": "Remove a tablet",
-          "alarm_icons": "Alarm icons"
+          "alarm": "Alarm"
         }
       },
       "calendars": {
@@ -61,13 +61,6 @@
           "code": "Code"
         }
       },
-      "alarm_icons": {
-        "title": "Alarm icons",
-        "description": "Pick the alarm panel to choose icons for. The next screen lists only the modes that panel has.",
-        "data": {
-          "panel": "Alarm panel"
-        }
-      },
       "alarm_icon_modes": {
         "title": "Alarm icons",
         "description": "Icons for {panel} on every tablet. Automatic keeps the standard icon. Colors stay automatic: red when armed, blue when disarmed.",
@@ -78,6 +71,13 @@
           "armed_vacation": "Armed Vacation",
           "armed_custom_bypass": "Armed Custom",
           "disarmed": "Disarmed"
+        }
+      },
+      "alarm": {
+        "title": "Alarm",
+        "description": "The alarm panel to show on the tablets. Leave it empty for no alarm. Once a panel is set, every device gets a Show alarm switch and an Alarm position setting. The next screen lets you pick an icon for each mode the panel has.",
+        "data": {
+          "panel": "Alarm panel"
         }
       }
     },

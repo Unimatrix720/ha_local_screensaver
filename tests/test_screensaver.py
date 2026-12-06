@@ -282,40 +282,60 @@ async def test_cache_cleanup_and_concurrency(hass, media):
     assert (media / "Wallpapers" / "big.jpg").exists()
 
 
-async def test_alarm_icon_settings(hass, media, hass_client_no_auth):
-    hass.states.async_set("alarm_control_panel.house", "armed_away")
-    hass.states.async_set("alarm_control_panel.shop", "disarmed")
-    await _setup(hass, {"calendars": [], "tablets": {"hall": "Hall", "kitchen": "Kitchen"}})
+async def _configure_alarm(hass, entry, panel, icons=None):
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    assert "alarm" in flow["menu_options"]
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "alarm"})
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"panel": panel} if panel else {})
+    if panel:
+        assert flow["step_id"] == "alarm_icon_modes"
+        fields = [str(k) for k in flow["data_schema"].schema]
+        flow = await hass.config_entries.options.async_configure(flow["flow_id"], {m: (icons or {}).get(m, "automatic") for m in fields})
+    assert flow["type"] == "create_entry"
+    await hass.async_block_till_done()
+    return flow
+
+
+async def test_alarm_only_when_configured(hass, media, hass_client_no_auth):
+    hass.states.async_set("alarm_control_panel.house", "armed_away", {"supported_features": 3})
+    entry = await _setup(hass, {"calendars": [], "tablets": {"hall": "Hall", "kitchen": "Kitchen"}})
     client = await hass_client_no_auth()
     get = lambda t: client.get(f"/api/ha_local_screensaver/config?tablet={t}")
-    # off by default
+    # no panel set: no alarm options on any device, nothing on the page
+    for dev in ("screensaver_default", "hall_screensaver"):
+        assert hass.states.get(f"switch.{dev}_show_alarm") is None
+        assert hass.states.get(f"select.{dev}_alarm_position") is None
+        assert hass.states.get(f"select.{dev}_alarm_panel") is None
     j = await (await get("hall")).json()
-    assert j["alarm"] is None and j["settings"]["alarm"] is False and j["settings"]["alarm_corner"] is True
-    sel = hass.states.get("select.screensaver_default_alarm_panel")
-    assert sel.state == "Off" and sel.attributes["options"] == ["Off", "alarm_control_panel.house", "alarm_control_panel.shop"]
-    # pick on the Default device: every following tablet shows it
-    await hass.services.async_call("select", "select_option", {"entity_id": "select.screensaver_default_alarm_panel", "option": "alarm_control_panel.house"}, blocking=True)
-    for t in ("hall", "kitchen"):
-        j = await (await get(t)).json()
-        assert j["alarm"] == "armed_away" and j["settings"]["alarm"] is True
-    # state changes come through on the next check-in
-    hass.states.async_set("alarm_control_panel.house", "disarmed")
-    assert (await (await get("hall")).json())["alarm"] == "disarmed"
-    # Kitchen gets its own panel and position; Hall keeps following the Default
-    await hass.services.async_call("select", "select_option", {"entity_id": "select.kitchen_screensaver_alarm_panel", "option": "alarm_control_panel.shop"}, blocking=True)
-    await hass.services.async_call("select", "select_option", {"entity_id": "select.kitchen_screensaver_alarm_position", "option": "Card stack"}, blocking=True)
+    assert j["alarm"] is None and j["settings"]["alarm"] is False
+    # set the panel in Configure -> Alarm: Show alarm (on) + Alarm position appear everywhere
+    await _configure_alarm(hass, entry, "alarm_control_panel.house")
+    assert entry.options["alarm_panel"] == "alarm_control_panel.house"
+    for dev in ("screensaver_default", "hall_screensaver", "kitchen_screensaver"):
+        assert hass.states.get(f"switch.{dev}_show_alarm").state == "on"
+        assert hass.states.get(f"select.{dev}_alarm_position").state == "Bottom corner"
+    j = await (await get("hall")).json()
+    assert j["alarm"] == "armed_away" and j["settings"]["alarm"] is True and j["settings"]["alarm_corner"] is True
+    hass.states.async_set("alarm_control_panel.house", "disarmed", {"supported_features": 3})
+    assert (await (await get("kitchen")).json())["alarm"] == "disarmed"
+    # Kitchen hides it (goes custom); Hall keeps following the Default
+    await hass.services.async_call("switch", "turn_off", {"entity_id": "switch.kitchen_screensaver_show_alarm"}, blocking=True)
     await hass.async_block_till_done()
     assert hass.states.get("switch.kitchen_screensaver_custom_settings").state == "on"
-    j = await (await get("kitchen")).json()
-    assert j["alarm"] == "disarmed" and j["settings"]["alarm_corner"] is False
-    hass.states.async_set("alarm_control_panel.shop", "triggered")
-    assert (await (await get("kitchen")).json())["alarm"] == "triggered"
-    assert (await (await get("hall")).json())["settings"]["alarm_corner"] is True
-    # a removed panel shows as unavailable rather than disappearing
+    assert (await (await get("kitchen")).json())["alarm"] is None
+    assert (await (await get("hall")).json())["alarm"] == "disarmed"
+    # Card stack on the Default device
+    await hass.services.async_call("select", "select_option", {"entity_id": "select.screensaver_default_alarm_position", "option": "Card stack"}, blocking=True)
+    assert (await (await get("hall")).json())["settings"]["alarm_corner"] is False
+    # panel removed from HA: grey "unavailable" instead of disappearing
     hass.states.async_remove("alarm_control_panel.house")
     assert (await (await get("hall")).json())["alarm"] == "unavailable"
-    # Off again
-    await hass.services.async_call("select", "select_option", {"entity_id": "select.screensaver_default_alarm_panel", "option": "Off"}, blocking=True)
+    # clearing the panel in Configure removes the alarm options again, with no leftovers
+    await _configure_alarm(hass, entry, None)
+    assert not entry.options["alarm_panel"]
+    ent_reg = er.async_get(hass)
+    left = [e.entity_id for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id) if "alarm" in e.entity_id]
+    assert left == [], left
     assert (await (await get("hall")).json())["alarm"] is None
 
 
@@ -326,55 +346,56 @@ async def test_alarm_icon_picker(hass, media, hass_client_no_auth):
     entry = await _setup(hass, {"calendars": [], "tablets": {"hall": "Hall"}})
     client = await hass_client_no_auth()
 
-    async def open_modes(panel):
+    async def modes_form(panel):
         flow = await hass.config_entries.options.async_init(entry.entry_id)
-        assert "alarm_icons" in flow["menu_options"]
-        flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "alarm_icons"})
+        flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "alarm"})
         return await hass.config_entries.options.async_configure(flow["flow_id"], {"panel": panel})
 
-    flow = await open_modes("alarm_control_panel.simple")
-    fields = [str(k) for k in flow["data_schema"].schema]
-    assert fields == ["armed_away", "disarmed"], fields
-    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"armed_away": "shield", "disarmed": "automatic"})
-    assert flow["type"] == "create_entry"
-    await hass.async_block_till_done()
+    flow = await modes_form("alarm_control_panel.simple")
+    assert [str(k) for k in flow["data_schema"].schema] == ["armed_away", "disarmed"]
+    flow = await modes_form("alarm_control_panel.full")
+    assert [str(k) for k in flow["data_schema"].schema] == ["armed_home", "armed_away", "armed_night", "armed_vacation", "armed_custom_bypass", "disarmed"]
+
+    await _configure_alarm(hass, entry, "alarm_control_panel.simple", {"armed_away": "shield"})
     assert entry.options["alarm_icons"] == {"alarm_control_panel.simple": {"armed_away": "shield"}}
-
-    flow = await open_modes("alarm_control_panel.full")
-    fields = [str(k) for k in flow["data_schema"].schema]
-    assert fields == ["armed_home", "armed_away", "armed_night", "armed_vacation", "armed_custom_bypass", "disarmed"], fields
-    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {
-        "armed_home": "automatic", "armed_away": "automatic", "armed_night": "shield_star",
-        "armed_vacation": "automatic", "armed_custom_bypass": "automatic", "disarmed": "automatic"})
-    await hass.async_block_till_done()
-    assert entry.options["alarm_icons"]["alarm_control_panel.full"] == {"armed_night": "shield_star"}
-
-    # other Configure steps keep the icon choices
-    flow = await hass.config_entries.options.async_init(entry.entry_id)
-    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "access"})
-    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"access": "open"})
-    await hass.async_block_till_done()
-    assert set(entry.options["alarm_icons"]) == {"alarm_control_panel.simple", "alarm_control_panel.full"}
-
-    # the tablet gets the picked icon for the current state only
-    await hass.services.async_call("select", "select_option", {"entity_id": "select.screensaver_default_alarm_panel", "option": "alarm_control_panel.simple"}, blocking=True)
     j = await (await client.get("/api/ha_local_screensaver/config?tablet=hall")).json()
     assert j["alarm"] == "armed_away" and j["alarm_icon"] == "shield"
     hass.states.async_set("alarm_control_panel.simple", "disarmed", {"supported_features": 2})
     j = await (await client.get("/api/ha_local_screensaver/config?tablet=hall")).json()
-    assert j["alarm"] == "disarmed" and j["alarm_icon"] is None          # automatic
-    await hass.services.async_call("select", "select_option", {"entity_id": "select.screensaver_default_alarm_panel", "option": "alarm_control_panel.full"}, blocking=True)
+    assert j["alarm"] == "disarmed" and j["alarm_icon"] is None
+
+    # switching panels keeps each panel's icons; other Configure steps keep everything
+    await _configure_alarm(hass, entry, "alarm_control_panel.full", {"armed_night": "shield_star"})
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "access"})
+    await hass.config_entries.options.async_configure(flow["flow_id"], {"access": "open"})
+    await hass.async_block_till_done()
+    assert entry.options["alarm_panel"] == "alarm_control_panel.full"
+    assert set(entry.options["alarm_icons"]) == {"alarm_control_panel.simple", "alarm_control_panel.full"}
     j = await (await client.get("/api/ha_local_screensaver/config?tablet=hall")).json()
     assert j["alarm"] == "armed_night" and j["alarm_icon"] == "shield_star"
 
-    # setting everything back to Automatic removes the panel's entry
-    flow = await open_modes("alarm_control_panel.simple")
-    await hass.config_entries.options.async_configure(flow["flow_id"], {"armed_away": "automatic", "disarmed": "automatic"})
-    await hass.async_block_till_done()
-    assert "alarm_control_panel.simple" not in entry.options["alarm_icons"]
 
-
-async def test_no_alarm_icons_menu_without_panels(hass, media):
+async def test_no_alarm_menu_without_panels(hass, media):
     entry = await _setup(hass)
     flow = await hass.config_entries.options.async_init(entry.entry_id)
-    assert "alarm_icons" not in flow["menu_options"]
+    assert "alarm" not in flow["menu_options"]
+
+
+async def test_upgrade_from_030_alarm(hass, media, hass_client_no_auth, hass_storage):
+    """0.3.0 kept the panel on each device; 0.3.1 moves it into Configure and turns it into Show alarm."""
+    hass.states.async_set("alarm_control_panel.house", "armed_home", {"supported_features": 3})
+    hass_storage["ha_local_screensaver.settings"] = {"version": 1, "minor_version": 1, "key": "ha_local_screensaver.settings", "data": {
+        "default": {"alarm_entity": "alarm_control_panel.house", "alarm_position": "Card stack"},
+        "tablets": {"kitchen": {"alarm_entity": "", "card_side": "Right"}},
+        "custom": {"kitchen": True}}}
+    entry = await _setup(hass, {"calendars": [], "tablets": {"hall": "Hall", "kitchen": "Kitchen"}})
+    assert entry.options["alarm_panel"] == "alarm_control_panel.house"
+    assert hass.states.get("switch.screensaver_default_show_alarm").state == "on"
+    assert hass.states.get("switch.hall_screensaver_show_alarm").state == "on"        # follows the Default
+    assert hass.states.get("switch.kitchen_screensaver_show_alarm").state == "off"    # had no panel picked
+    assert hass.states.get("select.screensaver_default_alarm_position").state == "Card stack"
+    client = await hass_client_no_auth()
+    j = await (await client.get("/api/ha_local_screensaver/config?tablet=hall")).json()
+    assert j["alarm"] == "armed_home" and j["settings"]["alarm_corner"] is False
+    assert (await (await client.get("/api/ha_local_screensaver/config?tablet=kitchen")).json())["alarm"] is None

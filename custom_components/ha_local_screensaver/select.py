@@ -15,10 +15,9 @@ FIXED = [
     ("clock_position", "Clock position", CLOCK_POSITION, "mdi:clock-outline"),
     ("clock_style", "Clock style", CLOCK_STYLE, "mdi:format-color-highlight"),
     ("card_order", "Card order", CARD_ORDER, "mdi:sort"),
-    ("alarm_position", "Alarm position", ALARM_POSITION, "mdi:shield-home-outline"),
 ]
+ALARM_POS = ("alarm_position", "Alarm position", ALARM_POSITION, "mdi:shield-home-outline")
 AUTO_WEATHER = "Automatic"
-NO_ALARM = "Off"
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
@@ -26,9 +25,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     ents: list[SelectEntity] = []
     for key, dev in device_keys(mgr):
         ents += [FixedSelect(mgr, key, dev, f, n, o, i) for f, n, o, i in FIXED]
+        if mgr.alarm_panel:
+            ents.append(FixedSelect(mgr, key, dev, *ALARM_POS))
         ents += [WeatherSelect(mgr, key, dev, "weather_entity", "Weather"),
-                 FolderSelect(mgr, key, dev, "photo_folder", "Photo folder"),
-                 AlarmSelect(mgr, key, dev, "alarm_entity", "Alarm panel")]
+                 FolderSelect(mgr, key, dev, "photo_folder", "Photo folder")]
     add(ents)
 
 
@@ -83,23 +83,3 @@ class FolderSelect(ScreensaverEntity, SelectEntity):
     async def async_select_option(self, option: str) -> None:
         self.mgr.set(self.key, self.field, option)
 
-
-class AlarmSelect(ScreensaverEntity, SelectEntity):
-    """Which alarm panel to show as an icon, or Off."""
-    _attr_entity_category = EntityCategory.CONFIG
-    _attr_icon = "mdi:shield-home"
-
-    @property
-    def options(self) -> list[str]:
-        opts = [NO_ALARM] + sorted(self.hass.states.async_entity_ids("alarm_control_panel"))
-        cur = self.mgr.get(self.key, self.field)
-        if cur and cur not in opts:
-            opts.append(cur)                 # keep showing a panel that is temporarily missing
-        return opts
-
-    @property
-    def current_option(self) -> str | None:
-        return self.mgr.get(self.key, self.field) or NO_ALARM
-
-    async def async_select_option(self, option: str) -> None:
-        self.mgr.set(self.key, self.field, "" if option == NO_ALARM else option)

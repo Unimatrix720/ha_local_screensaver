@@ -19,6 +19,7 @@ from .const import (
     ALARM_MODES,
     OPT_ACCESS,
     OPT_ALARM_ICONS,
+    OPT_ALARM_PANEL,
     OPT_CALENDARS,
     OPT_TABLETS,
 )
@@ -69,6 +70,7 @@ class ScreensaverOptionsFlow(OptionsFlow):
             OPT_CALENDARS: list(self.config_entry.options.get(OPT_CALENDARS, [])),
             OPT_TABLETS: dict(self.config_entry.options.get(OPT_TABLETS, {})),
             OPT_ACCESS: self.config_entry.options.get(OPT_ACCESS, ACCESS_OPEN),
+            OPT_ALARM_PANEL: self.config_entry.options.get(OPT_ALARM_PANEL, ""),
             OPT_ALARM_ICONS: {k: dict(v) for k, v in self.config_entry.options.get(OPT_ALARM_ICONS, {}).items()},
         }
 
@@ -77,8 +79,8 @@ class ScreensaverOptionsFlow(OptionsFlow):
 
     async def async_step_init(self, user_input=None) -> ConfigFlowResult:
         menu = ["calendars", "access", "add_tablet"]
-        if self.hass.states.async_entity_ids("alarm_control_panel"):
-            menu.append("alarm_icons")
+        if self.hass.states.async_entity_ids("alarm_control_panel") or self.config_entry.options.get(OPT_ALARM_PANEL):
+            menu.append("alarm")
         tablets = self.config_entry.options.get(OPT_TABLETS)
         if tablets and self.config_entry.options.get(OPT_ACCESS) == ACCESS_PAIRING:
             menu.append("pair_tablet")
@@ -88,13 +90,20 @@ class ScreensaverOptionsFlow(OptionsFlow):
 
     _alarm_panel: str | None = None
 
-    async def async_step_alarm_icons(self, user_input=None) -> ConfigFlowResult:
-        """Step 1: which alarm panel to set icons for."""
+    async def async_step_alarm(self, user_input=None) -> ConfigFlowResult:
+        """Step 1: the install's alarm panel (leave empty for none). Then its icons."""
+        current = self.config_entry.options.get(OPT_ALARM_PANEL, "")
         if user_input is not None:
-            self._alarm_panel = user_input["panel"]
+            panel = user_input.get("panel") or ""
+            if not panel:                                   # cleared: no alarm on any tablet
+                opts = self._opts()
+                opts[OPT_ALARM_PANEL] = ""
+                return self.async_create_entry(data=opts)
+            self._alarm_panel = panel
             return await self.async_step_alarm_icon_modes()
-        return self.async_show_form(step_id="alarm_icons", data_schema=vol.Schema({
-            vol.Required("panel"): selector.EntitySelector(selector.EntitySelectorConfig(domain="alarm_control_panel")),
+        return self.async_show_form(step_id="alarm", data_schema=vol.Schema({
+            vol.Optional("panel", description={"suggested_value": current or None}): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="alarm_control_panel")),
         }))
 
     def _panel_modes(self, panel: str) -> list[str]:
@@ -116,6 +125,7 @@ class ScreensaverOptionsFlow(OptionsFlow):
                 opts[OPT_ALARM_ICONS][panel] = chosen
             else:
                 opts[OPT_ALARM_ICONS].pop(panel, None)
+            opts[OPT_ALARM_PANEL] = panel
             return self.async_create_entry(data=opts)
         choices = selector.SelectSelector(selector.SelectSelectorConfig(
             options=[ALARM_ICON_AUTO] + ALARM_ICONS, translation_key="alarm_icon",

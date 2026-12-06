@@ -1,6 +1,6 @@
 # HA Local Screensaver
 
-**Version 0.3.0**
+**Version 0.3.1**
 
 A free, local screensaver for wall tablets running Fully Kiosk Browser. It shows rotating photos, a clock, the weather and a calendar agenda. Every setting is a Home Assistant entity, so you can change it from a dashboard or an automation.
 
@@ -71,10 +71,10 @@ The **Screensaver Default** device holds the settings every tablet uses.
 | Card order | all | Weather on top, or Calendar on top |
 | Weather | all | Which weather entity to use (Automatic picks the first one) |
 | Photo folder | all | A folder inside `/media` |
-| Alarm panel | all | Alarm panel to show as an icon, or Off |
-| Alarm position | all | Bottom corner (of the photo, away from the cards) or Card stack (with the state written out) |
+| Show alarm | all (once a panel is set) | Show or hide the alarm icon |
+| Alarm position | all (once a panel is set) | Bottom corner (of the photo, away from the cards) or Card stack (with the state written out) |
 
-To change which icon shows for a mode, go to **Configure → Alarm icons**, pick the panel, and choose an icon for each mode it has. Automatic keeps the standard icon.
+To show an alarm, go to **Configure → Alarm** and pick the panel. The next screen lets you choose an icon for each mode that panel has (Automatic keeps the standard icon). Leave the panel empty to turn the alarm off everywhere.
 | Show clock / Show weather / Show calendar | all | Show or hide each card |
 | Photo interval | all | Seconds per photo (10–600) |
 | Card width | all | Width of the card column (20–50 %) |
