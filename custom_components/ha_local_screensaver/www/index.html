@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  HA Local Screensaver page  -  Version 0.3.4   (served by the HA Local Screensaver integration)
+  HA Local Screensaver page  -  Version 0.3.5   (served by the HA Local Screensaver integration)
   Address for Fully Kiosk's screensaver:
     http://<HA address>/ha_local_screensaver/?tablet=<tablet>     e.g. ?tablet=kitchen
     (no ?tablet= = the Screensaver Default settings)
@@ -129,7 +129,7 @@
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.3.4";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.3.5";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const TABLET = (P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
@@ -214,7 +214,7 @@ const DEMO_S = { card_side: P.get("side") === "left" ? "left" : "right", show_cl
   clock_over_photo: P.get("clock_pos") !== "cards", clock_style: +(P.get("clock_style") || 3),
   weather_first: P.get("order") !== "calendar", card_width: +(P.get("cards") || 32), interval: 60, days: 7, folder: "", weather: "",
   alarm: !!P.get("alarm"), alarm_corner: P.get("alarm_pos") !== "cards",
-  edge_fade: ({ medium: .03, soft: .10 })[P.get("edge")] || 0, corner_radius: ({ medium: .03, strong: .08 })[P.get("corner")] || 0 };
+  edge_fade: (+P.get("edge") || 0) / 100, corner_radius: (+P.get("corner") || 0) / 100 };
 let ALARM = DEMO ? (P.get("alarm") || null) : null;   // alarm panel state, e.g. "armed_away"
 let ALARM_ICON = DEMO ? (P.get("alarm_icon") || null) : null;   // icon picked in Configure -> Alarm icons
 
