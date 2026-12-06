@@ -2,6 +2,17 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.3.4
+- **Entities renamed so each topic groups together** on the device page (HA sorts A–Z): Alarm…, Calendar…, Card…, Clock…, Pairing…, Photo…, Weather…, Page…
+  - Show clock / weather / calendar / alarm → **Clock / Weather / Calendar / Alarm visible**
+  - Agenda days → **Calendar days**; Weather → **Weather entity**
+  - Medium / Soft edge fade → **Photo edge fade medium / soft**
+  - Rescan photos → **Photo rescan**; Rebuild photo cache → **Photo cache rebuild**; Photo rescan (sensor) → **Photo rescan status**
+  - Next photo → **Photo next**; Reload page → **Page reload**; Showing → **Page showing**
+  - Clear pairing requests → **Pairing clear requests**; Unpair → **Pairing unpair**
+- **Rounded corners now fade smoothly** with Medium or Soft edges. Before, the fade stopped at the curve and left a sharp outline.
+- **Entity IDs are renamed to match on upgrade.** IDs you changed yourself are left alone. Update any dashboards, automations or scripts that use the old IDs.
+
 ## 0.3.3
 - **Metallic alarm icons** matched to the cards: the state color with soft brushed-metal shading and a thin satin rim in the cards' greys. Arming and Pending are now a filled amber shield (still pulsing).
 - **Photo edges:** Hard (default), Medium or Soft. Medium and Soft fade the photo's own edges into the blurred background; how much is adjustable per device (**Medium edge fade** 1–10 %, default 3; **Soft edge fade** 5–25 %, default 10; % of the photo's shorter side).

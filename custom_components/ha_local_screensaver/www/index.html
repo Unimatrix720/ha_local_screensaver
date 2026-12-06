@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  HA Local Screensaver page  -  Version 0.3.3   (served by the HA Local Screensaver integration)
+  HA Local Screensaver page  -  Version 0.3.4   (served by the HA Local Screensaver integration)
   Address for Fully Kiosk's screensaver:
     http://<HA address>/ha_local_screensaver/?tablet=<tablet>     e.g. ?tablet=kitchen
     (no ?tablet= = the Screensaver Default settings)
@@ -129,7 +129,7 @@
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.3.3";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.3.4";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const TABLET = (P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
@@ -431,11 +431,18 @@ function fitPhoto(img) {
   Object.assign(img.style, { inset: "auto", width: w + "px", height: h + "px",
     left: (z.width - w) / 2 + "px", top: (z.height - h) / 2 + "px" });
   const f = Math.round(short * ((S && S.edge_fade) || 0)), r = Math.round(short * ((S && S.corner_radius) || 0));
-  const m = f ? `linear-gradient(to right, transparent, #000 ${f}px, #000 calc(100% - ${f}px), transparent),` +
-                `linear-gradient(to bottom, transparent, #000 ${f}px, #000 calc(100% - ${f}px), transparent)` : "none";
-  img.style.webkitMaskImage = img.style.maskImage = m;
-  img.style.webkitMaskComposite = "source-in"; img.style.maskComposite = "intersect";
-  img.style.borderRadius = r + "px";
+  if (f) {          // blurred rounded rectangle: the fade follows the rounded corner
+    const sd = f / 4, svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">` +
+      `<filter id="b" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${sd}"/></filter>` +
+      `<rect x="${f / 2}" y="${f / 2}" width="${w - f}" height="${h - f}" rx="${r}" fill="#fff" filter="url(#b)"/></svg>`;
+    img.style.webkitMaskImage = img.style.maskImage = `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+    img.style.webkitMaskSize = img.style.maskSize = "100% 100%";
+    img.style.webkitMaskRepeat = img.style.maskRepeat = "no-repeat";
+    img.style.borderRadius = "0";
+  } else {
+    img.style.webkitMaskImage = img.style.maskImage = "none";
+    img.style.borderRadius = r + "px";
+  }
 }
 const fitPhotos = () => ["img0", "img1"].forEach(id => fitPhoto($(id)));
 window.addEventListener("resize", fitPhotos);

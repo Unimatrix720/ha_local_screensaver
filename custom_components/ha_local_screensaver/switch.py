@@ -11,9 +11,9 @@ from .const import DEFAULT_KEY
 from .entity import ScreensaverEntity, device_keys
 
 SHOW = [
-    ("show_clock", "Show clock", "mdi:clock-digital"),
-    ("show_weather", "Show weather", "mdi:weather-partly-cloudy"),
-    ("show_calendar", "Show calendar", "mdi:calendar"),
+    ("show_clock", "Clock visible", "mdi:clock-digital"),
+    ("show_weather", "Weather visible", "mdi:weather-partly-cloudy"),
+    ("show_calendar", "Calendar visible", "mdi:calendar"),
 ]
 
 
@@ -23,7 +23,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     for key, dev in device_keys(mgr):
         ents += [ShowSwitch(mgr, key, dev, f, n, i) for f, n, i in SHOW]
         if mgr.alarm_panel:
-            ents.append(ShowSwitch(mgr, key, dev, "show_alarm", "Show alarm", "mdi:shield-home"))
+            ents.append(ShowSwitch(mgr, key, dev, "show_alarm", "Alarm visible", "mdi:shield-home"))
         if key != DEFAULT_KEY:
             ents.append(CustomSwitch(mgr, key, dev, "custom", "Custom settings"))
     add(ents)
