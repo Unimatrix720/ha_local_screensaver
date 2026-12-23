@@ -52,3 +52,5 @@ reset:
               value: weather_entity
             - label: Weather visible
               value: show_weather
+            - label: Weather current only
+              value: weather_current_only

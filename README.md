@@ -1,6 +1,6 @@
 # HA Local Screensaver
 
-**Version 0.4.0**
+**Version 0.4.1**
 
 A free, local screensaver for wall tablets running Fully Kiosk Browser. It shows rotating photos, a clock, the weather and a calendar agenda. Every setting is a Home Assistant entity, so you can change it from a dashboard or an automation.
 
@@ -50,7 +50,7 @@ The **Install name** is set at setup and under **Configure → Install name**; l
 
 ## Tablet address (Fully Kiosk)
 
-Set Fully's **screensaver URL**:
+Set Fully's **screensaver URL**. The **Screensaver address** sensor on each device shows the exact address to copy:
 
 - **Pairing mode:** the same plain address on every tablet:
   ```
@@ -144,6 +144,7 @@ Change it under **Configure → Access**.
 | *Setting* reset / Reset all to default | screensavers | Appear when a setting is changed; make it follow the Default again |
 | Screensaver | tablets | Which screensaver the tablet shows |
 | Weather entity | Default, screensavers | Which weather entity to use (filled in when HA has exactly one) |
+| Weather current only | Default, screensavers | Off (default): current weather plus the 5-day forecast. On: just the current weather and today's High/Low, so the card is shorter |
 | Weather visible | Default, screensavers | Show or hide the weather card |
 | **Controls** | | |
 | Page reload / Photo next | all | Buttons. On the Default they act on all tablets, on a screensaver on the tablets showing it, on a tablet on that tablet |
@@ -154,6 +155,7 @@ Change it under **Configure → Access**.
 | Last seen | tablets (Open mode: screensavers) | Last time the screen checked in |
 | Paired | tablets | Shows when and from which address it was paired |
 | Photo cache size | Default | Size of the copies in `/media/.screensaver_cache` |
+| Screensaver address | Default, screensavers | The address to put in Fully's screensaver URL, built from HA's local network address (Settings → System → Network). Open mode: each screensaver's own address; Pairing mode: the plain address. Also in the `address` attribute |
 | Photo rescan status | Default | Rescan progress: Idle, Scanning folders, Resizing 120 of 900, or Waiting for photo folder |
 
 Names start with their topic (Alarm, Calendar, Card, Clock, Controls, Pairing, Photo, Weather) so each group sits together on the device page.

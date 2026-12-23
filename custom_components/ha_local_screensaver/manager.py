@@ -586,6 +586,7 @@ class ScreensaverManager:
             "controls": bool(s.get("controls_visible")),
             "controls_corner": s.get("controls_position", "Bottom corner") != "Card stack",
             "controls_text": self.controls_label(key),
+            "weather_current_only": bool(s.get("weather_current_only")),
         }
 
     @property
