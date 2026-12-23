@@ -1,18 +1,21 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.3.6"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.4.0"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
-PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button"]
+PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text"]
 
-DEFAULT_KEY = "default"      # settings key for the "Screensaver Default" device
+DEFAULT_KEY = "default"      # settings key for the "Default Screensaver" device
+TABLET_PREFIX = "tablet:"    # device key of a paired tablet = "tablet:<id>"
 DEFAULT_FOLDER = "Screensaver"
 
 # Options stored on the config entry (set in Configure)
-OPT_CALENDARS = "calendars"
-OPT_TABLETS = "tablets"      # {slug: display name}
+OPT_CALENDARS = "calendars"          # calendars the screensavers may use (each gets a switch)
+OPT_SCREENSAVERS = "screensavers"    # {slug: display name}
+OPT_TABLETS_OLD = "tablets"          # before 0.4.0: the screensavers were called tablets
+OPT_INSTALL_NAME = "install_name"    # "Default Screensaver <install name>"
 OPT_ACCESS = "access"        # ACCESS_OPEN or ACCESS_PAIRING
-ACCESS_OPEN = "open"         # any device on the home network can open a tablet's screensaver
+ACCESS_OPEN = "open"         # any device on the home network can open a screensaver's address
 ACCESS_PAIRING = "pairing"   # each tablet must be paired once (code on screen, approved in Configure)
 
 # Select option labels (these are also what automations see)
@@ -20,16 +23,19 @@ CARD_SIDE = ["Right", "Left"]
 CLOCK_POSITION = ["Over photo", "Top of cards"]
 CLOCK_STYLE = ["Shadow", "Darker shadow", "Glow", "Panel"]
 CARD_ORDER = ["Weather on top", "Calendar on top"]
-ALARM_POSITION = ["Bottom corner", "Card stack"]
+CORNER_OR_CARDS = ["Bottom corner", "Card stack"]       # Alarm position and Controls position
+ALARM_POSITION = CORNER_OR_CARDS
 PHOTO_LOOK_MAX = 15          # Photo edge fade / corner radius: 0-15 % of the photo's shorter side
 RETIRED_SETTINGS = ("photo_edges", "edge_medium", "edge_soft", "photo_corners")   # replaced by the sliders in 0.3.5
+CONTROLS_TEXT_MAX = 40
+NO_WEATHER = "Not picked"    # Weather entity option when none is picked
 OPT_ALARM_PANEL = "alarm_panel"   # the alarm panel for the whole install ("" or missing = none)
 OPT_ALARM_ICONS = "alarm_icons"   # {alarm entity: {mode: icon}}; modes not listed use the automatic icon
 # Alarm modes in the order shown, with the supported_features bit HA uses for each (None = always there)
 ALARM_MODES = [("armed_home", 1), ("armed_away", 2), ("armed_night", 4), ("armed_vacation", 32),
                ("armed_custom_bypass", 16), ("disarmed", None)]
 ALARM_ICON_AUTO = "automatic"
-ALARM_ICONS = ["shield_home", "shield_lock", "shield_moon", "shield_star", "shield_check", "shield", "shield_off"]   # corner = bottom of the photo, on the side away from the cards
+ALARM_ICONS = ["shield_home", "shield_lock", "shield_moon", "shield_star", "shield_check", "shield", "shield_off"]
 
 DEFAULT_SETTINGS = {
     "card_side": "Right",
@@ -42,12 +48,41 @@ DEFAULT_SETTINGS = {
     "card_width": 32,
     "photo_interval": 60,
     "agenda_days": 7,
-    "weather_entity": "",      # empty = first weather entity in HA
+    "weather_entity": "",      # filled in with the only weather entity, if there's exactly one
     "photo_folder": DEFAULT_FOLDER,
     "show_alarm": True,        # only used once an alarm panel is set in Configure -> Alarm
     "alarm_position": "Bottom corner",
-    "photo_edge_fade": 0,      # % of the photo's shorter side that fades out (0 = hard edges)
-    "photo_corner_radius": 0,  # % of the photo's shorter side (about 3.5 matches the cards)
+    "photo_edge_fade": 2,      # % of the photo's shorter side that fades out (0 = hard edges)
+    "photo_corner_radius": 3.5,  # % of the photo's shorter side (about 3.5 matches the cards)
+    "calendars_on": [],        # calendars shown (from the ones picked in Configure -> Calendars)
+    "controls_visible": False,
+    "controls_position": "Bottom corner",
+    "controls_text": "",       # empty = "<Screensaver name> Controls" (or "Room Controls" on the Default)
+}
+NOT_FOLLOWED = ("controls_text",)   # each screensaver has its own; the Default's only labels the Default
+
+# Setting -> the name of its entity, for the "<name> reset" buttons and the reset action
+SETTING_NAMES = {
+    "alarm_position": "Alarm position",
+    "show_alarm": "Alarm visible",
+    "agenda_days": "Calendar days",
+    "calendars_on": "Calendar",
+    "show_calendar": "Calendar visible",
+    "card_order": "Card order",
+    "card_side": "Card side",
+    "card_width": "Card width",
+    "clock_position": "Clock position",
+    "clock_style": "Clock style",
+    "show_clock": "Clock visible",
+    "controls_position": "Controls position",
+    "controls_text": "Controls text",
+    "controls_visible": "Controls visible",
+    "photo_corner_radius": "Photo corner radius",
+    "photo_edge_fade": "Photo edge fade",
+    "photo_folder": "Photo folder",
+    "photo_interval": "Photo interval",
+    "weather_entity": "Weather entity",
+    "show_weather": "Weather visible",
 }
 
 PHOTO_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp")
@@ -55,12 +90,13 @@ PHOTO_ORIGINAL_MAX_BYTES = 5 * 1024 * 1024   # if a photo can't be resized, copy
 # Photo size for the whole install (Configure -> Photos). Photos shrink to fit inside the box, keeping their shape.
 OPT_PHOTO_SIZE = "photo_size"
 PHOTO_SIZES = {"1080p": (1920, 1080), "1440p": (2560, 1440), "4K": (3840, 2160)}
-DEFAULT_PHOTO_SIZE = "1440p"
+DEFAULT_PHOTO_SIZE = "4K"
 CACHE_FOLDER = ".screensaver_cache"           # in the media folder; hidden, never offered as a photo folder
 CACHE_INDEX = "index.json"                    # which copy belongs to which photo
 STARTUP_RETRIES = (30, 60, 120, 300)          # seconds to wait between tries if the photo folder isn't ready at startup
 PAIR_CODE_GRACE = 120                         # a pairing code expires this long after the tablet stops asking about it
 PAIR_MAX_PENDING = 10                         # most pairing requests waiting at once (oldest dropped when full)
-COOKIE_PREFIX = "hals_"                       # pairing cookie name = hals_<tablet>
+COOKIE_PREFIX = "hals_"                       # pairing cookie: hals_t_<tablet> (before 0.4.0: hals_<screensaver>)
 COOKIE_MAX_AGE = 10 * 365 * 24 * 3600         # pairing lasts until you unpair the tablet
-SHOWING_TIMEOUT = 20            # seconds without a check-in before "Showing" turns off
+SHOWING_TIMEOUT = 20            # seconds without a check-in before "Page showing" turns off
+SCHEMA = 2                      # stored settings layout (2 = 0.4.0: screensavers, tablets, per-setting following)

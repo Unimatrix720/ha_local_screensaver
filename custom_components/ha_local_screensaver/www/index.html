@@ -1,12 +1,14 @@
 <!DOCTYPE html>
 <!--
-  HA Local Screensaver page  -  Version 0.3.6   (served by the HA Local Screensaver integration)
+  HA Local Screensaver page  -  Version 0.4.0   (served by the HA Local Screensaver integration)
   Address for Fully Kiosk's screensaver:
-    http://<HA address>/ha_local_screensaver/?tablet=<tablet>     e.g. ?tablet=kitchen
-    (no ?tablet= = the Screensaver Default settings)
-  Home network only. No login or token in the address. If the integration's Access is set to Pairing,
-  the tablet shows a 6-digit code the first time; enter it in HA under Configure -> Pair a tablet.
-  Settings live in HA as entities on the "Screensaver Default" and "<Tablet> Screensaver" devices
+    Pairing mode: http://<HA address>/ha_local_screensaver/   (the same on every tablet)
+      The tablet shows a 6-digit code the first time; approve it in HA under Configure -> Pair a tablet,
+      where you name the tablet and pick its screensaver.
+    Open mode:    http://<HA address>/ha_local_screensaver/?screensaver=<name>   e.g. ?screensaver=gallery_1
+      (no ?screensaver= = the Default Screensaver; the old ?tablet= still works)
+  Home network only. No login or token in the address.
+  Settings live in HA as entities on the "Default Screensaver" and "Screensaver <name>" devices
   and apply within ~5 seconds.  ?demo=1 shows sample data (layout preview, no HA needed).
 -->
 <html lang="en">
@@ -111,6 +113,23 @@
   #alarm.flash svg { animation: alarmFlash 1s steps(2, jump-none) infinite; }
   @keyframes alarmPulse { 50% { opacity: .4; } }
   @keyframes alarmFlash { 50% { opacity: .15; } }
+  /* Controls button: looks like a button so visitors know to touch the screen (any touch ends the screensaver
+     and Fully shows the room's dashboard). Bottom corner (next to the alarm, toward the middle) or a card. */
+  #ctl { display: none; }
+  #ctl.on { display: flex; align-items: center; gap: .9vw; }
+  #ctl svg { flex: 0 0 auto; width: 3.4vh; height: 3.4vh; }
+  #ctl .t { font-size: 2.6vh; color: #eef2f8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  #ctl .chev { width: 2.4vh; height: 2.4vh; opacity: .55; margin-left: .2vw; }
+  #clockzone #ctl { position: absolute; bottom: .75vh; left: calc(1.5vw + 7.5vh + 1.2vw); height: 6vh;
+    max-width: calc(100% - 7.5vh - 5vw); padding: 0 1.2vw 0 1.3vw;
+    background: rgba(14,18,28,.62); border: 1px solid rgba(255,255,255,.16); border-radius: 1.4vw;
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: 0 4px 16px rgba(0,0,0,.45); }
+  .noalarm #clockzone #ctl { left: 1.5vw; max-width: calc(100% - 3vw); }
+  .side-left #clockzone #ctl { left: auto; right: calc(1.5vw + 7.5vh + 1.2vw); }
+  .side-left.noalarm #clockzone #ctl { right: 1.5vw; }
+  #side #ctl { order: 4; gap: 1.2vw; padding-top: 1.6vh; padding-bottom: 1.6vh; }
+  #side #ctl svg:first-child { width: 5vh; height: 5vh; }
+  #side #ctl .t { flex: 1; }
   #status { position: absolute; left: var(--pad); bottom: 1vh; font-size: 1.5vh; color: rgba(255,255,255,.45); z-index: 3; }
 </style>
 </head>
@@ -123,18 +142,19 @@
   <div class="card" id="weather"><div id="wx"></div></div>
   <div class="card" id="agenda"><div class="h">Calendar</div><div id="days"></div></div>
   <div class="card" id="alarm"></div>
+  <div class="card" id="ctl"></div>
 </div>
 <div id="status"></div>
 <div id="pair"><h1 id="pairTitle">Pair this screen</h1><div class="code" id="pairCode"></div><p id="pairText"></p></div>
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.3.6";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.4.0";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
-const TABLET = (P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
+const SCREEN = (P.get("screensaver") || P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
 const API = "/api/ha_local_screensaver/";
-const q = extra => "?" + new URLSearchParams(Object.assign(TABLET ? { tablet: TABLET } : {}, extra || {})).toString();
+const q = extra => "?" + new URLSearchParams(Object.assign(SCREEN ? { screensaver: SCREEN } : {}, extra || {})).toString();
 const CAL_COLORS = ["#4f8df7", "#f2b33d", "#58c98a", "#e2679b", "#a98bf5"];
 const $ = id => document.getElementById(id);
 const status = { set(k, msg) { this[k] = msg; $("status").textContent = Object.values(this).filter(v => typeof v === "string" && v).join("  ·  "); } };
@@ -178,12 +198,6 @@ const Pairing = {
     if (this.active || DEMO) return;
     this.active = true;
     $("pair").classList.add("show");
-    if (reason === "tablet" || !TABLET) {
-      $("pairTitle").textContent = "This screen needs a tablet name";
-      $("pairCode").textContent = "";
-      $("pairText").textContent = "Add ?tablet=<name> to this address, e.g. /ha_local_screensaver/?tablet=kitchen";
-      return;
-    }
     this.loop();
   },
   async loop() {
@@ -192,9 +206,9 @@ const Pairing = {
       try { req = await getJSON("pair/start", null, { method: "POST" }); }
       catch (e) { $("pairCode").textContent = ""; $("pairText").textContent = "Can't reach Home Assistant - retrying"; await sleep(10000); continue; }
       if (req.paired) { safeReload(); return; }
-      $("pairTitle").textContent = `Pair this screen as ${req.name}`;
+      $("pairTitle").textContent = "Pair this screen";
       $("pairCode").textContent = req.code.slice(0, 3) + " " + req.code.slice(3);
-      $("pairText").textContent = "In Home Assistant go to Settings > Devices & services > HA Local Screensaver > Configure > Pair a tablet, and enter this code.";
+      $("pairText").textContent = "In Home Assistant go to Settings > Devices & services > HA Local Screensaver > Configure > Pair a tablet, enter this code, name the tablet and pick its screensaver.";
       for (;;) {                                      // the code stays valid as long as this screen keeps asking
         await sleep(3000);
         try {
@@ -214,7 +228,9 @@ const DEMO_S = { card_side: P.get("side") === "left" ? "left" : "right", show_cl
   clock_over_photo: P.get("clock_pos") !== "cards", clock_style: +(P.get("clock_style") || 3),
   weather_first: P.get("order") !== "calendar", card_width: +(P.get("cards") || 32), interval: 60, days: 7, folder: "", weather: "",
   alarm: !!P.get("alarm"), alarm_corner: P.get("alarm_pos") !== "cards",
-  edge_fade: (+P.get("edge") || 0) / 100, corner_radius: (+P.get("corner") || 0) / 100 };
+  edge_fade: (P.get("edge") ? +P.get("edge") : 2) / 100, corner_radius: (P.get("corner") ? +P.get("corner") : 3.5) / 100,
+  controls: !!P.get("controls"), controls_corner: P.get("controls_pos") !== "cards",
+  controls_text: P.get("controls") || "Room Controls" };
 let ALARM = DEMO ? (P.get("alarm") || null) : null;   // alarm panel state, e.g. "armed_away"
 let ALARM_ICON = DEMO ? (P.get("alarm_icon") || null) : null;   // icon picked in Configure -> Alarm icons
 
@@ -267,6 +283,7 @@ function applyLayout() {
   if ($("clock").parentElement !== home) home.prepend($("clock"));
   $("clock").classList.toggle("card", !overPhoto);
   renderAlarm(cardsShown);
+  renderControls(cardsShown);
   fitPhotos();                                          // card side/width or edge settings may have changed
   alignClock();
   fitAgenda();
@@ -345,6 +362,27 @@ function renderAlarm(cardsShown) {
   el.style.color = color;
   el.classList.toggle("pulse", anim === "pulse");
   el.classList.toggle("flash", anim === "flash");
+  el.classList.add("on");
+}
+
+/* ---------------- Controls button ---------------- */
+const SLIDERS = '<svg viewBox="0 0 24 24" fill="none" stroke="#e8edf5" stroke-width="1.8" stroke-linecap="round">' +
+  '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/>' +
+  '<circle cx="17" cy="18" r="2"/></svg>';
+const CHEV = '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="#e8edf5" stroke-width="2.4" stroke-linecap="round" ' +
+  'stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>';
+let ctlShown = "";
+function renderControls(cardsShown) {
+  const el = $("ctl"), alarm = $("alarm");
+  // The button moves into the alarm's corner spot when the alarm isn't in the corner
+  document.body.classList.toggle("noalarm", !alarm.classList.contains("on") || alarm.parentElement !== $("clockzone"));
+  if (!S || !S.controls) { el.classList.remove("on"); ctlShown = ""; return; }
+  const corner = S.controls_corner || !cardsShown;      // no cards on screen: use the corner
+  const home = corner ? $("clockzone") : $("side");
+  if (el.parentElement !== home) home.appendChild(el);
+  el.classList.toggle("card", !corner);
+  const text = S.controls_text || "Room Controls";
+  if (ctlShown !== text) { el.innerHTML = SLIDERS + `<span class="t">${esc(text)}</span>` + CHEV; ctlShown = text; }
   el.classList.add("on");
 }
 
@@ -515,7 +553,7 @@ function fitAgenda() {
   if (!S || !S.show_calendar) return;
   const gap = parseFloat(getComputedStyle(side).gap) || 0;
   let used = 0;
-  for (const id of ["clock", "weather", "alarm"]) {
+  for (const id of ["clock", "weather", "alarm", "ctl"]) {
     const el = $(id);
     if (el.parentElement === side && !el.classList.contains("hidden")) used += el.offsetHeight + gap;
   }
@@ -607,7 +645,7 @@ async function start() {
   setInterval(() => { if (new Date().getMinutes() === 0) safe(loadAgenda)(); }, 60 * 1000);
   window.addEventListener("resize", fitAgenda);
   // Tell HA right away when the screensaver closes (Fully unloads the page on touch)
-  const bye = () => { if (!DEMO && TABLET) navigator.sendBeacon(API + "bye" + q()); };
+  const bye = () => { if (!DEMO) navigator.sendBeacon(API + "bye" + q()); };
   window.addEventListener("pagehide", bye);
   document.addEventListener("visibilitychange", () => { if (document.hidden) bye(); else safe(pollSettings)(); });
   setTimeout(safeReload, 6 * 3600 * 1000);

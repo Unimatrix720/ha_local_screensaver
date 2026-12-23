@@ -1,17 +1,33 @@
 """HA Local Screensaver - photo + clock + calendar + weather screensaver for wall tablets."""
 from __future__ import annotations
 
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+import re
 
-from .const import ACCESS_PAIRING, DEFAULT_KEY, DOMAIN, OPT_ALARM_PANEL, PLATFORMS
-from .manager import ScreensaverManager
+import voluptuous as vol
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import config_validation as cv, device_registry as dr, entity_registry as er
+
+from .const import (DEFAULT_KEY, DOMAIN, OPT_ALARM_PANEL, OPT_INSTALL_NAME, OPT_SCREENSAVERS, OPT_TABLETS_OLD,
+                    PLATFORMS, SETTING_NAMES)
+from .entity import screen_keys, tablet_keys
+from .manager import ScreensaverManager, slugify
 from .views import ALL_VIEWS
+
+RESET_SCHEMA = vol.Schema({
+    vol.Required("device_id"): cv.string,
+    vol.Optional("setting"): vol.In(list(SETTING_NAMES)),
+})
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data = hass.data.setdefault(DOMAIN, {})
+    dev_reg = dr.async_get(hass)
+    ent_reg = er.async_get(hass)
+    _migrate_options(hass, entry, dev_reg)
+
     mgr = ScreensaverManager(hass, entry)
     await mgr.async_load()
     data["manager"] = mgr
@@ -25,65 +41,71 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         for view in ALL_VIEWS:
             hass.http.register_view(view(hass))
         data["views"] = True
+    if not hass.services.has_service(DOMAIN, "reset"):
+        hass.services.async_register(DOMAIN, "reset", _reset_service(hass), schema=RESET_SCHEMA)
 
-    # Drop devices for tablets that were removed in Configure
-    dev_reg = dr.async_get(hass)
-    keep = {(DOMAIN, DEFAULT_KEY)} | {(DOMAIN, slug) for slug in mgr.tablets}
+    # Devices: the Default, each screensaver, and each paired tablet (Pairing mode). Drop the rest.
+    keep = {(DOMAIN, k) for k in screen_keys(mgr) + tablet_keys(mgr)}
     for device in dr.async_entries_for_config_entry(dev_reg, entry.entry_id):
         if not (device.identifiers & keep):
             dev_reg.async_remove_device(device.id)
+        elif mgr.upgraded and device.name_by_user:
+            dev_reg.async_update_device(device.id, name_by_user=None)   # 0.4.0 names: Default / Screensaver / Tablet
 
-    # Alarm options only exist while an alarm panel is set; remove leftovers so none sit "unavailable"
-    ent_reg = er.async_get(hass)
-    stale = ("_alarm_entity", "_refresh_folders", "_photo_edges", "_photo_corners", "_edge_medium", "_edge_soft") + (() if mgr.alarm_panel else ("_show_alarm", "_alarm_position"))
-    if mgr.access != ACCESS_PAIRING:
-        stale += ("_clear_pair_requests",)
-    for ent in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
-        if ent.unique_id.endswith(stale):
-            ent_reg.async_remove(ent.entity_id)
-
-    _rename_entity_ids(ent_reg, entry)
-
+    before = {e.entity_id for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)}
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    # Remove entities this version no longer makes (old switches, alarm options without a panel, old reset
+    # buttons...), so none sit there as "unavailable"
+    for ent in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
+        if ent.unique_id not in mgr.made:
+            ent_reg.async_remove(ent.entity_id)
+    if mgr.upgraded:
+        _rename_entity_ids(dev_reg, ent_reg, entry, before)
+
     entry.async_on_unload(entry.add_update_listener(_options_updated))
     return True
 
 
-# 0.3.4 renamed entities so each topic sorts together (Photo..., Clock..., Pairing...).
-# unique_id field -> (old entity_id ending, new ending). Only IDs still on the old default are renamed.
-ENTITY_ID_RENAMES = {
-    "show_clock": ("show_clock", "clock_visible"),
-    "show_weather": ("show_weather", "weather_visible"),
-    "show_calendar": ("show_calendar", "calendar_visible"),
-    "show_alarm": ("show_alarm", "alarm_visible"),
-    "agenda_days": ("agenda_days", "calendar_days"),
-    "weather_entity": ("weather", "weather_entity"),
-    "next_button": ("next_photo", "photo_next"),
-    "reload_button": ("reload_page", "page_reload"),
-    "unpair": ("unpair", "pairing_unpair"),
-    "rescan_photos": ("rescan_photos", "photo_rescan"),
-    "clear_cache": ("rebuild_photo_cache", "photo_cache_rebuild"),
-    "clear_pair_requests": ("clear_pairing_requests", "pairing_clear_requests"),
-    "rescan_status": ("photo_rescan", "photo_rescan_status"),
-    "showing": ("showing", "page_showing"),
-}
+def _migrate_options(hass: HomeAssistant, entry: ConfigEntry, dev_reg: dr.DeviceRegistry) -> None:
+    """0.4.0: "tablets" are now screensavers, and the Default device's own name becomes the Install name."""
+    opts = dict(entry.options)
+    if OPT_TABLETS_OLD not in opts and OPT_INSTALL_NAME in opts:
+        return
+    if OPT_TABLETS_OLD in opts:
+        opts[OPT_SCREENSAVERS] = {**opts.pop(OPT_TABLETS_OLD), **opts.get(OPT_SCREENSAVERS, {})}
+    if OPT_INSTALL_NAME not in opts:
+        dev = dev_reg.async_get_device(identifiers={(DOMAIN, DEFAULT_KEY)})
+        manual = (dev.name_by_user if dev else None) or ""
+        opts[OPT_INSTALL_NAME] = re.sub(r"\b(default|screensaver)\b", "", manual, flags=re.I).strip(" -")
+    opts.setdefault(OPT_SCREENSAVERS, {})
+    hass.config_entries.async_update_entry(entry, options=opts)
 
 
-def _rename_entity_ids(ent_reg: er.EntityRegistry, entry: ConfigEntry) -> None:
+def _rename_entity_ids(dev_reg, ent_reg, entry: ConfigEntry, before: set[str]) -> None:
+    """After the upgrade every entity ID follows its device's new name, e.g. switch.hall_screensaver_clock_visible
+    becomes switch.screensaver_hall_clock_visible."""
     for ent in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
-        for field, (old, new) in ENTITY_ID_RENAMES.items():
-            if not ent.unique_id.endswith("_" + field):
-                continue
-            domain, obj = ent.entity_id.split(".", 1)
-            for tail in ("_all_tablets", ""):          # Default device buttons end in "(all tablets)"
-                if obj.endswith(f"_{new}{tail}"):       # already renamed (e.g. pairing_unpair ends in _unpair)
-                    break
-                if obj.endswith(f"_{old}{tail}"):
-                    new_id = f"{domain}.{obj[: -len(old + tail)]}{new}{tail}"
-                    if not ent_reg.async_get(new_id):
-                        ent_reg.async_update_entity(ent.entity_id, new_entity_id=new_id)
-                    break
-            break
+        if ent.entity_id not in before or not ent.device_id or not ent.original_name:
+            continue
+        device = dev_reg.async_get(ent.device_id)
+        if not device or not device.name:
+            continue
+        domain = ent.entity_id.split(".", 1)[0]
+        new_id = f"{domain}.{slugify(device.name)}_{slugify(ent.original_name)}"
+        if new_id != ent.entity_id and not ent_reg.async_get(new_id):
+            ent_reg.async_update_entity(ent.entity_id, new_entity_id=new_id)
+
+
+def _reset_service(hass: HomeAssistant):
+    async def handle(call: ServiceCall) -> None:
+        mgr = hass.data.get(DOMAIN, {}).get("manager")
+        device = dr.async_get(hass).async_get(call.data["device_id"])
+        key = next((i[1] for i in (device.identifiers if device else ()) if i[0] == DOMAIN), None)
+        if mgr is None or key is None or key not in mgr.screensavers:
+            raise ServiceValidationError("Pick a screensaver device (not the Default or a tablet).")
+        mgr.reset(key, call.data.get("setting"))
+    return handle
 
 
 async def _options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:

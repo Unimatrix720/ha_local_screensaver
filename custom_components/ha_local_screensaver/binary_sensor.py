@@ -1,26 +1,21 @@
-"""Binary sensors: is the screensaver showing on this tablet, and is the tablet paired."""
+"""Binary sensors: is the screensaver showing (per tablet, or per screensaver in Open mode), and is a tablet paired."""
 from __future__ import annotations
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from homeassistant.const import EntityCategory
-
-from .const import ACCESS_PAIRING, DEFAULT_KEY
-from .entity import ScreensaverEntity, device_keys
+from .const import TABLET_PREFIX
+from .entity import ScreensaverEntity, tablet_keys
+from .sensor import viewer_keys
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
     mgr = entry.runtime_data
-    ents: list[BinarySensorEntity] = []
-    for key, dev in device_keys(mgr):
-        if key == DEFAULT_KEY:
-            continue
-        ents.append(Showing(mgr, key, dev, "showing", "Page showing"))
-        if mgr.access == ACCESS_PAIRING:
-            ents.append(Paired(mgr, key, dev, "paired", "Paired"))
+    ents: list[BinarySensorEntity] = [Showing(mgr, key, "showing", "Page showing") for key in viewer_keys(mgr)]
+    ents += [Paired(mgr, key, "paired", "Paired") for key in tablet_keys(mgr)]
     add(ents)
 
 
@@ -39,9 +34,9 @@ class Paired(ScreensaverEntity, BinarySensorEntity):
 
     @property
     def is_on(self) -> bool:
-        return self.mgr.is_paired(self.key)
+        return self.key[len(TABLET_PREFIX):] in self.mgr.tablets
 
     @property
     def extra_state_attributes(self) -> dict:
-        rec = self.mgr.paired.get(self.key) or {}
+        rec = self.mgr.tablets.get(self.key[len(TABLET_PREFIX):]) or {}
         return {"paired_at": rec.get("paired_at"), "paired_from": rec.get("ip")}

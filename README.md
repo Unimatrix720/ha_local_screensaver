@@ -1,6 +1,6 @@
 # HA Local Screensaver
 
-**Version 0.3.6**
+**Version 0.4.0**
 
 A free, local screensaver for wall tablets running Fully Kiosk Browser. It shows rotating photos, a clock, the weather and a calendar agenda. Every setting is a Home Assistant entity, so you can change it from a dashboard or an automation.
 
@@ -15,11 +15,13 @@ A free, local screensaver for wall tablets running Fully Kiosk Browser. It shows
 - Cards can sit on the left or the right, with the photo on the other side.
 - Photo edge fade and rounded corners, each a slider from 0 to 15 %.
 - Optional alarm icon: a shield that shows your alarm panel's state (red armed, blue disarmed), in the photo's bottom corner or as a small card.
+- Optional **controls button**, e.g. "Gallery Controls", so visitors know they can touch the screen to get to the room's dashboard.
+- **Screensavers and tablets:** set up a screensaver per room (Gallery, Breakout 1, Kitchen), each with its own calendars and button text, and pick which one each tablet shows.
+- Every screensaver follows the **Default Screensaver** except for the settings you change on it, and each changed setting has a reset button.
 - The clock can float over the photo or sit at the top of the cards. There are 4 clock styles: Shadow, Darker shadow, Glow and Panel.
 - The whole page shifts by 1–2 pixels every hour to prevent screen burn-in.
 - Tablets update themselves. When the integration is updated, open screensavers reload on their own.
 - **Home network only.** The page and its data refuse requests that come through Nabu Casa, a reverse proxy, a tunnel or from outside your network. No tokens or passwords are stored in the URL.
-- **Open or Pairing access.** Open lets any device on your home network show a tablet's screensaver. Pairing makes each tablet show a 6-digit code once, which you approve in Home Assistant.
 - Built to run for months: every request and photo has a time limit, so a stuck NAS or an HA restart never freezes the screen.
 
 ## Install (Marketplace)
@@ -27,27 +29,77 @@ A free, local screensaver for wall tablets running Fully Kiosk Browser. It shows
 1. In the Marketplace (HACS), open the **⋮** menu and choose **Custom repositories**.
 2. Add `https://github.com/Unimatrix720/ha_local_screensaver` with the category **Integration**.
 3. Find **HA Local Screensaver** in the Marketplace, download it, and restart Home Assistant.
-4. Go to **Settings → Devices & services → Add integration → HA Local Screensaver**. Pick the calendars to show (none picked = no calendar is shown) and the Access mode.
+4. Go to **Settings → Devices & services → Add integration → HA Local Screensaver**. Enter an **Install name** (optional), pick the calendars the screensavers may use, and the Access mode.
 
 On first start it creates `/media/Screensaver` and puts a sample photo in it.
 
-## Add tablets
+## Screensavers and tablets
 
-Open **HA Local Screensaver → Configure → Add a tablet** and give it a name, for example `Hall`. Each tablet becomes its own device.
+- A **screensaver** is a named setup, usually one per room. Add one under **Configure → Add screensaver**, e.g. `Gallery 1`.
+- A **tablet** is a physical screen. In Pairing mode it shows up in HA once it's paired, and you pick which screensaver it shows. Two tablets can show the same screensaver (e.g. two doors into the Gallery).
 
-In Fully Kiosk on that tablet, set the screensaver URL to:
+The devices are named so they group together (HA lists them A–Z):
 
-```
-http://<HA address>:8123/ha_local_screensaver/?tablet=hall
-```
+| Device | Example | Holds |
+|---|---|---|
+| Default Screensaver *install name* | Default Screensaver Unimatrix | The settings every screensaver follows, photo cache, pairing requests |
+| Screensaver *name* | Screensaver Gallery 1 | That screensaver's settings, calendars, controls button, reset buttons |
+| Tablet *name* (Pairing mode) | Tablet Gallery 1 Door A | Which screensaver it shows, Page reload / Photo next, Last seen, Page showing, unpair |
 
-The `tablet=` value is the name in lower case, with spaces replaced by `_` (for example, `Master Bedroom` becomes `master_bedroom`).
+The **Install name** is set at setup and under **Configure → Install name**; leave it empty for just "Default Screensaver".
+
+## Tablet address (Fully Kiosk)
+
+Set Fully's **screensaver URL**:
+
+- **Pairing mode:** the same plain address on every tablet:
+  ```
+  http://HA-ADDRESS:8123/ha_local_screensaver/
+  ```
+  The tablet shows a 6-digit code. Go to **Configure → Pair a tablet**, enter the code, name the tablet (e.g. `Gallery 1 Door A`) and pick its screensaver. To move it to another room later, change **Screensaver** on its tablet device; there's no need to touch Fully.
+- **Open mode:** the address picks the screensaver:
+  ```
+  http://HA-ADDRESS:8123/ha_local_screensaver/?screensaver=gallery_1
+  ```
+  The name is in lower case, with spaces replaced by `_`. No `?screensaver=` shows the Default Screensaver. The old `?tablet=` still works.
 
 Use HA's own local address (IP or `homeassistant.local`), not the Nabu Casa address, and not an address that goes through a reverse proxy such as NGINX. Requests that arrive through a proxy are refused.
 
+## Venue setup (commercial spaces)
+
+For each room, for example the Gallery:
+
+1. **Configure → Add screensaver:** `Gallery 1`.
+2. On **Screensaver Gallery 1**: turn on the room's calendar switch (and off the others), and turn on **Controls visible**. The button says "Gallery 1 Controls" unless you type your own **Controls text**.
+3. On each tablet in Fully: screensaver URL as above, and the **start URL** set to the room's HA dashboard.
+4. Pairing mode: pair each tablet and pick Gallery 1.
+
+Any touch on the screensaver ends it, and Fully shows its start URL, so the controls button takes visitors to the room's dashboard. The screensaver itself can't be scrolled or tapped through: the first touch always closes it.
+
+## Following the Default, and reset buttons
+
+- Every setting on a screensaver follows the **Default Screensaver** until you change that one setting on the screensaver. Everything else keeps following.
+- A changed setting gets a reset button right under it, e.g. **Calendar reset** or **Photo interval reset**. Press it and the setting follows the Default again; the button disappears.
+- **Reset all to default** appears while anything on the screensaver is changed.
+- A screensaver with no changes has no reset buttons. The Default never has any.
+- Reset buttons come and go, so don't put them on dashboards. For automations and scripts use the action **HA Local Screensaver: Reset to default** (`ha_local_screensaver.reset`) with the screensaver device, and a setting (or none for all).
+- **Controls text** is the one exception: each screensaver has its own. The Default's Controls text only labels screens showing the Default (empty = "Room Controls").
+
+## Calendars
+
+- **Configure → Choose calendars** picks the calendars the screensavers may use. Each gets a switch on every screensaver device, e.g. **Calendar Family**, **Calendar Gallery**.
+- The Default's switches decide what screensavers that follow it show. A screensaver's switches count as one setting with one **Calendar reset**.
+- A calendar added in Configure starts on for the Default and off on screensavers that picked their own calendars.
+- Each calendar keeps the same color everywhere, in the order picked in Configure.
+
+## Weather
+
+- If Home Assistant has exactly one weather entity (usually Met.no from onboarding), the Default's **Weather entity** is filled in with it.
+- With more than one, none is picked, so you choose. If **Weather visible** is on and a screensaver has no weather (none picked, none in HA, or the picked one was removed), **Settings → Repairs** says which screensavers and what to do.
+
 ## Photos
 
-- **Photo size** (Configure → Photo size): 1080p (1920 × 1080), **1440p** (2560 × 1440, default) or 4K (3840 × 2160). Bigger photos shrink to fit, keeping their shape; smaller ones are copied as they are. Changing it rebuilds the copies in the background.
+- **Photo size** (Configure → Photo size): 1080p (1920 × 1080), 1440p (2560 × 1440) or **4K** (3840 × 2160, default). Bigger photos shrink to fit, keeping their shape; smaller ones are copied as they are. Changing it rebuilds the copies in the background.
 - **New photos:** press **Photo rescan**, or add an automation that presses it (for example every night, or after your photo backup). Until then the tablets keep showing the photos they have. A replaced photo (same name, new file) is picked up on the next rescan too.
 - **The cache** is the hidden `.screensaver_cache` folder in `/media`. It's included in HA backups that include Media; it's safe to lose, the next rescan rebuilds it.
 
@@ -55,66 +107,63 @@ Use HA's own local address (IP or `homeassistant.local`), not the Nabu Casa addr
 
 Change it under **Configure → Access**.
 
-- **Open** (default): any device on the home network can load a tablet's screensaver address. Good for most homes.
-- **Pairing**: the first time a tablet opens its address it shows a 6-digit code, and HA shows a notification. Go to **Configure → Pair a tablet** and enter the code. The tablet gets a secret cookie (HttpOnly, never in the URL or Fully's settings) and stays paired through reboots and HA restarts.
-  - To revoke a tablet, press its **Pairing unpair** button. It goes back to showing a code.
+- **Open** (default): any device on the home network can load a screensaver's address. Good for most homes.
+- **Pairing**: a tablet shows a 6-digit code the first time, and HA shows a notification. Approve it under **Configure → Pair a tablet**. The tablet gets a secret cookie (HttpOnly, never in the URL or Fully's settings) and stays paired through reboots and HA restarts.
+  - To revoke a tablet, press **Pairing unpair** on its tablet device. Its device goes away and the screen shows a new code.
   - Fully's **Clear Web Cache** is fine. **Clear Cookies**, **Clear Web Storage** or reinstalling Fully means pairing that tablet again.
   - A code stays valid as long as the tablet shows it. If the tablet goes away (screensaver closed, Wi-Fi drop), it shows a new code when it comes back.
-  - Each device can have one waiting request, so another device asking to pair as the same tablet can't spoil the real tablet's code. Configure → Pair a tablet shows each request's address.
-  - **Pairing clear requests** (Default device) throws away all waiting requests; tablets still showing a code get a new one by themselves. After 5 wrong codes, Configure closes and you start again.
-
-## Default and custom settings
-
-The **Screensaver Default** device holds the settings every tablet uses.
-
-- Change a setting on the Default device and every tablet that follows it updates.
-- Change a setting on one tablet and that tablet switches to **Custom settings**. It keeps its own values from then on.
-- Turn **Custom settings** off to make the tablet follow the Default again.
+  - Each device address can have one waiting request; Configure → Pair a tablet lists them by address.
+  - **Pairing clear requests** (Default device) throws away all waiting requests; screens still showing a code get a new one by themselves. After 5 wrong codes, Configure closes and you start again.
 
 ## Entities
 
 | Entity | Where | What it does |
 |---|---|---|
 | **Configuration** | | |
-| Alarm position | all (once a panel is set) | Bottom corner (of the photo, away from the cards) or Card stack (with the state written out) |
-| Alarm visible | all (once a panel is set) | Show or hide the alarm icon |
-| Calendar days | all | How many days of events to show (1–14) |
-| Calendar visible | all | Show or hide the calendar card |
-| Card order | all | Weather on top, or Calendar on top |
-| Card side | all | Right or Left |
-| Card width | all | Width of the card column (20–50 %) |
-| Clock position | all | Over photo, or Top of cards |
-| Clock style | all | Shadow, Darker shadow, Glow, or Panel |
-| Clock visible | all | Show or hide the clock |
-| Custom settings | tablets | On when the tablet has its own settings |
+| Alarm position | Default, screensavers (once a panel is set) | Bottom corner (of the photo, away from the cards) or Card stack (with the state written out) |
+| Alarm visible | Default, screensavers (once a panel is set) | Show or hide the alarm icon |
+| Calendar *name* | Default, screensavers | Show this calendar (one switch per calendar picked in Configure) |
+| Calendar days | Default, screensavers | How many days of events to show (1–14) |
+| Calendar visible | Default, screensavers | Show or hide the calendar card |
+| Card order | Default, screensavers | Weather on top, or Calendar on top |
+| Card side | Default, screensavers | Right or Left |
+| Card width | Default, screensavers | Width of the card column (20–50 %) |
+| Clock position | Default, screensavers | Over photo, or Top of cards |
+| Clock style | Default, screensavers | Shadow, Darker shadow, Glow, or Panel |
+| Clock visible | Default, screensavers | Show or hide the clock |
+| Controls position | Default, screensavers | Bottom corner (next to the alarm, toward the middle) or Card stack. Separate from the alarm's |
+| Controls text | Default, screensavers | What the button says (up to 40 characters). Empty = "*Screensaver name* Controls" ("Room Controls" on the Default) |
+| Controls visible | Default, screensavers | Show the controls button (off by default) |
 | Pairing clear requests | Default (Pairing only) | Throws away every waiting pairing request |
-| Pairing unpair | tablets (Pairing only) | Revokes the tablet's pairing right away |
+| Pairing unpair | tablets | Revokes the tablet's pairing right away |
 | Photo cache rebuild | Default | Deletes every copy (never your photos) and makes them again |
-| Photo corner radius | all | Rounds the photo's corners, 0–15 % of its shorter side in 0.5 steps (0 = square, default). About 3.5 % matches the cards |
-| Photo edge fade | all | Fades the photo's edges into the blurred background, 0–15 % of its shorter side in 0.5 steps (0 = hard edges, default). 10 % is a soft fade |
-| Photo folder | all | A folder inside `/media` |
-| Photo interval | all | Seconds per photo (10–600) |
-| Weather entity | all | Which weather entity to use (Automatic picks the first one) |
-| Weather visible | all | Show or hide the weather card |
+| Photo corner radius | Default, screensavers | Rounds the photo's corners, 0–15 % of its shorter side in 0.5 steps (default 3.5 %, about the same as the cards) |
+| Photo edge fade | Default, screensavers | Fades the photo's edges into the blurred background, 0–15 % of its shorter side in 0.5 steps (default 2 %; 10 % is a soft fade) |
+| Photo folder | Default, screensavers | A folder inside `/media` |
+| Photo interval | Default, screensavers | Seconds per photo (10–600, default 60) |
+| *Setting* reset / Reset all to default | screensavers | Appear when a setting is changed; make it follow the Default again |
+| Screensaver | tablets | Which screensaver the tablet shows |
+| Weather entity | Default, screensavers | Which weather entity to use (filled in when HA has exactly one) |
+| Weather visible | Default, screensavers | Show or hide the weather card |
 | **Controls** | | |
-| Page reload / Photo next | all | Buttons. On the Default device they act on all tablets |
-| Page showing | tablets | On while the screensaver is open on that tablet |
-| Photo count | all | How many photos in the folder are ready to show |
+| Page reload / Photo next | all | Buttons. On the Default they act on all tablets, on a screensaver on the tablets showing it, on a tablet on that tablet |
+| Page showing | tablets (Open mode: screensavers) | On while the screensaver is open |
+| Photo count | Default, screensavers | How many photos in the folder are ready to show |
 | Photo rescan | Default | Reads the photo folders and the folder list, and copies new or changed photos. Use an automation (e.g. nightly) to pick up new photos automatically |
 | **Diagnostic** | | |
-| Last seen | tablets | Last time the tablet checked in |
-| Paired | tablets (Pairing only) | On when the tablet is paired; shows when and from which address |
+| Last seen | tablets (Open mode: screensavers) | Last time the screen checked in |
+| Paired | tablets | Shows when and from which address it was paired |
 | Photo cache size | Default | Size of the copies in `/media/.screensaver_cache` |
 | Photo rescan status | Default | Rescan progress: Idle, Scanning folders, Resizing 120 of 900, or Waiting for photo folder |
 
-Names start with their topic (Alarm, Calendar, Card, Clock, Pairing, Photo, Weather) so each group sits together on the device page.
+Names start with their topic (Alarm, Calendar, Card, Clock, Controls, Pairing, Photo, Weather) so each group sits together on the device page.
 
 To show an alarm, go to **Configure → Alarm** and pick the panel. The next screen lets you choose an icon for each mode that panel has (Automatic keeps the standard icon). Leave the panel empty to turn the alarm off everywhere.
 
 ## Fully Kiosk tips
 
 - Turn on **Restart unresponsive webview** (Advanced Web Settings).
-- If a tablet still shows an old page, use Fully's **Remote Admin → Clear Web Cache**. Don't use *Clear Web Storage* or *Clear Cookies*, because those sign the tablet out of Home Assistant.
+- If a tablet still shows an old page, use Fully's **Remote Admin → Clear Web Cache**. Don't use *Clear Web Storage* or *Clear Cookies*, because those sign the tablet out of Home Assistant and unpair it.
 
 ## Security
 

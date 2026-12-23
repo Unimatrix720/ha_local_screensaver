@@ -1,4 +1,4 @@
-"""Sensors: each tablet's last check-in, the photo count, rescan progress, and the photo cache size."""
+"""Sensors: last check-in, the photo count, rescan progress, and the photo cache size."""
 from __future__ import annotations
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
@@ -7,19 +7,21 @@ from homeassistant.const import EntityCategory, UnitOfInformation
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DEFAULT_KEY
-from .entity import ScreensaverEntity, device_keys
+from .const import ACCESS_PAIRING, DEFAULT_KEY
+from .entity import ScreensaverEntity, screen_keys, tablet_keys
+
+
+def viewer_keys(mgr) -> list[str]:
+    """Where Last seen / Page showing live: each paired tablet (Pairing), or each screensaver (Open)."""
+    return tablet_keys(mgr) if mgr.access == ACCESS_PAIRING else list(mgr.screensavers)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
     mgr = entry.runtime_data
-    ents: list[SensorEntity] = []
-    for key, dev in device_keys(mgr):
-        ents.append(PhotoCount(mgr, key, dev, "photo_count", "Photo count"))
-        if key != DEFAULT_KEY:
-            ents.append(LastSeen(mgr, key, dev, "last_seen", "Last seen"))
-    ents.append(CacheSize(mgr, DEFAULT_KEY, "Screensaver Default", "cache_size", "Photo cache size"))
-    ents.append(RescanStatus(mgr, DEFAULT_KEY, "Screensaver Default", "rescan_status", "Photo rescan status"))
+    ents: list[SensorEntity] = [PhotoCount(mgr, key, "photo_count", "Photo count") for key in screen_keys(mgr)]
+    ents += [LastSeen(mgr, key, "last_seen", "Last seen") for key in viewer_keys(mgr)]
+    ents.append(CacheSize(mgr, DEFAULT_KEY, "cache_size", "Photo cache size"))
+    ents.append(RescanStatus(mgr, DEFAULT_KEY, "rescan_status", "Photo rescan status"))
     add(ents)
 
 
@@ -34,7 +36,7 @@ class LastSeen(ScreensaverEntity, SensorEntity):
 
 
 class PhotoCount(ScreensaverEntity, SensorEntity):
-    """Photos ready to show in this device's folder (updates after each rescan; no polling)."""
+    """Photos ready to show in this screensaver's folder (updates after each rescan; no polling)."""
     _attr_icon = "mdi:image-multiple"
     _attr_native_unit_of_measurement = "photos"
 

@@ -2,6 +2,26 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.4.0
+- **Screensavers and tablets.** What used to be a "tablet" is now a **screensaver** (a named setup, usually one per room). A **tablet** is a physical screen: in Pairing mode it gets its own device when paired, and you pick its screensaver there.
+  - Configure: **Add screensaver** / **Remove screensaver** (were Add/Remove a tablet).
+  - Pairing mode: every tablet uses the plain address `…/ha_local_screensaver/`. **Pair a tablet** asks for the code, a tablet name and the screensaver it shows. Change **Screensaver** on the tablet device to move it; no change in Fully needed.
+  - Open mode: the address picks the screensaver, `?screensaver=gallery_1` (the old `?tablet=` still works).
+  - Tablet devices: Screensaver, Page reload, Photo next, Page showing, Last seen, Paired, Pairing unpair (these moved off the screensaver devices in Pairing mode).
+- **Device names** group together: **Default Screensaver *install name***, **Screensaver *name***, **Tablet *name***. New **Install name** at setup and under Configure.
+- **Per-setting following.** A screensaver follows the Default for every setting except the ones changed on it. Each changed setting gets a **"*Setting* reset"** button, plus **Reset all to default**. The **Custom settings** switch is gone. New action **ha_local_screensaver.reset** for automations.
+- **Per-screensaver calendars.** Each calendar picked in Configure gets a switch on every screensaver (**Calendar *name***), with one **Calendar reset**. New calendars start on for the Default and off where a screensaver picked its own. Each calendar keeps one color everywhere.
+- **Controls button** for venues, e.g. "Gallery Controls", in the bottom corner next to the alarm or in the card stack: **Controls visible** (off by default), **Controls position**, **Controls text** (empty = "*Screensaver name* Controls"; "Room Controls" on the Default).
+- **Weather:** the Default's Weather entity is filled in when HA has exactly one weather entity ("Automatic" is gone). With none, several, or a removed one, **Settings → Repairs** says which screensavers have no weather.
+- **New defaults** for new installs: Photo corner radius 3.5 %, Photo edge fade 2 %, Photo size 4K.
+- Fixed "Translation error: INVALID_TAG" on the Add a tablet screen, and Configure → Alarm text that still said "Show alarm".
+- **Upgrade from 0.3.x:** tablets become screensavers with the same settings (a Custom one keeps only what differs from the Default). Paired tablets become tablet devices showing their screensaver and keep working with their old address and cookie. Manual device names are cleared (the Default's becomes the Install name) and **entity IDs are renamed** to follow the new device names:
+  - `select.hall_screensaver_card_side` → `select.screensaver_hall_card_side`
+  - `select.screensaver_default_card_side` (or your renamed Default, e.g. `select.screensaver_unimatrix_card_side`) → `select.default_screensaver_unimatrix_card_side`
+  - Pairing mode: `binary_sensor.hall_screensaver_page_showing`, `sensor.hall_screensaver_last_seen`, `binary_sensor.hall_screensaver_paired`, `button.hall_screensaver_pairing_unpair` → `…tablet_hall_…`
+  - `switch.*_custom_settings` is removed.
+  Update dashboards, automations and scripts that use the old IDs.
+
 ## 0.3.6
 - **Alarm icons drawn without SVG masks.** On some Android tablets (Fully Kiosk's WebView) the symbol (house, lock, moon…) didn't show and the shield was plain. Each icon is now one shape with the symbol punched through, so it looks the same everywhere.
 

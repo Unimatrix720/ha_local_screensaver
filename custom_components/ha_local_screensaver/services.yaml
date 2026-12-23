@@ -1,0 +1,54 @@
+reset:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: ha_local_screensaver
+          model: Screensaver
+    setting:
+      required: false
+      selector:
+        select:
+          mode: dropdown
+          options:
+            - label: Alarm position
+              value: alarm_position
+            - label: Alarm visible
+              value: show_alarm
+            - label: Calendar (all calendar switches)
+              value: calendars_on
+            - label: Calendar days
+              value: agenda_days
+            - label: Calendar visible
+              value: show_calendar
+            - label: Card order
+              value: card_order
+            - label: Card side
+              value: card_side
+            - label: Card width
+              value: card_width
+            - label: Clock position
+              value: clock_position
+            - label: Clock style
+              value: clock_style
+            - label: Clock visible
+              value: show_clock
+            - label: Controls position
+              value: controls_position
+            - label: Controls text
+              value: controls_text
+            - label: Controls visible
+              value: controls_visible
+            - label: Photo corner radius
+              value: photo_corner_radius
+            - label: Photo edge fade
+              value: photo_edge_fade
+            - label: Photo folder
+              value: photo_folder
+            - label: Photo interval
+              value: photo_interval
+            - label: Weather entity
+              value: weather_entity
+            - label: Weather visible
+              value: show_weather
