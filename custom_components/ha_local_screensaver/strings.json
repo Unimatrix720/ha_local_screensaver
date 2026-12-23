@@ -3,8 +3,9 @@
     "step": {
       "user": {
         "title": "HA Local Screensaver",
-        "description": "Pick the calendars to show (none = no calendar), and who can open the screensaver. You can change both later under Configure.",
+        "description": "Install name: shown in the Default device's name, e.g. Unimatrix gives Default Screensaver Unimatrix (leave empty for just Default Screensaver). Then pick the calendars the screensavers may use, and who can open the screensaver. You can change all of these later under Configure.",
         "data": {
+          "install_name": "Install name",
           "calendars": "Calendars",
           "access": "Access"
         }
@@ -19,52 +20,63 @@
       "init": {
         "title": "HA Local Screensaver",
         "menu_options": {
+          "install_name": "Install name",
           "calendars": "Choose calendars",
           "photos": "Photo size",
           "access": "Access: open or pairing",
-          "add_tablet": "Add a tablet",
+          "add_screensaver": "Add screensaver",
+          "remove_screensaver": "Remove screensaver",
           "pair_tablet": "Pair a tablet",
-          "remove_tablet": "Remove a tablet",
           "alarm": "Alarm"
+        }
+      },
+      "install_name": {
+        "title": "Install name",
+        "description": "Shown in the Default device's name: Unimatrix gives Default Screensaver Unimatrix. Leave empty for just Default Screensaver.",
+        "data": {
+          "install_name": "Install name"
         }
       },
       "calendars": {
         "title": "Calendars",
-        "description": "Calendars shown on every tablet. Leave empty to show no calendar.",
+        "description": "The calendars the screensavers may use. Each one gets a switch on every screensaver device (Calendar Family, Calendar Gallery ...). A calendar added here starts on for the Default Screensaver and off on screensavers that have their own calendar choice. Each calendar keeps the same color everywhere, in the order picked here.",
         "data": {
           "calendars": "Calendars"
         }
       },
-      "add_tablet": {
-        "title": "Add a tablet",
-        "description": "Name it after the room, e.g. Kitchen. It starts out following Screensaver Default. Its screensaver address is http://<HA address>/ha_local_screensaver/?tablet=<name in lowercase, spaces as _>. If Access is Pairing, open that address on the tablet and then use Pair a tablet.",
+      "add_screensaver": {
+        "title": "Add screensaver",
+        "description": "Name it after the room, e.g. Gallery 1. It becomes the device Screensaver Gallery 1 and follows the Default Screensaver until you change one of its settings. Pairing mode: pick it for a tablet under Pair a tablet, or on the tablet's device. Open mode: add ?screensaver=gallery_1 (the name in lowercase, spaces as _) to the end of the tablet's screensaver address.",
         "data": {
-          "name": "Tablet name"
+          "name": "Screensaver name"
         }
       },
-      "remove_tablet": {
-        "title": "Remove a tablet",
+      "remove_screensaver": {
+        "title": "Remove screensaver",
+        "description": "Tablets showing it switch to the Default Screensaver until you pick another.",
         "data": {
-          "tablet": "Tablet"
+          "screensaver": "Screensaver"
         }
       },
       "access": {
         "title": "Access",
-        "description": "Open: any device on your home network can open a tablet's screensaver address. Pairing: each tablet shows a 6-digit code the first time; enter it under Pair a tablet. The tablet then stays paired until you press its Unpair button. Both only work on the home network, never from outside.",
+        "description": "Open: any device on your home network can open a screensaver; its address picks which one (?screensaver=gallery_1). Pairing: every tablet uses the plain address, shows a 6-digit code the first time, and you approve it under Pair a tablet, where you name it and pick its screensaver. It then stays paired until you press its Pairing unpair button. Both only work on the home network, never from outside.",
         "data": {
           "access": "Access"
         }
       },
       "pair_tablet": {
         "title": "Pair a tablet",
-        "description": "Enter the 6-digit code shown on the tablet's screen. The code stays valid as long as the tablet shows it.\n\nWaiting to pair:\n{waiting}",
+        "description": "Enter the 6-digit code shown on the tablet, give the tablet a name (e.g. Gallery 1 Door A, which becomes the device Tablet Gallery 1 Door A) and pick the screensaver it shows. You can change the screensaver later on the tablet's device. The code stays valid as long as the tablet shows it.\n\nWaiting to pair:\n{waiting}",
         "data": {
-          "code": "Code"
+          "code": "Code",
+          "name": "Tablet name",
+          "screensaver": "Screensaver"
         }
       },
       "alarm_icon_modes": {
         "title": "Alarm icons",
-        "description": "Icons for {panel} on every tablet. Automatic keeps the standard icon. Colors stay automatic: red when armed, blue when disarmed.",
+        "description": "Icons for {panel} on every screensaver. Automatic keeps the standard icon. Colors stay automatic: red when armed, blue when disarmed.",
         "data": {
           "armed_home": "Armed Home",
           "armed_away": "Armed Away",
@@ -76,7 +88,7 @@
       },
       "alarm": {
         "title": "Alarm",
-        "description": "The alarm panel to show on the tablets. Leave it empty for no alarm. Once a panel is set, every device gets a Show alarm switch and an Alarm position setting. The next screen lets you pick an icon for each mode the panel has.",
+        "description": "The alarm panel to show on the screensavers. Leave it empty for no alarm. Once a panel is set, every screensaver device gets Alarm visible and Alarm position. The next screen lets you pick an icon for each mode the panel has.",
         "data": {
           "panel": "Alarm panel"
         }
@@ -91,13 +103,40 @@
     },
     "error": {
       "invalid_name": "Use letters or numbers in the name.",
-      "already_exists": "There is already a tablet with that name.",
-      "bad_code": "That code doesn't match a tablet waiting to pair. Check the code on the tablet's screen."
+      "already_exists": "There is already a screensaver with that name.",
+      "tablet_exists": "There is already a tablet with that name.",
+      "bad_code": "That code doesn't match a screen waiting to pair. Check the code on the tablet's screen."
     },
     "abort": {
-      "paired": "{name} ({ip}) is paired. Its screensaver starts within a few seconds.",
+      "paired": "{name} ({ip}) is paired and shows {screensaver}. Its screensaver starts within a few seconds.",
       "too_many_tries": "Too many wrong codes. Open Configure again to retry.",
       "not_ready": "HA Local Screensaver isn't running yet."
+    }
+  },
+  "issues": {
+    "pick_weather": {
+      "title": "Pick a weather entity for the screensaver",
+      "description": "Home Assistant has more than one weather entity, so the screensaver didn't pick one. Open the device {default} and choose one under Weather entity, or turn off Weather visible.\n\nScreensavers without weather: {screensavers}"
+    },
+    "no_weather": {
+      "title": "The screensaver has no weather to show",
+      "description": "Weather visible is on, but there's no weather entity (none in Home Assistant, or the picked one was removed). Add a weather integration (Home Assistant's default is Meteorologisk institutt, Met.no) and pick it under Weather entity, or turn off Weather visible.\n\nScreensavers without weather: {screensavers}"
+    }
+  },
+  "services": {
+    "reset": {
+      "name": "Reset to default",
+      "description": "Makes a screensaver's changed setting follow the Default Screensaver again. Leave Setting empty to reset all of them.",
+      "fields": {
+        "device_id": {
+          "name": "Screensaver",
+          "description": "The screensaver device."
+        },
+        "setting": {
+          "name": "Setting",
+          "description": "The setting to reset. Empty resets all."
+        }
+      }
     }
   },
   "selector": {
@@ -116,8 +155,8 @@
     "photo_size": {
       "options": {
         "1080p": "1080p (1920 × 1080)",
-        "1440p": "1440p (2560 × 1440, recommended)",
-        "4K": "4K (3840 × 2160)"
+        "1440p": "1440p (2560 × 1440)",
+        "4K": "4K (3840 × 2160, default)"
       }
     }
   }

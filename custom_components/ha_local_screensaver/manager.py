@@ -1,4 +1,10 @@
-"""Settings, tablet status and photo handling for HA Local Screensaver."""
+"""Settings, screensavers, tablets and photo handling for HA Local Screensaver.
+
+0.4.0 model:
+- Screensaver = a named setup (Gallery, Kitchen). Every setting follows the Default until that one setting is
+  changed on the screensaver (an "override"); a reset puts it back to following.
+- Tablet = a physical device, known once it's paired (Pairing mode). It shows the screensaver picked for it.
+"""
 from __future__ import annotations
 
 import asyncio
@@ -8,6 +14,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import secrets
 import shutil
 import tempfile
@@ -19,7 +26,9 @@ from datetime import datetime, timedelta
 
 from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import CoreState, HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
@@ -29,28 +38,44 @@ from .const import (
     ACCESS_PAIRING,
     CACHE_FOLDER,
     CACHE_INDEX,
+    COOKIE_PREFIX,
     DEFAULT_FOLDER,
-    DEFAULT_PHOTO_SIZE,
     DEFAULT_KEY,
+    DEFAULT_PHOTO_SIZE,
     DEFAULT_SETTINGS,
-    RETIRED_SETTINGS,
+    DOMAIN,
+    NOT_FOLLOWED,
     OPT_ACCESS,
     OPT_ALARM_ICONS,
     OPT_ALARM_PANEL,
     OPT_CALENDARS,
+    OPT_INSTALL_NAME,
     OPT_PHOTO_SIZE,
-    OPT_TABLETS,
+    OPT_SCREENSAVERS,
     PAIR_CODE_GRACE,
     PAIR_MAX_PENDING,
     PHOTO_EXTENSIONS,
     PHOTO_ORIGINAL_MAX_BYTES,
     PHOTO_SIZES,
-    STARTUP_RETRIES,
+    RETIRED_SETTINGS,
+    SCHEMA,
+    SETTING_NAMES,
     SHOWING_TIMEOUT,
+    STARTUP_RETRIES,
+    TABLET_PREFIX,
 )
 
 _LOGGER = logging.getLogger(__name__)
 STORE_VERSION = 1
+WEATHER_ISSUE = "weather"
+
+
+def slugify(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", (name or "").lower()).strip("_")
+
+
+def tablet_key(tid: str) -> str:
+    return TABLET_PREFIX + tid
 
 
 class ScreensaverManager:
@@ -60,21 +85,23 @@ class ScreensaverManager:
         self.hass = hass
         self.entry = entry
         self._store: Store = Store(hass, STORE_VERSION, "ha_local_screensaver.settings")
-        self.default: dict = dict(DEFAULT_SETTINGS)
-        self.tablet_settings: dict[str, dict] = {}   # only for tablets with custom settings
-        self.custom: dict[str, bool] = {}
-        self.status: dict[str, dict] = {}            # last_seen, showing
-        self.counters = {"reload": 0, "next": 0}      # bumped by the "all tablets" buttons
-        self.tablet_counters: dict[str, dict] = {}
+        self.default: dict = copy.deepcopy(DEFAULT_SETTINGS)
+        self.screens: dict[str, dict] = {}           # {screensaver slug: {setting: value}} - only changed settings
+        self.known_calendars: list[str] = []
+        self.status: dict[str, dict] = {}            # {viewer key: {"last_seen", "showing"}}
+        self.counters: dict[str, dict] = {}          # {device key: {"reload": n, "next": n}}
         self.folders: list[str] = [DEFAULT_FOLDER]
         self._listeners: dict[str, list[Callable[[], None]]] = {}
+        self._override_listeners: list[Callable[[], None]] = []
         self._data_cache: dict[str, tuple[datetime, object]] = {}
-        self._unsub_timer = None
-        self._unsub_cleanup = None
-        # Pairing: {slug: {"hash", "paired_at", "ip"}}. Only a hash of each tablet's secret is kept.
+        self._unsubs: list[Callable[[], None]] = []
+        # Paired tablets: {id: {"name", "screensaver", "cookie", "hash", "paired_at", "ip"}}. Only a hash of each
+        # tablet's secret is kept.
         self._pair_store: Store = Store(hass, STORE_VERSION, "ha_local_screensaver.pairing")
-        self.paired: dict[str, dict] = {}
-        self.pending: dict[str, dict] = {}   # pairing requests waiting for approval, by request id
+        self.tablets: dict[str, dict] = {}
+        # Pairing requests waiting for approval, by request id. Kept outside the manager so they survive the reload
+        # that adds a newly paired tablet's device.
+        self.pending: dict[str, dict] = hass.data.setdefault(DOMAIN, {}).setdefault("pending", {})
         # Photo cache: every photo the tablets get is a ready-made copy in the cache folder, made by a rescan.
         # index = {folder: {photo path: {"key": ..., "file": copy name}}}; the tablets' lists come from it.
         self.index: dict[str, dict[str, dict]] = {}
@@ -85,11 +112,14 @@ class ScreensaverManager:
         self._rescan_lock = asyncio.Lock()
         self._stop = threading.Event()               # set on unload so a running rescan stops
         self.migrated_alarm_panel: str | None = None
+        self._legacy_alarm: str | None = None
+        self.upgraded = False                        # True on the first start after updating to 0.4.0
+        self.made: set[str] = set()                  # unique IDs of the entities made this run
 
     # ---------------- setup ----------------
     @property
-    def tablets(self) -> dict[str, str]:
-        return dict(self.entry.options.get(OPT_TABLETS, {}))
+    def screensavers(self) -> dict[str, str]:
+        return dict(self.entry.options.get(OPT_SCREENSAVERS, {}))
 
     @property
     def calendars(self) -> list[str]:
@@ -99,32 +129,111 @@ class ScreensaverManager:
     def access(self) -> str:
         return ACCESS_PAIRING if self.entry.options.get(OPT_ACCESS) == ACCESS_PAIRING else ACCESS_OPEN
 
+    @property
+    def install_name(self) -> str:
+        return (self.entry.options.get(OPT_INSTALL_NAME) or "").strip()
+
+    def screen_keys(self) -> list[str]:
+        return [DEFAULT_KEY, *self.screensavers]
+
+    def device_name(self, key: str) -> str:
+        if key == DEFAULT_KEY:
+            return f"Default Screensaver {self.install_name}".strip()
+        if key.startswith(TABLET_PREFIX):
+            rec = self.tablets.get(key[len(TABLET_PREFIX):], {})
+            return f"Tablet {rec.get('name', key[len(TABLET_PREFIX):])}"
+        return f"Screensaver {self.screensavers.get(key, key)}"
+
+    def screen_label(self, key: str) -> str:
+        """The screensaver's own name (Gallery 1), or 'Default' for the Default."""
+        return "Default" if key == DEFAULT_KEY else self.screensavers.get(key, key)
+
     async def async_load(self) -> None:
         data = await self._store.async_load() or {}
         self.default.update(data.get("default", {}))
-        self.tablet_settings = data.get("tablets", {})
-        self.custom = data.get("custom", {})
-        for s in [self.default, *self.tablet_settings.values()]:      # 0.3.4 pickers: dropped, sliders start at 0
+        if data.get("schema", 1) < SCHEMA:
+            self._migrate_from_03(data)
+        else:
+            self.screens = {k: v for k, v in data.get("screens", {}).items() if k in self.screensavers}
+            self.known_calendars = list(data.get("known_calendars", []))
+        for s in [self.default, *self.screens.values()]:      # 0.3.4 pickers: dropped, sliders start at 0
             for old in RETIRED_SETTINGS:
                 s.pop(old, None)
         self.migrated_alarm_panel = self._migrate_alarm_setting()
-        for slug in self.tablets:
-            self.status.setdefault(slug, {"last_seen": None, "showing": False})
-            self.tablet_counters.setdefault(slug, {"reload": 0, "next": 0})
-        self.paired = {k: v for k, v in ((await self._pair_store.async_load()) or {}).items() if k in self.tablets}
+        self._sync_calendars()
+        await self._load_tablets()
+        for key in self.screensavers:
+            self.screens.setdefault(key, {})
         await self.hass.async_add_executor_job(self._prepare_media)
-        self._unsub_timer = async_track_time_interval(self.hass, self._check_showing, timedelta(seconds=5))
+        self._unsubs.append(async_track_time_interval(self.hass, self._check_showing, timedelta(seconds=5)))
+        self._unsubs.append(async_track_time_interval(self.hass, self._weather_tick, timedelta(seconds=60)))
+        if self.hass.state is CoreState.running:
+            self.hass.async_create_task(self.async_check_weather())
+        else:
+            self._unsubs.append(self.hass.bus.async_listen_once(
+                EVENT_HOMEASSISTANT_STARTED, lambda _e: self.hass.async_create_task(self.async_check_weather())))
+        self._save()
         # Tablets can be served from the cache right away (even if the NAS isn't up yet), then the folders are
         # read once in the background, with a few retries if the photo folder isn't reachable yet.
         self.start_rescan(retries=True)
 
+    def _migrate_from_03(self, data: dict) -> None:
+        """0.3.x kept a full copy of every setting for a tablet with Custom settings on. Keep only the settings that
+        differ from the Default; everything else goes back to following. Calendars picked in Configure are shown."""
+        self.upgraded = True
+        old_settings, custom = data.get("tablets", {}), data.get("custom", {})
+        self.screens = {}
+        default = dict(self.default)
+        if "alarm_entity" in default:                       # 0.3.0 alarm pick (see _migrate_alarm_setting)
+            default["show_alarm"] = bool(default["alarm_entity"])
+        for slug in self.screensavers:
+            own = dict(old_settings.get(slug, {})) if custom.get(slug) else {}
+            if "alarm_entity" in own:
+                self._legacy_alarm = self._legacy_alarm or own["alarm_entity"]
+                own["show_alarm"] = bool(own.pop("alarm_entity"))
+            self.screens[slug] = {k: v for k, v in own.items()
+                                  if k in DEFAULT_SETTINGS and k not in RETIRED_SETTINGS and default.get(k) != v}
+        self.default["calendars_on"] = self.calendars
+        self.known_calendars = self.calendars
+
+    def _sync_calendars(self) -> None:
+        """A calendar added in Configure starts on for the Default and off on screensavers with their own choice;
+        a removed one drops out everywhere."""
+        cals = self.calendars
+        added = [c for c in cals if c not in self.known_calendars]
+        shown = set(self.default.get("calendars_on", [])) | set(added)
+        self.default["calendars_on"] = [c for c in cals if c in shown]
+        for own in self.screens.values():
+            if "calendars_on" in own:
+                own["calendars_on"] = [c for c in own["calendars_on"] if c in cals]
+        self.known_calendars = cals
+
+    async def _load_tablets(self) -> None:
+        raw = (await self._pair_store.async_load()) or {}
+        if raw.get("schema") == SCHEMA:
+            self.tablets = dict(raw.get("tablets", {}))
+        else:   # 0.3.x: pairing was per screensaver ({slug: {...}}) with the cookie hals_<slug>
+            self.tablets = {}
+            for slug, rec in raw.items():
+                if not isinstance(rec, dict) or "hash" not in rec:
+                    continue
+                self.tablets[slug] = {
+                    "name": self.screensavers.get(slug, slug), "screensaver": slug if slug in self.screensavers
+                    else DEFAULT_KEY, "cookie": COOKIE_PREFIX + slug, "hash": rec["hash"],
+                    "paired_at": rec.get("paired_at"), "ip": rec.get("ip")}
+            self._save_pairing()
+        for rec in self.tablets.values():
+            if rec.get("screensaver") not in self.screen_keys():
+                rec["screensaver"] = DEFAULT_KEY
+
     async def async_unload(self) -> None:
         self._stop.set()
-        if self._unsub_timer:
-            self._unsub_timer()
+        for unsub in self._unsubs:
+            unsub()
+        self._unsubs.clear()
         # Write now instead of waiting for the delayed save, so a reload or restart never loses a change
         await self._store.async_save(self._settings_data())
-        await self._pair_store.async_save(self.paired)
+        await self._pair_store.async_save(self._pairing_data())
 
     def _media_root(self) -> str | None:
         dirs = self.hass.config.media_dirs or {}
@@ -164,9 +273,8 @@ class ScreensaverManager:
         return found or [DEFAULT_FOLDER]
 
     def folders_in_use(self) -> list[str]:
-        """Photo folders picked on the Default device or any custom tablet."""
-        used = {self.get(DEFAULT_KEY, "photo_folder")} | {self.get(s, "photo_folder") for s in self.tablets}
-        return sorted(f for f in used if f)
+        """Photo folders shown by the Default or any screensaver."""
+        return sorted({f for k in self.screen_keys() if (f := self.get(k, "photo_folder"))})
 
     # ---------------- listeners ----------------
     @callback
@@ -175,80 +283,116 @@ class ScreensaverManager:
         return lambda: self._listeners[key].remove(cb)
 
     @callback
+    def async_add_override_listener(self, cb: Callable[[], None]) -> Callable[[], None]:
+        """Called whenever a screensaver's changed settings change (reset buttons come and go)."""
+        self._override_listeners.append(cb)
+        return lambda: self._override_listeners.remove(cb)
+
+    @callback
     def _notify_all(self) -> None:
-        for k in [DEFAULT_KEY, *self.tablets]:
-            for cb in list(self._listeners.get(k, [])):
+        for cbs in list(self._listeners.values()):
+            for cb in list(cbs):
                 cb()
 
     @callback
     def _notify(self, key: str) -> None:
-        keys = [key]
-        if key == DEFAULT_KEY:   # tablets that follow the defaults show the new values too
-            keys += [s for s in self.tablets if not self.custom.get(s)]
-        for k in keys:
-            for cb in list(self._listeners.get(k, [])):
-                cb()
+        for cb in list(self._listeners.get(key, [])):
+            cb()
 
     # ---------------- settings ----------------
     def effective(self, key: str) -> dict:
-        if key != DEFAULT_KEY and self.custom.get(key) and key in self.tablet_settings:
-            merged = dict(self.default)
-            merged.update(self.tablet_settings[key])
+        """The settings a screensaver shows: the Default's, with its own changes on top."""
+        merged = {**DEFAULT_SETTINGS, **self.default}
+        if key == DEFAULT_KEY:
             return merged
-        return self.default
+        for field in NOT_FOLLOWED:
+            merged[field] = DEFAULT_SETTINGS[field]
+        merged.update(self.screens.get(key, {}))
+        return merged
 
     def get(self, key: str, field: str):
         return self.effective(key).get(field, DEFAULT_SETTINGS[field])
+
+    def overrides(self, key: str) -> dict:
+        return {} if key == DEFAULT_KEY else dict(self.screens.get(key, {}))
+
+    def shown_overrides(self, key: str) -> list[str]:
+        """Changed settings that have an entity right now (the alarm ones only while an alarm panel is set)."""
+        hidden = () if self.alarm_panel else ("show_alarm", "alarm_position")
+        return [f for f in self.overrides(key) if f in SETTING_NAMES and f not in hidden]
 
     @callback
     def set(self, key: str, field: str, value) -> None:
         if key == DEFAULT_KEY:
             self.default[field] = value
         else:
-            if not self.custom.get(key):          # first change on a tablet: start from the defaults
-                self.tablet_settings[key] = copy.deepcopy(self.default)
-                self.custom[key] = True
-            self.tablet_settings.setdefault(key, copy.deepcopy(self.default))[field] = value
-        self._save()
-        self._notify(key)
+            own = self.screens.setdefault(key, {})
+            follows = DEFAULT_SETTINGS[field] if field in NOT_FOLLOWED else self.effective(DEFAULT_KEY)[field]
+            if value == follows or (field in NOT_FOLLOWED and not value):
+                own.pop(field, None)              # same as what it follows: keep following
+            else:
+                own[field] = value
+        self._changed(field)
         if field == "photo_folder" and value and value not in self.index:
-            self.start_rescan([value])           # a folder no tablet used before: make its copies now
+            self.start_rescan([value])           # a folder no screensaver used before: make its copies now
 
     @callback
-    def set_custom(self, key: str, on: bool) -> None:
-        if on and not self.custom.get(key):
-            self.tablet_settings[key] = copy.deepcopy(self.default)
-        if not on:
-            self.tablet_settings.pop(key, None)
-        self.custom[key] = on
-        self._save()
-        self._notify(key)
+    def set_calendar(self, key: str, calendar: str, on: bool) -> None:
+        shown = [c for c in self.get(key, "calendars_on") if c != calendar] + ([calendar] if on else [])
+        self.set(key, "calendars_on", [c for c in self.calendars if c in shown])
 
     @callback
-    def remove_tablet_data(self, slug: str) -> None:
-        self.tablet_settings.pop(slug, None)
-        self.custom.pop(slug, None)
+    def reset(self, key: str, field: str | None = None) -> None:
+        """Make one setting (or all of them) follow the Default again."""
+        own = self.screens.get(key)
+        if key == DEFAULT_KEY or own is None:
+            return
+        if field is None:
+            own.clear()
+        else:
+            own.pop(field, None)
+        self._changed(field)
+
+    @callback
+    def _changed(self, field: str | None) -> None:
         self._save()
-        if self.paired.pop(slug, None) is not None:
+        self._notify_all()
+        for cb in list(self._override_listeners):
+            cb()
+        if field in (None, "weather_entity", "show_weather"):
+            self.hass.async_create_task(self.async_check_weather())
+
+    @callback
+    def remove_screensaver_data(self, slug: str) -> None:
+        self.screens.pop(slug, None)
+        self.status.pop(slug, None)
+        self.counters.pop(slug, None)
+        moved = False
+        for rec in self.tablets.values():
+            if rec.get("screensaver") == slug:
+                rec["screensaver"] = DEFAULT_KEY          # its tablets show the Default until you pick another
+                moved = True
+        self._save()
+        if moved:
             self._save_pairing()
-        self.pending = {p: r for p, r in self.pending.items() if r["tablet"] != slug}
-        persistent_notification.async_dismiss(self.hass, f"ha_local_screensaver_pair_{slug}")
 
     @callback
     def _save(self) -> None:
         self._store.async_delay_save(self._settings_data, 1)
 
     def _settings_data(self) -> dict:
-        return {"default": self.default, "tablets": self.tablet_settings, "custom": self.custom}
+        return {"schema": SCHEMA, "default": self.default, "screens": self.screens,
+                "known_calendars": self.known_calendars}
 
     def _migrate_alarm_setting(self) -> str | None:
         """0.3.0 kept an 'alarm_entity' per device. 0.3.1 has one panel in Configure plus a Show alarm switch.
         Turns each device's old pick into Show alarm on/off and returns the panel to move into Configure."""
         found = None
-        dicts = [self.default] + list(self.tablet_settings.values())
+        dicts = [self.default] + list(self.screens.values())
         for d in dicts:
             if d.get("alarm_entity") and not found:
                 found = d["alarm_entity"]
+        found = found or self._legacy_alarm
         moved = False
         for d in dicts:
             if "alarm_entity" in d:
@@ -259,31 +403,33 @@ class ScreensaverManager:
         return found
 
     # ---------------- pairing ----------------
+    def _pairing_data(self) -> dict:
+        return {"schema": SCHEMA, "tablets": self.tablets}
+
     @callback
     def _save_pairing(self) -> None:
-        self._pair_store.async_delay_save(lambda: self.paired, 1)
+        self._pair_store.async_delay_save(self._pairing_data, 1)
 
-    def is_paired(self, slug: str) -> bool:
-        return slug in self.paired
-
-    def check_secret(self, slug: str, secret: str | None) -> bool:
-        """True if this browser holds the secret the tablet got when it was paired."""
-        rec = self.paired.get(slug)
-        if not rec or not secret:
-            return False
-        digest = hashlib.sha256(secret.encode()).hexdigest()
-        return hmac.compare_digest(digest, rec["hash"])
+    def tablet_from_cookies(self, cookies) -> str | None:
+        """The paired tablet this browser is, from its pairing cookie, or None."""
+        for tid, rec in self.tablets.items():
+            secret = cookies.get(rec["cookie"])
+            if secret and hmac.compare_digest(hashlib.sha256(secret.encode()).hexdigest(), rec["hash"]):
+                return tid
+        return None
 
     def _drop_expired(self) -> None:
         now = time.monotonic()
         for pid in [p for p, r in self.pending.items() if r["expires"] < now]:
             self.pending.pop(pid, None)
+        if not self.pending_list():
+            persistent_notification.async_dismiss(self.hass, "ha_local_screensaver_pair")
 
     @callback
-    def pair_start(self, slug: str, ip: str) -> dict:
-        """A tablet asks to pair. Returns its request id and the code to show.
-        One waiting request per device address: asking again from the same address replaces it (new code),
-        but another device asking as the same tablet can't touch it. When the list is full the oldest goes."""
+    def pair_start(self, ip: str) -> dict:
+        """A screen asks to pair. Returns its request id and the code to show.
+        One waiting request per device address: asking again from the same address replaces it (new code).
+        When the list is full the oldest goes."""
         self._drop_expired()
         for pid in [p for p, r in self.pending.items() if r["ip"] == ip and r["secret"] is None]:
             self.pending.pop(pid, None)
@@ -296,110 +442,128 @@ class ScreensaverManager:
             code = f"{secrets.randbelow(1_000_000):06d}"
         pid = secrets.token_urlsafe(24)
         now = time.monotonic()
-        self.pending[pid] = {"tablet": slug, "code": code, "ip": ip, "created": now,
-                             "expires": now + PAIR_CODE_GRACE, "secret": None}
-        name = self.tablets.get(slug, slug)
-        persistent_notification.async_create(            # same id per tablet: replaced, never stacked
+        self.pending[pid] = {"code": code, "ip": ip, "created": now, "expires": now + PAIR_CODE_GRACE,
+                             "secret": None, "cookie": None, "tablet": None}
+        persistent_notification.async_create(            # one notification, replaced, never stacked
             self.hass,
-            (f"A screensaver at {ip} is asking to pair as **{name}**. If that's your tablet, go to "
-             "Settings → Devices & services → HA Local Screensaver → Configure → Pair a tablet, "
-             "and enter the code shown on its screen. The code stays valid while the tablet shows it."),
-            title=f"{name} tablet wants to pair",
-            notification_id=f"ha_local_screensaver_pair_{slug}",
+            (f"A screen at {ip} is asking to pair. If that's your tablet, go to Settings → Devices & services → "
+             "HA Local Screensaver → Configure → Pair a tablet, enter the code shown on its screen, name the "
+             "tablet and pick its screensaver. The code stays valid while the tablet shows it."),
+            title="A tablet wants to pair",
+            notification_id="ha_local_screensaver_pair",
         )
         return {"id": pid, "code": code}
 
     def pending_list(self) -> list[dict]:
-        self._drop_expired()
         return [r for r in self.pending.values() if r["secret"] is None]
 
+    def tablet_id_for(self, name: str) -> str:
+        return slugify(name)
+
     @callback
-    def approve(self, code: str) -> dict | None:
-        """Approve the waiting request with this code. Returns the request, or None if no match."""
+    def approve(self, code: str, name: str, screensaver: str) -> dict | None:
+        """Approve the waiting request with this code as a new tablet. Returns the request, or None if no match."""
         self._drop_expired()
         code = "".join(ch for ch in str(code) if ch.isdigit())
+        tid = self.tablet_id_for(name)
         for req in self.pending.values():
             if req["secret"] is None and hmac.compare_digest(req["code"], code):
                 secret = secrets.token_urlsafe(32)          # 256-bit secret, only ever sent to this tablet
-                req["secret"] = secret
-                req["expires"] = time.monotonic() + 120     # tablet collects it within 2 minutes
-                self.paired[req["tablet"]] = {
-                    "hash": hashlib.sha256(secret.encode()).hexdigest(),
-                    "paired_at": dt_util.utcnow().isoformat(),
-                    "ip": req["ip"],
-                }
+                cookie = f"{COOKIE_PREFIX}t_{tid}"
+                req.update(secret=secret, cookie=cookie, tablet=tid, expires=time.monotonic() + 120)
+                self.tablets[tid] = {
+                    "name": name.strip(), "screensaver": screensaver if screensaver in self.screen_keys()
+                    else DEFAULT_KEY, "cookie": cookie, "hash": hashlib.sha256(secret.encode()).hexdigest(),
+                    "paired_at": dt_util.utcnow().isoformat(), "ip": req["ip"]}
                 self._save_pairing()
-                persistent_notification.async_dismiss(self.hass, f"ha_local_screensaver_pair_{req['tablet']}")
-                self._notify(req["tablet"])
+                self._drop_expired()
                 return req
         return None
 
     @callback
     def pair_collect(self, pid: str) -> tuple[str, str | None, str | None]:
-        """The tablet checks on its request: ('waiting'|'expired'|'paired', slug, secret)."""
+        """The screen checks on its request: ('waiting'|'expired'|'paired', cookie name, secret)."""
         self._drop_expired()
         req = self.pending.get(pid)
         if not req:
             return "expired", None, None
         if req["secret"] is None:
             req["expires"] = time.monotonic() + PAIR_CODE_GRACE     # still on screen: the code stays valid
-            return "waiting", req["tablet"], None
+            return "waiting", None, None
         self.pending.pop(pid, None)                        # the secret is handed over only once
-        return "paired", req["tablet"], req["secret"]
+        return "paired", req["cookie"], req["secret"]
 
     @callback
     def clear_pairing_requests(self) -> None:
         """Throw away every waiting request (paired tablets are not affected)."""
-        tablets = {r["tablet"] for r in self.pending.values()} | set(self.tablets)
-        self.pending = {p: r for p, r in self.pending.items() if r["secret"] is not None}   # keep approved hand-overs
-        for slug in tablets:
-            persistent_notification.async_dismiss(self.hass, f"ha_local_screensaver_pair_{slug}")
+        for pid in [p for p, r in self.pending.items() if r["secret"] is None]:   # keep approved hand-overs
+            self.pending.pop(pid, None)
+        persistent_notification.async_dismiss(self.hass, "ha_local_screensaver_pair")
 
     @callback
-    def unpair(self, slug: str) -> None:
-        if self.paired.pop(slug, None) is not None:
+    def unpair(self, tid: str) -> None:
+        if self.tablets.pop(tid, None) is not None:
+            self.status.pop(tablet_key(tid), None)
             self._save_pairing()
-            self.tablet_counters.setdefault(slug, {"reload": 0, "next": 0})["reload"] += 1
-            self._notify(slug)
+            self.hass.config_entries.async_schedule_reload(self.entry.entry_id)   # its device goes away
 
-    # ---------------- tablet status ----------------
     @callback
-    def seen(self, slug: str) -> None:
-        if slug not in self.tablets:
+    def set_tablet_screensaver(self, tid: str, key: str) -> None:
+        rec = self.tablets.get(tid)
+        if rec and key in self.screen_keys() and rec.get("screensaver") != key:
+            rec["screensaver"] = key
+            self._save_pairing()
+            self._notify(tablet_key(tid))
+
+    def screen_for_tablet(self, tid: str) -> str:
+        key = self.tablets.get(tid, {}).get("screensaver", DEFAULT_KEY)
+        return key if key in self.screen_keys() else DEFAULT_KEY
+
+    # ---------------- status (Page showing / Last seen) ----------------
+    # The viewer is the paired tablet (Pairing) or the screensaver in the address (Open).
+    @callback
+    def seen(self, viewer: str | None) -> None:
+        if not viewer:
             return
-        st = self.status.setdefault(slug, {"last_seen": None, "showing": False})
+        st = self.status.setdefault(viewer, {"last_seen": None, "showing": False})
         was = st["showing"]
         st["last_seen"] = dt_util.utcnow()
         st["showing"] = True
         if not was:
-            self._notify(slug)
+            self._notify(viewer)
 
     @callback
-    def bye(self, slug: str) -> None:
-        st = self.status.get(slug)
+    def bye(self, viewer: str | None) -> None:
+        st = self.status.get(viewer or "")
         if st and st["showing"]:
             st["showing"] = False
-            self._notify(slug)
+            self._notify(viewer)
 
     @callback
     def _check_showing(self, _now=None) -> None:
         now = dt_util.utcnow()
-        for slug, st in self.status.items():
+        for viewer, st in self.status.items():
             if st["showing"] and (not st["last_seen"] or (now - st["last_seen"]).total_seconds() > SHOWING_TIMEOUT):
                 st["showing"] = False
-                self._notify(slug)
+                self._notify(viewer)
 
     @callback
     def bump(self, key: str, what: str) -> None:
-        if key == DEFAULT_KEY:
-            self.counters[what] += 1
-        else:
-            self.tablet_counters.setdefault(key, {"reload": 0, "next": 0})[what] += 1
+        """Page reload / Photo next: the Default's act on every screen, a screensaver's on the screens showing it,
+        a tablet's on that tablet."""
+        self.counters.setdefault(key, {"reload": 0, "next": 0})[what] += 1
 
-    def counter(self, key: str, what: str) -> int:
-        return self.counters[what] + self.tablet_counters.get(key, {}).get(what, 0)
+    def counter(self, screen: str, viewer: str | None, what: str) -> int:
+        keys = {DEFAULT_KEY, screen} | ({viewer} if viewer else set())
+        return sum(self.counters.get(k, {}).get(what, 0) for k in keys)
 
     # ---------------- what the page gets ----------------
+    def controls_label(self, key: str) -> str:
+        text = (self.get(key, "controls_text") or "").strip()
+        if text:
+            return text
+        return "Room Controls" if key == DEFAULT_KEY else f"{self.screen_label(key)} Controls"
+
     def page_settings(self, key: str) -> dict:
         s = self.effective(key)
         return {
@@ -419,6 +583,9 @@ class ScreensaverManager:
             "alarm_corner": s.get("alarm_position", "Bottom corner") != "Card stack",
             "edge_fade": float(s.get("photo_edge_fade", 0)) / 100,
             "corner_radius": float(s.get("photo_corner_radius", 0)) / 100,
+            "controls": bool(s.get("controls_visible")),
+            "controls_corner": s.get("controls_position", "Bottom corner") != "Card stack",
+            "controls_text": self.controls_label(key),
         }
 
     @property
@@ -433,19 +600,62 @@ class ScreensaverManager:
         return (self.entry.options.get(OPT_ALARM_ICONS, {}).get(self.alarm_panel) or {}).get(state)
 
     def alarm_state(self, key: str) -> str | None:
-        """State of the alarm panel for this tablet (e.g. armed_away), 'unavailable' if missing, None if hidden."""
+        """State of the alarm panel for this screen (e.g. armed_away), 'unavailable' if missing, None if hidden."""
         ent = self.alarm_panel
         if not ent or not self.effective(key).get("show_alarm", True):
             return None
         st = self.hass.states.get(ent)
         return st.state if st else "unavailable"
 
+    # ---------------- weather: picked automatically if there's only one, repair if none ----------------
     def weather_entity(self, key: str) -> str:
         ent = self.get(key, "weather_entity")
-        if ent and self.hass.states.get(ent):
-            return ent
-        ids = sorted(self.hass.states.async_entity_ids("weather"))
-        return ids[0] if ids else ""
+        return ent if ent and self.hass.states.get(ent) else ""
+
+    def weather_choices(self) -> list[str]:
+        """Weather entities that are switched on (from the entity registry, plus any without a registry entry)."""
+        reg = er.async_get(self.hass)
+        found = {e.entity_id for e in reg.entities.values() if e.domain == "weather" and not e.disabled_by}
+        for eid in self.hass.states.async_entity_ids("weather"):
+            ent = reg.async_get(eid)
+            if ent is None or not ent.disabled_by:
+                found.add(eid)
+        return sorted(found)
+
+    def _weather_exists(self, ent: str) -> bool:
+        if self.hass.states.get(ent):
+            return True
+        reg_ent = er.async_get(self.hass).async_get(ent)
+        return bool(reg_ent and not reg_ent.disabled_by)      # still loading (e.g. at startup): it exists
+
+    @callback
+    def _weather_tick(self, _now=None) -> None:
+        self.hass.async_create_task(self.async_check_weather())
+
+    async def async_check_weather(self) -> None:
+        """Fill in the Default's weather when there's exactly one; raise or clear the weather repair."""
+        if self.hass.state is not CoreState.running:
+            return
+        choices = self.weather_choices()
+        if not self.default.get("weather_entity") and len(choices) == 1:
+            self.default["weather_entity"] = choices[0]
+            self._save()
+            self._notify_all()
+        missing = []
+        for key in self.screen_keys():
+            s = self.effective(key)
+            ent = s.get("weather_entity")
+            if s.get("show_weather") and (not ent or not self._weather_exists(ent)):
+                missing.append(self.device_name(key))
+        if not missing:
+            ir.async_delete_issue(self.hass, DOMAIN, WEATHER_ISSUE)
+            return
+        several = not self.default.get("weather_entity") and len(choices) > 1
+        ir.async_create_issue(
+            self.hass, DOMAIN, WEATHER_ISSUE, is_fixable=False, severity=ir.IssueSeverity.WARNING,
+            translation_key="pick_weather" if several else "no_weather",
+            translation_placeholders={"screensavers": ", ".join(missing), "default": self.device_name(DEFAULT_KEY)},
+        )
 
     # ---------------- photos ----------------
     def _folder_path(self, folder: str) -> str | None:
@@ -703,12 +913,18 @@ class ScreensaverManager:
         self.start_rescan()
 
     # ---------------- calendar + weather ----------------
-    async def async_agenda(self, days: int) -> dict:
-        cache_key = f"agenda:{days}:{','.join(self.calendars)}"
+    def calendars_for(self, key: str) -> list[str]:
+        """The calendars this screensaver shows, in the order picked in Configure (which sets their colors)."""
+        shown = set(self.get(key, "calendars_on") or [])
+        return [c for c in self.calendars if c in shown]
+
+    async def async_agenda(self, key: str) -> dict:
+        days = int(self.get(key, "agenda_days"))
+        cals = self.calendars_for(key)                 # none switched on = no calendar data is shared
+        cache_key = f"agenda:{days}:{','.join(cals)}"  # screensavers showing the same calendars share one read
         cached = self._data_cache.get(cache_key)
         if cached and (dt_util.utcnow() - cached[0]).total_seconds() < 60:
             return cached[1]
-        cals = self.calendars                         # none picked = no calendar data is shared
         start = dt_util.start_of_local_day()
         end = start + timedelta(days=days)
         events: list[dict] = []
@@ -723,14 +939,15 @@ class ScreensaverManager:
                 # Don't cache or hand out an empty agenda: the tablets keep what they have and try again
                 _LOGGER.debug("Calendar read failed: %s", err)
                 raise DataUnavailable("calendar") from err
-            for idx, cal in enumerate(cals):
+            for cal in cals:
+                color = self.calendars.index(cal)       # one color per calendar everywhere
                 for ev in (resp or {}).get(cal, {}).get("events", []):
                     s, e = str(ev.get("start", "")), str(ev.get("end", ""))
                     events.append({
                         "title": ev.get("summary") or "(no title)",
                         "start": s, "end": e,
                         "all_day": len(s) == 10,
-                        "cal": idx,
+                        "cal": color,
                     })
         result = {"events": events, "days": days}
         self._data_cache[cache_key] = (dt_util.utcnow(), result)

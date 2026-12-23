@@ -1,41 +1,85 @@
-"""Buttons: next photo, reload page, rescan photos, rebuild photo cache, clear pairing requests, unpair."""
+"""Buttons: photo next, page reload, photo rescan, photo cache rebuild, pairing, and the reset buttons.
+
+A screensaver gets a "<Setting> reset" button for each setting changed on it, plus "Reset all to default" while
+anything is changed. They appear and disappear as settings are changed and reset.
+"""
 from __future__ import annotations
 
 from homeassistant.components.button import ButtonEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import ACCESS_PAIRING, DEFAULT_KEY
-from .entity import ScreensaverEntity, device_keys
+from .const import ACCESS_PAIRING, DEFAULT_KEY, SETTING_NAMES, TABLET_PREFIX
+from .entity import ScreensaverEntity, screen_keys, tablet_keys
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
     mgr = entry.runtime_data
     ents: list[ButtonEntity] = []
-    for key, dev in device_keys(mgr):
+    for key in screen_keys(mgr) + tablet_keys(mgr):
         all_ = " (all tablets)" if key == DEFAULT_KEY else ""
-        ents.append(CounterButton(mgr, key, dev, "next", "Photo next" + all_, "mdi:skip-next"))
-        ents.append(CounterButton(mgr, key, dev, "reload", "Page reload" + all_, "mdi:refresh"))
-        if key != DEFAULT_KEY and mgr.access == ACCESS_PAIRING:
-            ents.append(UnpairButton(mgr, key, dev, "unpair", "Pairing unpair"))
-    ents.append(RescanButton(mgr, DEFAULT_KEY, "Screensaver Default", "rescan_photos", "Photo rescan"))
-    ents.append(RebuildCacheButton(mgr, DEFAULT_KEY, "Screensaver Default", "clear_cache", "Photo cache rebuild"))
+        ents.append(CounterButton(mgr, key, "next", "Photo next" + all_, "mdi:skip-next"))
+        ents.append(CounterButton(mgr, key, "reload", "Page reload" + all_, "mdi:refresh"))
+    for key in tablet_keys(mgr):
+        ents.append(UnpairButton(mgr, key, "unpair", "Pairing unpair"))
+    ents.append(RescanButton(mgr, DEFAULT_KEY, "rescan_photos", "Photo rescan"))
+    ents.append(RebuildCacheButton(mgr, DEFAULT_KEY, "clear_cache", "Photo cache rebuild"))
     if mgr.access == ACCESS_PAIRING:
-        ents.append(ClearRequestsButton(mgr, DEFAULT_KEY, "Screensaver Default", "clear_pair_requests",
-                                        "Pairing clear requests"))
+        ents.append(ClearRequestsButton(mgr, DEFAULT_KEY, "clear_pair_requests", "Pairing clear requests"))
     add(ents)
+
+    # Reset buttons follow the changed settings
+    shown: dict[str, ResetButton] = {}
+
+    @callback
+    def sync_resets() -> None:
+        wanted: dict[str, tuple[str, str | None]] = {}
+        for key in mgr.screensavers:
+            own = mgr.shown_overrides(key)
+            for field in own:
+                wanted[f"{key}_reset_{field}"] = (key, field)
+            if own:
+                wanted[f"{key}_reset_all"] = (key, None)
+        new = [ResetButton(mgr, key, field) for uid, (key, field) in wanted.items() if uid not in shown]
+        for btn in new:
+            shown[btn.unique_id] = btn
+        if new:
+            add(new)
+        ent_reg = er.async_get(hass)
+        for uid in [u for u in shown if u not in wanted]:
+            btn = shown.pop(uid)
+            if btn.entity_id and ent_reg.async_get(btn.entity_id):
+                ent_reg.async_remove(btn.entity_id)       # gone, not left behind as "unavailable"
+
+    sync_resets()
+    entry.async_on_unload(mgr.async_add_override_listener(sync_resets))
 
 
 class CounterButton(ScreensaverEntity, ButtonEntity):
-    def __init__(self, mgr, key, dev, field, name, icon) -> None:
-        super().__init__(mgr, key, dev, field + "_button", name)
+    def __init__(self, mgr, key, field, name, icon) -> None:
+        super().__init__(mgr, key, field + "_button", name)
         self._what = field
         self._attr_icon = icon
 
     async def async_press(self) -> None:
-        self.mgr.bump(self.key, self._what)    # tablets act on it at their next check-in (within ~5 s)
+        self.mgr.bump(self.key, self._what)    # the screens act on it at their next check-in (within ~5 s)
+
+
+class ResetButton(ScreensaverEntity, ButtonEntity):
+    """Makes one changed setting (or all of them) follow the Default again."""
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_icon = "mdi:restore"
+
+    def __init__(self, mgr, key, setting: str | None) -> None:
+        name = "Reset all to default" if setting is None else f"{SETTING_NAMES[setting]} reset"
+        super().__init__(mgr, key, "reset_all" if setting is None else f"reset_{setting}", name)
+        self.setting = setting
+
+    async def async_press(self) -> None:
+        self.mgr.reset(self.key, self.setting)
 
 
 class RescanButton(ScreensaverEntity, ButtonEntity):
@@ -58,7 +102,7 @@ class RebuildCacheButton(ScreensaverEntity, ButtonEntity):
 
 
 class ClearRequestsButton(ScreensaverEntity, ButtonEntity):
-    """Throws away every waiting pairing request. Paired tablets keep working; a tablet still showing
+    """Throws away every waiting pairing request. Paired tablets keep working; a screen still showing
     a code asks again by itself and shows a new one."""
     _attr_entity_category = EntityCategory.CONFIG
     _attr_icon = "mdi:link-variant-remove"
@@ -68,9 +112,9 @@ class ClearRequestsButton(ScreensaverEntity, ButtonEntity):
 
 
 class UnpairButton(ScreensaverEntity, ButtonEntity):
-    """Revokes this tablet's pairing at once; it shows a new code until paired again."""
+    """Revokes this tablet's pairing at once; its device goes away and the screen shows a new code."""
     _attr_entity_category = EntityCategory.CONFIG
     _attr_icon = "mdi:link-variant-off"
 
     async def async_press(self) -> None:
-        self.mgr.unpair(self.key)
+        self.mgr.unpair(self.key[len(TABLET_PREFIX):])
