@@ -420,7 +420,7 @@ async def test_device_names_and_per_setting_following(hass, media, hass_client_n
     # Open mode: the address picks the screensaver; Page showing lives on the screensaver device
     client = await hass_client_no_auth()
     r = await client.get("/ha_local_screensaver/?screensaver=kitchen")
-    assert r.status == 200 and "0.4.0" in await r.text()
+    assert r.status == 200 and "PAGE_VERSION" in await r.text()
     j = await (await client.get("/api/ha_local_screensaver/config?screensaver=kitchen")).json()
     assert j["screensaver"] == "kitchen"
     await hass.async_block_till_done()
@@ -748,3 +748,35 @@ def test_no_angle_brackets_in_translations():
         text = f.read_text()
         assert "<" not in text and ">" not in text, f     # HA reads < > as tags: "Translation error: INVALID_TAG"
         json.loads(text)
+
+
+# ---------------------------------------------------------------- 0.4.1 ----------------------------------------------------------------
+async def test_weather_current_only(hass, media, hass_client_no_auth):
+    entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}})
+    client = await hass_client_no_auth()
+    cfg = lambda q="": client.get(f"/api/ha_local_screensaver/config{q}")
+    assert st(hass, "switch.default_screensaver_weather_current_only").state == "off"     # forecast shown by default
+    assert (await (await cfg()).json())["settings"]["weather_current_only"] is False
+    await _call(hass, "switch", "turn_on", "switch.screensaver_lobby_weather_current_only")
+    assert (await (await cfg("?screensaver=lobby")).json())["settings"]["weather_current_only"] is True
+    assert (await (await cfg()).json())["settings"]["weather_current_only"] is False
+    assert st(hass, "button.screensaver_lobby_weather_current_only_reset") is not None
+    dev = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, "lobby")})
+    await hass.services.async_call(DOMAIN, "reset", {"device_id": dev.id, "setting": "weather_current_only"}, blocking=True)
+    await hass.async_block_till_done()
+    assert st(hass, "switch.screensaver_lobby_weather_current_only").state == "off"
+
+
+async def test_screensaver_address_sensor(hass, media):
+    await hass.config.async_update(internal_url="http://192.168.1.10:8124")
+    entry = await _setup(hass, {"calendars": [], "screensavers": {"gallery_1": "Gallery 1"}})
+    base = "http://192.168.1.10:8124/ha_local_screensaver/"
+    assert st(hass, "sensor.default_screensaver_screensaver_address").state == base
+    assert st(hass, "sensor.screensaver_gallery_1_screensaver_address").state == base + "?screensaver=gallery_1"
+    assert st(hass, "sensor.screensaver_gallery_1_screensaver_address").attributes["address"] == base + "?screensaver=gallery_1"
+    # Pairing mode: the same plain address everywhere
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "access"})
+    await hass.config_entries.options.async_configure(flow["flow_id"], {"access": "pairing"})
+    await hass.async_block_till_done()
+    assert st(hass, "sensor.screensaver_gallery_1_screensaver_address").state == base

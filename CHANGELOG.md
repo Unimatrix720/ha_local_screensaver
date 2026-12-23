@@ -2,6 +2,10 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.4.1
+- **Weather current only** switch (Default and every screensaver, off by default): shows just the current weather and today's High/Low, without the 5-day forecast, so the weather card is shorter. Follows the Default, with a reset button when changed.
+- **Screensaver address** sensor on the Default and every screensaver: the exact address to copy into Fully's screensaver URL, built from HA's local network address (so the real port is used). Open mode shows each screensaver's own `?screensaver=` address; Pairing mode shows the plain address.
+
 ## 0.4.0
 - **Screensavers and tablets.** What used to be a "tablet" is now a **screensaver** (a named setup, usually one per room). A **tablet** is a physical screen: in Pairing mode it gets its own device when paired, and you pick its screensaver there.
   - Configure: **Add screensaver** / **Remove screensaver** (were Add/Remove a tablet).

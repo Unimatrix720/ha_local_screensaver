@@ -1,7 +1,7 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.4.0"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.4.1"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
 PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text"]
 
@@ -58,6 +58,7 @@ DEFAULT_SETTINGS = {
     "controls_visible": False,
     "controls_position": "Bottom corner",
     "controls_text": "",       # empty = "<Screensaver name> Controls" (or "Room Controls" on the Default)
+    "weather_current_only": False,   # on = current weather and today's High/Low, no forecast row
 }
 NOT_FOLLOWED = ("controls_text",)   # each screensaver has its own; the Default's only labels the Default
 
@@ -83,6 +84,7 @@ SETTING_NAMES = {
     "photo_interval": "Photo interval",
     "weather_entity": "Weather entity",
     "show_weather": "Weather visible",
+    "weather_current_only": "Weather current only",
 }
 
 PHOTO_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp")

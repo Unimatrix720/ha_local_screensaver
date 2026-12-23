@@ -1,4 +1,4 @@
-"""Switches: clock / weather / calendar / alarm / controls visible, and one switch per calendar."""
+"""Switches: clock / weather / calendar / alarm / controls visible, weather current only, and one per calendar."""
 from __future__ import annotations
 
 from homeassistant.components.switch import SwitchEntity
@@ -15,6 +15,7 @@ SHOW = [
     ("show_weather", "Weather visible", "mdi:weather-partly-cloudy"),
     ("show_calendar", "Calendar visible", "mdi:calendar"),
     ("controls_visible", "Controls visible", "mdi:gesture-tap-button"),
+    ("weather_current_only", "Weather current only", "mdi:thermometer"),
 ]
 
 

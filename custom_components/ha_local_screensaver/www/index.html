@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  HA Local Screensaver page  -  Version 0.4.0   (served by the HA Local Screensaver integration)
+  HA Local Screensaver page  -  Version 0.4.1   (served by the HA Local Screensaver integration)
   Address for Fully Kiosk's screensaver:
     Pairing mode: http://<HA address>/ha_local_screensaver/   (the same on every tablet)
       The tablet shows a 6-digit code the first time; approve it in HA under Configure -> Pair a tablet,
@@ -149,7 +149,7 @@
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.4.0";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.4.1";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const SCREEN = (P.get("screensaver") || P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
@@ -230,7 +230,7 @@ const DEMO_S = { card_side: P.get("side") === "left" ? "left" : "right", show_cl
   alarm: !!P.get("alarm"), alarm_corner: P.get("alarm_pos") !== "cards",
   edge_fade: (P.get("edge") ? +P.get("edge") : 2) / 100, corner_radius: (P.get("corner") ? +P.get("corner") : 3.5) / 100,
   controls: !!P.get("controls"), controls_corner: P.get("controls_pos") !== "cards",
-  controls_text: P.get("controls") || "Room Controls" };
+  controls_text: P.get("controls") || "Room Controls", weather_current_only: P.get("wx_current") === "1" };
 let ALARM = DEMO ? (P.get("alarm") || null) : null;   // alarm panel state, e.g. "armed_away"
 let ALARM_ICON = DEMO ? (P.get("alarm_icon") || null) : null;   // icon picked in Configure -> Alarm icons
 
@@ -264,7 +264,8 @@ async function pollSettingsOnce() {
   if (prev.folder !== n.folder) { Photos.queue = []; safe(() => Photos.refreshList().then(() => Photos.show()))(); }
   if (prev.interval !== n.interval) Photos.schedule();
   if (prev.days !== n.days || (!prev.show_calendar && n.show_calendar)) safe(loadAgenda)();
-  if (prev.weather !== n.weather || (!prev.show_weather && n.show_weather)) safe(loadWeather)();
+  if (prev.weather !== n.weather || prev.weather_current_only !== n.weather_current_only ||
+      (!prev.show_weather && n.show_weather)) safe(loadWeather)();
 }
 
 function applyLayout() {
@@ -601,9 +602,9 @@ async function loadWeather() {
     `<div class="now">${wxIcon(w.state)}<div><div class="temp">${num(w.temperature)}°${esc(unit)}</div>` +
     `<div class="cond">${esc(COND[w.state] || w.state)}</div>` +
     (today.temperature != null ? `<div class="hilo">H ${num(today.temperature)}° · L ${num(today.templow)}°</div>` : "") +
-    `</div></div><div class="fc">` +
+    `</div></div>` + (S.weather_current_only ? "" : `<div class="fc">` +
     fc.slice(1, 6).map(f => `<div>${esc(new Date(f.datetime).toLocaleDateString([], { weekday: "short" }))}${wxIcon(f.condition)}` +
-      `<b>${num(f.temperature)}°</b>${f.templow != null ? num(f.templow) + "°" : ""}</div>`).join("") + `</div>`;
+      `<b>${num(f.temperature)}°</b>${f.templow != null ? num(f.templow) + "°" : ""}</div>`).join("") + `</div>`);
   fitAgenda();
 }
 

@@ -7,8 +7,12 @@ from homeassistant.const import EntityCategory, UnitOfInformation
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from homeassistant.helpers.network import NoURLAvailableError, get_url
+
 from .const import ACCESS_PAIRING, DEFAULT_KEY
 from .entity import ScreensaverEntity, screen_keys, tablet_keys
+
+NO_LOCAL_URL = "Set Home Assistant's local network address in Settings > System > Network"
 
 
 def viewer_keys(mgr) -> list[str]:
@@ -20,6 +24,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     mgr = entry.runtime_data
     ents: list[SensorEntity] = [PhotoCount(mgr, key, "photo_count", "Photo count") for key in screen_keys(mgr)]
     ents += [LastSeen(mgr, key, "last_seen", "Last seen") for key in viewer_keys(mgr)]
+    ents += [ScreensaverAddress(mgr, key, "address", "Screensaver address") for key in screen_keys(mgr)]
     ents.append(CacheSize(mgr, DEFAULT_KEY, "cache_size", "Photo cache size"))
     ents.append(RescanStatus(mgr, DEFAULT_KEY, "rescan_status", "Photo rescan status"))
     add(ents)
@@ -59,6 +64,32 @@ class RescanStatus(ScreensaverEntity, SensorEntity):
         r = self.mgr.rescan
         return {"done": r["done"], "total": r["total"], "last_rescan": r["last"].isoformat() if r["last"] else None,
                 "photo_size": self.mgr.photo_size}
+
+
+class ScreensaverAddress(ScreensaverEntity, SensorEntity):
+    """The address to put in Fully Kiosk's screensaver URL, built from HA's local network address (so the real
+    port is used). Pairing mode: the same plain address everywhere. Open mode: each screensaver's own address."""
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_icon = "mdi:link-variant"
+
+    def _address(self) -> str | None:
+        try:
+            base = get_url(self.hass, allow_internal=True, allow_external=False, allow_cloud=False,
+                           prefer_external=False)
+        except NoURLAvailableError:
+            return None
+        url = base.rstrip("/") + "/ha_local_screensaver/"
+        if self.mgr.access != ACCESS_PAIRING and self.key != DEFAULT_KEY:
+            url += f"?screensaver={self.key}"
+        return url
+
+    @property
+    def native_value(self) -> str:
+        return self._address() or NO_LOCAL_URL
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return {"address": self._address()}
 
 
 class CacheSize(ScreensaverEntity, SensorEntity):
