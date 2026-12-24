@@ -15,7 +15,7 @@ NUMBERS = [
     # field, name, min, max, step, unit, mode, icon
     ("photo_interval", "Photo interval", 10, 600, 5, UnitOfTime.SECONDS, NumberMode.BOX, "mdi:timer-outline"),
     ("card_width", "Card width", 20, 50, 1, PERCENTAGE, NumberMode.SLIDER, "mdi:arrow-expand-horizontal"),
-    ("agenda_days", "Calendar days", 1, 14, 1, "days", NumberMode.SLIDER, "mdi:calendar-range"),
+    ("agenda_days", "Calendar range", 1, 14, 1, "days", NumberMode.SLIDER, "mdi:calendar-range"),
     ("photo_edge_fade", "Photo edge fade", 0, PHOTO_LOOK_MAX, 0.5, PERCENTAGE, NumberMode.SLIDER, "mdi:blur"),
     ("photo_corner_radius", "Photo corner radius", 0, PHOTO_LOOK_MAX, 0.5, PERCENTAGE, NumberMode.SLIDER,
      "mdi:rounded-corner"),
@@ -40,6 +40,8 @@ class SettingNumber(ScreensaverEntity, NumberEntity):
         self._attr_native_unit_of_measurement = unit
         self._attr_mode = mode
         self._attr_icon = icon
+        if field == "card_width":
+            self._attr_entity_category = None     # under Controls, with Card side
 
     @property
     def native_value(self) -> float:

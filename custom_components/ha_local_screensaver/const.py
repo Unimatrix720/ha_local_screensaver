@@ -1,13 +1,14 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.4.5"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.4.6"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
 PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text", "time", "datetime"]
 
 DEFAULT_KEY = "default"      # settings key for the "Default Screensaver" device
 TABLET_PREFIX = "tablet:"    # device key of a paired tablet = "tablet:<id>"
 DEFAULT_FOLDER = "Screensaver"
+LOGO_FOLDER = "Screensaver Logos"   # in /media; the Logo source list shows the images in it
 
 # Options stored on the config entry (set in Configure)
 OPT_CALENDARS = "calendars"          # calendars the screensavers may use (each gets a switch)
@@ -87,7 +88,7 @@ DEFAULT_SETTINGS = {
     "controls_text": "",       # empty = "<Screensaver name> Controls" (or "Room Controls" on the Default)
     "clock_weather": False,    # weather icon + current temperature next to the time
     "photo_sync": False,       # every tablet on the screensaver shows the same photo at the same moment
-    "logo_file": "",           # image under /media (PNG/SVG); cached like photos
+    "logo_file": "",           # file name in /media/Screensaver Logos (PNG/SVG); cached like photos
     "logo_size": 7,            # % of screen height
     "logo_backing": "Dark card",
     "message_text": "",        # the quick message (each screensaver its own; the Default's shows everywhere)
@@ -103,20 +104,20 @@ NO_RESET_BUTTON = ("message_text", "message_ends", "message_calendar")   # clear
 # Setting -> the name of its entity, for the "<name> reset" buttons and the reset action
 SETTING_NAMES = {
     "alarm_position": "Alarm position",
-    "agenda_days": "Calendar days",
-    "calendars_on": "Calendar",
+    "agenda_days": "Calendar range",
+    "calendars_on": "Calendar show",
     "calendar_position": "Calendar position",
     "calendar_style": "Calendar style",
     "card_side": "Card side",
     "card_width": "Card width",
-    "clock_24h": "Clock 24-hour",
+    "clock_24h": "Clock time 24-hour",
     "clock_position": "Clock position",
     "clock_style": "Clock style",
     "clock_weather": "Clock weather",
     "controls_position": "Controls position",
     "controls_text": "Controls text",
-    "logo_backing": "Logo backing",
-    "logo_file": "Logo file",
+    "logo_backing": "Logo style",
+    "logo_file": "Logo source",
     "logo_position": "Logo position",
     "logo_size": "Logo size",
     "message_position": "Message position",
@@ -126,8 +127,8 @@ SETTING_NAMES = {
     "photo_folder": "Photo folder",
     "photo_interval": "Photo interval",
     "photo_order": "Photo order",
-    "weather_card": "Weather card",
-    "weather_entity": "Weather entity",
+    "weather_card": "Weather style",
+    "weather_entity": "Weather source",
     "weather_position": "Weather position",
 }
 OFFLINE_DEFAULT = 30          # minutes without a check-in before the offline repair (0 = never)

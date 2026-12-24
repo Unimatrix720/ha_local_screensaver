@@ -13,7 +13,7 @@ from .manager import slugify
 
 SHOW = [
     ("clock_weather", "Clock weather", "mdi:weather-cloudy-clock"),
-    ("clock_24h", "Clock 24-hour", "mdi:hours-24"),
+    ("clock_24h", "Clock time 24-hour", "mdi:hours-24"),
     ("photo_sync", "Photo sync", "mdi:sync"),
 ]
 
@@ -71,7 +71,7 @@ class CalendarSwitch(ScreensaverEntity, SwitchEntity):
 
     def __init__(self, mgr, key, calendar: str, label: str) -> None:
         obj = calendar.split(".", 1)[1]
-        super().__init__(mgr, key, f"calendar_{obj}", f"Calendar {label}")
+        super().__init__(mgr, key, f"calendar_{obj}", f"Calendar show {label}")
         self.calendar = calendar
         # ID from the calendar's entity ID, so renaming the calendar in HA doesn't change it
         self.entity_id = f"switch.{slugify(mgr.device_name(key))}_calendar_{obj}"

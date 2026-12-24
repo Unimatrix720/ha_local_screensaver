@@ -2,6 +2,12 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.4.6
+- **Logo source** pick list: None or an image in `/media/Screensaver Logos` (made at setup; add logos over the Samba share, they show after the next photo rescan). Replaces the Logo file text box; a logo set by path in 0.4.5 is copied into the folder and picked. The Default's Photo share sensor has the folder's share path (`logos_share`). The folder is never offered as a photo folder.
+- **Settings order on the device page.** Each topic's position comes first, then size, source, style and text in the same order: Calendar range (was Calendar days), Calendar show *name* (was Calendar *name*), Clock time 24-hour (was Clock 24-hour), Logo style (was Logo backing), Weather source (was Weather entity), Weather style (was Weather card).
+- **Card side** and **Card width** moved to the Controls section.
+- Existing installs keep their entity IDs (only the names change); new installs get IDs from the new names.
+
 ## 0.4.5
 - **Card positions.** Every item has one position pick list: Not shown, its special place, or 1–7 in the card stack: **Clock position** (Over photo), **Logo position** (Bottom of cards), **Weather position**, **Calendar position**, **Message position**, **Alarm position** (Bottom corner), **Controls position** (Bottom corner). Ties sit in the order Clock, Logo, Weather, Calendar, Message, Alarm, Controls. Card side stays.
   - Replaces Clock visible, Calendar visible, Alarm visible, Controls visible, Card order and Weather card's Off choice. Your settings carry over (e.g. Calendar on top = Calendar 1, Weather 2; Top of cards = Clock 1; Card stack = 7).
