@@ -8,6 +8,7 @@ screensaver picked for it in Home Assistant.
 from __future__ import annotations
 
 import os
+import time
 import re
 from ipaddress import ip_address
 
@@ -127,6 +128,8 @@ class ConfigView(_Base):
             "next": mgr.counter(key, viewer, "next"),
             "alarm": (alarm := mgr.alarm_state(key)),
             "alarm_icon": mgr.alarm_icon(key, alarm),
+            "messages": await mgr.async_messages(key),
+            "now": int(time.time() * 1000),                  # HA's clock, for Photo sync
         }, headers=NO_STORE)
 
 
@@ -169,6 +172,37 @@ class PhotoView(_Base):
         if not path:
             return web.Response(status=404)
         return web.FileResponse(path, headers={"Cache-Control": "private, max-age=3600"})
+
+
+class SyncView(_Base):
+    """Photo sync: the photo every screen on this screensaver shows now and next, and when it changes (HA's clock)."""
+    url = "/api/ha_local_screensaver/sync"
+    name = "api:ha_local_screensaver:sync"
+
+    async def get(self, request: web.Request) -> web.Response:
+        _hass, mgr, who, err = self._guard(request)
+        if err:
+            return err
+        return web.json_response(mgr.sync_state(who[0]), headers=NO_STORE)
+
+
+_LOGO_TYPES = {".png": "image/png", ".svg": "image/svg+xml", ".gif": "image/gif"}
+
+
+class LogoView(_Base):
+    url = "/api/ha_local_screensaver/logo"
+    name = "api:ha_local_screensaver:logo"
+
+    async def get(self, request: web.Request) -> web.StreamResponse:
+        hass, mgr, who, err = self._guard(request)
+        if err:
+            return err
+        path = mgr.logo_path(who[0])
+        if not path:
+            return web.Response(status=404)
+        ctype = _LOGO_TYPES.get(os.path.splitext(path)[1].lower(), "application/octet-stream")
+        return web.FileResponse(path, headers={"Cache-Control": "private, max-age=86400", "Content-Type": ctype,
+                                               "Content-Security-Policy": "script-src 'none'"})
 
 
 class AgendaView(_Base):
@@ -233,5 +267,5 @@ class PairStatusView(_Base):
         return resp
 
 
-ALL_VIEWS = [PageView, ConfigView, ByeView, PhotosView, PhotoView, AgendaView, WeatherView,
+ALL_VIEWS = [PageView, ConfigView, ByeView, PhotosView, PhotoView, SyncView, LogoView, AgendaView, WeatherView,
              PairStartView, PairStatusView]

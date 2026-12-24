@@ -1,4 +1,4 @@
-"""Switches: clock / calendar / alarm / controls visible, clock weather, one per calendar, and nightly rescan."""
+"""Switches: clock weather, 24-hour clock, photo sync, one per calendar, and nightly rescan."""
 from __future__ import annotations
 
 from homeassistant.components.switch import SwitchEntity
@@ -12,10 +12,9 @@ from .entity import ScreensaverEntity, screen_keys
 from .manager import slugify
 
 SHOW = [
-    ("show_clock", "Clock visible", "mdi:clock-digital"),
-    ("show_calendar", "Calendar visible", "mdi:calendar"),
-    ("controls_visible", "Controls visible", "mdi:gesture-tap-button"),
     ("clock_weather", "Clock weather", "mdi:weather-cloudy-clock"),
+    ("clock_24h", "Clock 24-hour", "mdi:hours-24"),
+    ("photo_sync", "Photo sync", "mdi:sync"),
 ]
 
 
@@ -24,8 +23,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     ents: list[SwitchEntity] = []
     for key in screen_keys(mgr):
         ents += [ShowSwitch(mgr, key, f, n, i) for f, n, i in SHOW]
-        if mgr.alarm_panel:
-            ents.append(ShowSwitch(mgr, key, "show_alarm", "Alarm visible", "mdi:shield-home"))
         for cal in mgr.calendars:
             st = hass.states.get(cal)
             label = (st.attributes.get("friendly_name") if st else None) or cal.split(".", 1)[1].replace("_", " ").title()

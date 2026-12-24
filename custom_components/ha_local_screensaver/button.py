@@ -12,7 +12,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import ACCESS_PAIRING, DEFAULT_KEY, SETTING_NAMES, TABLET_PREFIX
+from .const import ACCESS_PAIRING, DEFAULT_KEY, NO_RESET_BUTTON, SETTING_NAMES, TABLET_PREFIX
 from .entity import ScreensaverEntity, screen_keys, tablet_keys
 
 
@@ -40,7 +40,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
         for key in mgr.screensavers:
             own = mgr.shown_overrides(key)
             for field in own:
-                wanted[f"{key}_reset_{field}"] = (key, field)
+                if field not in NO_RESET_BUTTON:
+                    wanted[f"{key}_reset_{field}"] = (key, field)
             if own:
                 wanted[f"{key}_reset_all"] = (key, None)
         new = [ResetButton(mgr, key, field) for uid, (key, field) in wanted.items() if uid not in shown]
@@ -63,6 +64,13 @@ class CounterButton(ScreensaverEntity, ButtonEntity):
         super().__init__(mgr, key, field + "_button", name)
         self._what = field
         self._attr_icon = icon
+
+    @property
+    def available(self) -> bool:
+        """A tablet's Photo next is off while its screensaver has Photo sync on: use the screensaver's."""
+        if self._what == "next" and self.key.startswith(TABLET_PREFIX):
+            return not self.mgr.synced(self.mgr.screen_for_tablet(self.key[len(TABLET_PREFIX):]))
+        return True
 
     async def async_press(self) -> None:
         self.mgr.bump(self.key, self._what)    # the screens act on it at their next check-in (within ~5 s)
