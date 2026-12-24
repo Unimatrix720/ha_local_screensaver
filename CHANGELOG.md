@@ -2,6 +2,13 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.4.4
+- **Repair: a screen is waiting to pair.** In Pairing mode, a screen that has shown its code for more than 5 minutes is listed in Settings → Repairs with its address and how long it has waited. Clears by itself once it's paired, stops asking, or Pairing clear requests is pressed.
+- **Address** sensor on each tablet: the address it last checked in from, updated when it changes (e.g. a new DHCP lease). Attributes `paired_from` and `changed`. Pairing still doesn't depend on the address.
+- **Fully Kiosk Remote Link** sensor on each tablet: `http://ADDRESS:2323` (Fully's Remote Admin). The tablet device's Visit link opens it.
+- With the **Fully Kiosk Browser** integration set up, each paired tablet is matched to its Fully device by address and shows **Connected via** that device. The devices stay separate.
+- Open mode: each screensaver's **Last seen** has an `addresses` attribute with the screens showing it in the last minute.
+
 ## 0.4.3
 - **Photo order** select (Default and every screensaver, follows the Default, with a reset button): **Random** (default), **Sequential, continue** (A to Z; each tablet picks up after the last photo it showed) or **Sequential, from start** (A to Z from the first photo every time the screensaver opens). Sorted by folder path, then name, case-insensitive, with numbers in number order. Photo next follows the order.
 

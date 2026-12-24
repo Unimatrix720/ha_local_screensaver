@@ -63,6 +63,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if mgr.upgraded:
         _rename_entity_ids(dev_reg, ent_reg, entry, before)
 
+    mgr.start_fully_link()                  # tablet devices exist now: link them to their Fully Kiosk devices
     entry.async_on_unload(entry.add_update_listener(_options_updated))
     return True
 

@@ -143,6 +143,10 @@
     "missing_folder": {
       "title": "A screensaver photo folder can't be read",
       "description": "The last photo rescan couldn't read these folders, so the screensavers keep showing the photos they already had (none for a new folder). Check the spelling in Photo folder path, or that the NAS is online, then press Photo rescan.\n\n{folders}"
+    },
+    "pair_waiting": {
+      "title": "A screen is waiting to pair",
+      "description": "These screens have shown a pairing code for more than 5 minutes without being approved:\n\n{screens}\n\nIf it's your tablet, go to Settings, Devices & services, HA Local Screensaver, Configure, Pair a tablet, and enter the code shown on its screen. If you don't know the screen, press Pairing clear requests on the Default Screensaver device. This clears by itself once the screen is paired or stops asking."
     }
   },
   "services": {

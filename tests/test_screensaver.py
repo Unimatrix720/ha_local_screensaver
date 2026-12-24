@@ -941,3 +941,83 @@ async def test_photo_order(hass, media, hass_client_no_auth):
     await hass.services.async_call(DOMAIN, "reset", {"device_id": dev.id, "setting": "photo_order"}, blocking=True)
     await hass.async_block_till_done()
     assert st(hass, "select.screensaver_lobby_photo_order").state == "Sequential, continue"
+
+
+# ---------------------------------------------------------------- 0.4.4 ----------------------------------------------------------------
+async def test_pair_waiting_repair(hass, media):
+    from custom_components.ha_local_screensaver import manager as m
+    entry = await _setup(hass, {"calendars": [], "screensavers": {}, "access": "pairing"})
+    mgr = entry.runtime_data
+    issue = lambda: ir.async_get(hass).async_get_issue(DOMAIN, "pair_waiting")
+    clock = [1000.0]
+    with patch.object(m.time, "monotonic", lambda: clock[0]):
+        req = mgr.pair_start("192.168.1.42")
+        for _ in range(20):                                  # the screen keeps asking every 3 s or so
+            clock[0] += 15
+            assert mgr.pair_collect(req["id"])[0] == "waiting"
+        mgr.check_pair_waiting()
+        assert issue() is None                                # 5 minutes, not more
+        clock[0] += 61
+        mgr.pair_collect(req["id"]); mgr.check_pair_waiting()
+        assert issue().translation_key == "pair_waiting"
+        assert issue().translation_placeholders["screens"] == "- 192.168.1.42, waiting 6 minutes"
+        req = mgr.pair_start("192.168.1.42")                  # same screen asks again: keeps its wait time
+        clock[0] += 120
+        mgr.pair_collect(req["id"]); mgr.check_pair_waiting()
+        assert issue().translation_placeholders["screens"] == "- 192.168.1.42, waiting 8 minutes"
+        await _call(hass, "button", "press", "button.default_screensaver_pairing_clear_requests")
+        assert issue() is None
+        # stops asking (screen closed): its request expires and the repair goes
+        req = mgr.pair_start("192.168.1.43")
+        clock[0] += 400
+        mgr.check_pair_waiting()
+        assert issue() is None and mgr.pending_list() == []
+
+
+async def test_tablet_address_and_fully_link(hass, media, hass_client_no_auth):
+    entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}, "access": "pairing"})
+    client = await hass_client_no_auth()
+    await _pair(hass, entry, client, "Lobby Door", "lobby")
+    mgr = entry.runtime_data
+    T = "tablet_lobby_door"
+    assert st(hass, f"sensor.{T}_address").state == "127.0.0.1"
+    assert st(hass, f"sensor.{T}_address").attributes["paired_from"] == "127.0.0.1"
+    assert st(hass, f"sensor.{T}_fully_kiosk_remote_link").state == "http://127.0.0.1:2323"
+    dev_reg = dr.async_get(hass)
+    ours = lambda: dev_reg.async_get_device(identifiers={(DOMAIN, "tablet:lobby_door")})
+    assert ours().configuration_url == "http://127.0.0.1:2323" and ours().via_device_id is None
+    # a new DHCP lease: the address follows, pairing is untouched
+    mgr.seen("tablet:lobby_door", "192.168.1.50"); await hass.async_block_till_done()
+    s = st(hass, f"sensor.{T}_address")
+    assert s.state == "192.168.1.50" and s.attributes["paired_from"] == "127.0.0.1" and s.attributes["changed"]
+    # the Fully Kiosk Browser integration has a device at that address: linked, devices kept separate
+    fully_entry = MockConfigEntry(domain="fully_kiosk", data={"host": "192.168.1.50", "ssl": False})
+    fully_entry.add_to_hass(hass)
+    fdev = dev_reg.async_get_or_create(config_entry_id=fully_entry.entry_id, identifiers={("fully_kiosk", "abc123")},
+                                       name="Lobby Tab S6", configuration_url="http://192.168.1.50:2323")
+    await hass.async_block_till_done()
+    assert ours().via_device_id == fdev.id and ours().id != fdev.id
+    assert ours().configuration_url == "http://192.168.1.50:2323"
+    assert st(hass, f"sensor.{T}_fully_kiosk_remote_link").attributes["fully_device"] == "Lobby Tab S6"
+    assert dev_reg.async_get(fdev.id).name == "Lobby Tab S6"                    # Fully's device keeps its name
+    # tablet moves to another address Fully doesn't know: link cleared
+    mgr.seen("tablet:lobby_door", "192.168.1.77"); await hass.async_block_till_done()
+    assert ours().via_device_id is None
+    assert st(hass, f"sensor.{T}_fully_kiosk_remote_link").state == "http://192.168.1.77:2323"
+    # Fully learns the new address (it keeps its own device link current): linked again
+    dev_reg.async_update_device(fdev.id, configuration_url="http://192.168.1.77:2323"); await hass.async_block_till_done()
+    assert ours().via_device_id == fdev.id
+
+
+async def test_open_mode_addresses(hass, media):
+    from datetime import timedelta
+    from homeassistant.util import dt as dt_util
+    entry = await _setup(hass, {"calendars": [], "screensavers": {"gallery_1": "Gallery 1"}})
+    mgr = entry.runtime_data
+    mgr.seen("gallery_1", "192.168.1.57"); mgr.seen("gallery_1", "192.168.1.42"); await hass.async_block_till_done()
+    s = st(hass, "sensor.screensaver_gallery_1_last_seen")
+    assert s.attributes["addresses"] == "192.168.1.42, 192.168.1.57"
+    mgr.status["gallery_1"]["addresses"]["192.168.1.57"] -= timedelta(seconds=61)   # stopped showing it
+    mgr._check_showing(); await hass.async_block_till_done()
+    assert st(hass, "sensor.screensaver_gallery_1_last_seen").attributes["addresses"] == "192.168.1.42"
+    assert st(hass, "sensor.screensaver_gallery_1_address") is None             # Address is for paired tablets
