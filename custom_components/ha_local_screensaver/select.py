@@ -9,9 +9,9 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import (BACKGROUND, BOARD_EMPTY, BOARD_FILL, CALENDAR_STYLE, CARD_LOOK, CARD_SIDE, CLOCK_STYLE, DEFAULT_KEY,
+from .const import (BACKGROUND, BOARD_EMPTY, BOARD_STYLE, CALENDAR_STYLE, CARD_LOOK, CARD_SIDE, CLOCK_STYLE, DEFAULT_KEY,
                     IMAGES_FOLDER, LOGO_BACKING, MESSAGE_ALIGN, MESSAGE_FONTS, MESSAGE_SIZE, NO_CALENDAR, NO_WEATHER,
-                    NOT_SHOWN, PHOTO_ORDER, POSITIONS, STACK_NUMBERS, TABLET_PREFIX, WEATHER_CARD)
+                    NOT_SHOWN, PHOTO_ORDER, POSITIONS, SAME_AS_TITLE, STACK_NUMBERS, TABLET_PREFIX, WEATHER_CARD)
 from .manager import IMG_PREFIX
 from .entity import ScreensaverEntity, screen_keys, tablet_keys
 
@@ -21,9 +21,10 @@ FIXED = [
     ("calendar_style", "Calendar style", CALENDAR_STYLE, "mdi:calendar-clock"),
     ("photo_order", "Photo order", PHOTO_ORDER, "mdi:sort-alphabetical-ascending"),
     ("logo_backing", "Logo style", LOGO_BACKING, "mdi:image-filter-black-white"),
-    ("board_fill", "Background fill", BOARD_FILL, "mdi:gradient-horizontal"),
+    ("board_style", "Background style", BOARD_STYLE, "mdi:gradient-horizontal"),
     ("board_empty", "Message when none", BOARD_EMPTY, "mdi:message-off-outline"),
-    ("message_font", "Message font", list(MESSAGE_FONTS), "mdi:format-font"),
+    ("message_font", "Message title font", list(MESSAGE_FONTS), "mdi:format-font"),
+    ("message_content_font", "Message content font", [SAME_AS_TITLE] + list(MESSAGE_FONTS), "mdi:format-font"),
     ("message_size", "Message size", MESSAGE_SIZE, "mdi:format-size"),
     ("message_align", "Message align", MESSAGE_ALIGN, "mdi:format-align-center"),
 ]

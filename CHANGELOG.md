@@ -2,6 +2,13 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.4.9
+- **Color wheels.** **Background color 1**, **Background color 2** and **Message color** are now lights (Configuration section), so HA shows its color wheel. Background color 2 off = one color. Replaces the 0.4.8 color text boxes.
+- **Background style**: Radial (default), Top to bottom, Diagonal or Solid, replacing Background fill. One color: the 0.4.8 shading (Radial looks exactly as before). Two colors: color 1 to color 2.
+- **Message title** and **Message content** for the quick message, and **Message default title** / **Message default content**, replacing the `|` split (0.4.8 text with `|` is split on upgrade). Either line alone works.
+- **Message content font** (Same as title by default); Message font is now **Message title font**.
+- Calendar message descriptions: formatting from Google removed, line breaks kept, up to 500 characters.
+
 ## 0.4.8
 - **Message board.** New **Background** pick list: Photos (default), **Message board** (the active messages large and centered in place of the photos; several take turns with dots) or **Solid color** (no photos).
 - **Message font**: Standard or one of 10 bundled fonts (Great Vibes, Dancing Script, Playfair Display, Tinos, Lora, Montserrat, Inter, Comic Neue, Bebas Neue, Caveat), also used in the message card. **Message size**, **Message align**, **Message color**, **Message rotate**. Long messages shrink to fit.

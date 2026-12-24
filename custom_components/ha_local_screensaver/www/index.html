@@ -184,7 +184,9 @@
   #bdots { display: flex; gap: .8vh; justify-content: center; margin-top: 2.4vh; }
   #bdots i { width: 1.1vh; height: 1.1vh; border-radius: 50%; background: currentColor; opacity: .35; }
   #bdots i.on { opacity: 1; }
-  #msg .mt, #msg .ms { font-family: var(--mfont, inherit); }
+  #msg .mt { font-family: var(--mfont, inherit); }
+  /* Content: its own font (Message content font), or the title's; calendar descriptions keep their line breaks */
+  #msg .ms, #bmsg .bs { font-family: var(--cfont, var(--mfont, inherit)); white-space: pre-line; }
   /* On a light board the clock over the photo takes the message color, without its dark shadow */
   .ink #clockzone #clock { color: var(--btext); text-shadow: none; background: none; backdrop-filter: none;
     -webkit-backdrop-filter: none; }
@@ -226,7 +228,7 @@
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.4.8";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.4.9";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const SCREEN = (P.get("screensaver") || P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
@@ -322,7 +324,9 @@ const DEMO_S = { card_side: P.get("side") === "left" ? "left" : "right", show_cl
   order: demoOrder(), calendar_style: P.get("cal_style") || "agenda", screen_label: P.get("room") || "",
   clock_24h: P.get("h24") === "1", photo_sync: false, show_message: P.get("bg") !== "board",
   background: P.get("bg") || "photos", card_look: P.get("look") || "dark", message_font: P.get("font") || "",
-  board: { fill: P.get("fill") || "gradient", color: "#" + (P.get("bcolor") || "1f3350"),
+  content_font: P.get("cfont") === null ? null : P.get("cfont"),
+  board: { style: P.get("bstyle") || "radial", color: "#" + (P.get("bcolor") || "1f3350"),
+    color2: P.get("bcolor2") ? "#" + P.get("bcolor2") : null,
     text_color: "#" + (P.get("tcolor") || "ffffff"), size: +(P.get("msize") || 2), align: P.get("malign") || "center",
     rotate: +(P.get("rotate") || 10), empty: P.get("empty") || "frame",
     default: P.get("default") ? (([text, sub]) => ({ text, sub: sub || "" }))(P.get("default").split("~")) : null,
@@ -411,7 +415,7 @@ function renderMessages(on) {
   const el = $("msg");
   el.classList.toggle("hidden", !on);
   if (!on) { msgShown = ""; return; }
-  const html = MESSAGES.map(m => `<div class="m"><div class="mt">${esc(m.text)}</div>` +
+  const html = MESSAGES.map(m => `<div class="m">` + (m.text ? `<div class="mt">${esc(m.text)}</div>` : "") +
     (m.sub ? `<div class="ms">${esc(m.sub)}</div>` : "") + `</div>`).join("");
   if (html !== msgShown) { el.innerHTML = html; msgShown = html; }
 }
@@ -436,9 +440,14 @@ function renderLogo(cardsShown) {
 /* ---------------- Background: Message board (messages big in the photo area) or Solid color ---------------- */
 const NO_BOLD = { "great-vibes": 1, "bebas-neue": 1 };          // fonts that only come in one weight
 const fontsAdded = {};
-function useFont(stem) {
+/* Title font (--mfont) and content font (--cfont). stem "" = Standard (the tablet's font); content null = as title */
+function useFont(stem, prop) {
   const root = document.documentElement.style;
-  if (!stem) { root.removeProperty("--mfont"); return; }
+  if (stem === null) { root.removeProperty(prop); return; }
+  if (!stem) {
+    if (prop === "--mfont") root.removeProperty(prop); else root.setProperty(prop, 'Roboto, "Segoe UI", sans-serif');
+    return;
+  }
   const fam = "msg-" + stem;
   if (!fontsAdded[stem]) {                            // fetched once from HA, then kept by the tablet
     fontsAdded[stem] = true;
@@ -450,25 +459,33 @@ function useFont(stem) {
     if (document.fonts) Promise.all([400].concat(NO_BOLD[stem] ? [] : [700]).map(w => document.fonts.load(`${w} 1em "${fam}"`)))
       .then(() => Board.fit()).catch(() => {});
   }
-  root.setProperty("--mfont", `"${fam}", Roboto, "Segoe UI", sans-serif`);
+  root.setProperty(prop, `"${fam}", Roboto, "Segoe UI", sans-serif`);
 }
 const luminance = c => [1, 3, 5].reduce((a, i, k) => a + [.2126, .7152, .0722][k] * parseInt(c.substr(i, 2), 16) / 255, 0);
 const isLight = c => /^#[0-9a-f]{6}$/i.test(c || "") && luminance(c) > .6;
+/* Background style: Solid, Radial, Top to bottom or Diagonal. With Background color 2 off, the gradients shade
+   color 1 lighter to darker (Radial = the 0.4.8 look); with it on, they go from color 1 to color 2. */
 function boardFill(B) {
-  if (B.fill === "solid") return B.color;
-  return isLight(B.color) ? `radial-gradient(ellipse at 50% 42%, ${lighten(B.color, .35)}, ${darken(B.color, .1)})`
-    : `radial-gradient(ellipse at 50% 42%, ${lighten(B.color, .1)}, ${darken(B.color, .45)})`;
+  if (B.style === "solid") return B.color;
+  const [a, b] = B.color2 ? [B.color, B.color2]
+    : isLight(B.color) ? [lighten(B.color, .35), darken(B.color, .1)] : [lighten(B.color, .1), darken(B.color, .45)];
+  if (B.style === "vertical") return `linear-gradient(180deg, ${a}, ${b})`;
+  if (B.style === "diagonal") return `linear-gradient(135deg, ${a}, ${b})`;
+  return `radial-gradient(ellipse at 50% 42%, ${a}, ${b})`;
 }
+/* Light board: both colors (or the one) are light, so the clock goes dark */
+const boardLight = B => isLight(B.color) && (!B.color2 || isLight(B.color2) || B.style === "solid");
 let wasFilled = false;
 function renderBackground() {
   const b = document.body.classList, B = S.board || {}, mode = Board.mode();
   const fill = S.background === "solid" || (S.background === "board" && mode !== "photos");
   b.toggle("bgfill", fill);
   document.body.style.background = fill ? boardFill(B) : "";
-  b.toggle("ink", fill && isLight(B.color));
+  b.toggle("ink", fill && boardLight(B));
   b.toggle("lightcards", S.card_look === "light");
   document.documentElement.style.setProperty("--btext", B.text_color || "#fff");
-  useFont(S.message_font);
+  useFont(S.message_font || "", "--mfont");
+  useFont(S.content_font === undefined ? null : S.content_font, "--cfont");
   Board.render(mode);
   if (wasFilled && !fill) safe(() => Photos.show())();          // back to photos: show one right away
   wasFilled = fill;
@@ -496,7 +513,7 @@ const Board = {
     this.img("bhdr", B.header, "header", mode === "frame" ? 2 : 1);   // alone in the middle: twice the size
     this.img("bftr", B.footer, "footer", 1);
     const items = mode === "msgs" ? MESSAGES : mode === "default" ? [B.default] : [];
-    const key = JSON.stringify([items, B.size, B.rotate, S.message_font]);
+    const key = JSON.stringify([items, B.size, B.rotate, S.message_font, S.content_font]);
     if (key === this.key) { this.fit(); return; }
     this.key = key; this.items = items;
     if (this.idx >= items.length) this.idx = 0;
@@ -518,8 +535,9 @@ const Board = {
     const put = () => {
       const fs = [6.5, 8.5, 11, 14][B.size] || 11, stem = S.message_font;
       const w = !stem ? 500 : NO_BOLD[stem] ? 400 : 700;
-      el.innerHTML = m ? `<div class="bt" data-fs="${fs}" style="font-weight:${w}">${esc(m.text)}</div>` +
-        (m.sub ? `<div class="bs" data-fs="${Math.max(2.4, fs * .42)}">${esc(m.sub)}</div>` : "") : "";
+      // Content alone (no title) shows a little bigger than under a title
+      el.innerHTML = m ? (m.text ? `<div class="bt" data-fs="${fs}" style="font-weight:${w}">${esc(m.text)}</div>` : "") +
+        (m.sub ? `<div class="bs" data-fs="${Math.max(2.4, fs * (m.text ? .42 : .6))}">${esc(m.sub)}</div>` : "") : "";
       $("bdots").innerHTML = this.items.length > 1
         ? this.items.map((_, i) => `<i class="${i === this.idx ? "on" : ""}"></i>`).join("") : "";
       this.fit();
