@@ -1,4 +1,5 @@
-"""Number settings: photo interval, card width, calendar days, photo edge fade, photo corner radius, logo size, and
+"""Number settings: photo interval, card width, calendar days, photo edge fade, photo corner radius, logo size, message
+rotate, message header and footer size, and
 each screen's Offline repair after."""
 from __future__ import annotations
 
@@ -20,6 +21,9 @@ NUMBERS = [
     ("photo_corner_radius", "Photo corner radius", 0, PHOTO_LOOK_MAX, 0.5, PERCENTAGE, NumberMode.SLIDER,
      "mdi:rounded-corner"),
     ("logo_size", "Logo size", 3, 20, 0.5, PERCENTAGE, NumberMode.SLIDER, "mdi:resize"),
+    ("message_rotate", "Message rotate", 3, 120, 1, UnitOfTime.SECONDS, NumberMode.BOX, "mdi:rotate-right"),
+    ("header_size", "Message header size", 3, 40, 0.5, PERCENTAGE, NumberMode.SLIDER, "mdi:arrow-expand-vertical"),
+    ("footer_size", "Message footer size", 3, 30, 0.5, PERCENTAGE, NumberMode.SLIDER, "mdi:arrow-expand-vertical"),
 ]
 
 

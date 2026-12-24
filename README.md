@@ -1,6 +1,6 @@
 # HA Local Screensaver
 
-**Version 0.4.7**
+**Version 0.4.8**
 
 A free, local screensaver for wall tablets running Fully Kiosk Browser. It shows rotating photos, a clock, the weather and a calendar agenda. Every setting is a Home Assistant entity, so you can change it from a dashboard or an automation.
 
@@ -137,6 +137,24 @@ Every item on the screen has one **position** pick list: **Not shown**, its spec
 - No message active = no message card.
 - Message settings aren't "followed": they're cleared, not reset, and Reset all to default keeps them.
 
+## Message board
+
+For a screen that shows a message instead of photos (a venue's welcome sign, a reception board).
+
+![Message board](docs/message_board.png)
+
+- **Background**: **Photos** (default), **Message board**, or **Solid color**.
+  - **Message board**: the photo area shows the active messages large and centered, in the space next to the cards. Several messages take turns (**Message rotate**, default 10 s), with dots showing which one. The message card is left out, since the board shows them, and Message position doesn't matter.
+  - **Solid color**: no photos, just the background color behind the cards. Messages stay in the card.
+- **Background color** (a #hex code such as `#1f3350`, or a name: white, black, navy, cream, red, gold, charcoal, teal…) and **Background fill**: Gradient (soft light in the middle) or Solid.
+- **Message font**: Standard (the tablet's own font) or one of 10 fonts that come with the integration: Great Vibes, Dancing Script, Playfair Display, Tinos (Times look), Lora, Montserrat, Inter, Comic Neue (Comic Sans look), Bebas Neue, Caveat. Nothing to install on the tablet; it fetches the one in use from HA and keeps it. The font is also used in the message card.
+- **Message size** (Small, Medium, Large, Extra large), **Message align** (Center, Left, Right) and **Message color**. A long message shrinks to fit.
+- A quick message can have a second, smaller line: `Welcome | Please check in at the front desk`. Calendar messages use the event's description for that line.
+- **Message header** and **Message footer**: images from **`/media/Screensaver Images`** (made at setup; `images_share` on the Default's Photo share sensor), shown above and below the message, each with its own size. Resized and cached like logos.
+- **Message when none**: what the board shows with no active message: **Header and footer only** (the header twice as big in the middle), **Photos** (back to the photos until a message comes in), or **Default message** (**Message default**, with `|` for a second line).
+- On a light background color, the clock over the photo takes the message color, without its dark shadow.
+- **Card look**: **Dark** (default) or **Light** (light glass with dark text), for every card on the screensaver. The Controls button stays dark.
+
 ## Logo
 
 - Put logos in **`/media/Screensaver Logos`** (made at setup; over the Samba share it's `\\homeassistant.local\media\Screensaver Logos`, also in the Default's Photo share sensor as `logos_share`). A PNG with a see-through background or an SVG works best.
@@ -191,11 +209,22 @@ Change it under **Configure → Access**.
 | Clock weather | Default, screensavers | Weather icon and current temperature next to the time (off by default) |
 | Controls position | Default, screensavers | Not shown (default), Bottom corner (next to the alarm, toward the middle), or 1–7 |
 | Controls text | Default, screensavers | What the button says (up to 40 characters). Empty = "*Screensaver name* Controls" ("Room Controls" on the Default) |
+| Background color | Default, screensavers | The board's / solid color's color: #hex or a name (white, navy, cream, red, gold…). Default `#1f3350` |
+| Background fill | Default, screensavers | Gradient (default) or Solid |
 | Logo position | Default, screensavers | Not shown (default), Bottom of cards (under the stack, at the screen's outer edge), or 1–7 |
 | Logo size | Default, screensavers | Height of the logo, 3–20 % of the screen (default 7 %). Never stretched |
 | Logo source | Default, screensavers | None, or an image in `/media/Screensaver Logos`. Attributes `found` and `error` (why a logo can't be shown) |
 | Logo style | Default, screensavers | None, Shadow, Darker shadow, Glow (the clock's looks, no card), Dark card (default), or Light card (for dark logos) |
+| Message align | Default, screensavers | Center (default), Left or Right (Message board) |
+| Message color | Default, screensavers | Text color on the Message board (#hex or a name, default white) |
+| Message default | Default, screensavers | What the board shows when Message when none is Default message (a `\|` starts a smaller second line) |
+| Message font | Default, screensavers | Standard (default) or one of the 10 bundled fonts; used on the board and in the message card |
+| Message footer / Message header | Default, screensavers | None, or an image in `/media/Screensaver Images`, below / above the message. Attributes `found`, `error` |
+| Message footer size / Message header size | Default, screensavers | Height, % of the screen (footer 6 %, header 12 % by default) |
 | Message position | Default, screensavers | Not shown or 1–7 (default 3). The card only shows while a message is active |
+| Message rotate | Default, screensavers | Seconds each message shows when several are active (3–120, default 10) |
+| Message size | Default, screensavers | Small, Medium, Large (default) or Extra large; long messages shrink to fit |
+| Message when none | Default, screensavers | Header and footer only (default), Photos, or Default message |
 | Offline repair after | tablets (Open mode: screensavers) | Minutes without a check-in before Settings → Repairs lists the screen (default 30, 0 = never) |
 | Pairing clear requests | Default (Pairing only) | Throws away every waiting pairing request |
 | Pairing unpair | tablets | Revokes the tablet's pairing right away |
@@ -211,6 +240,8 @@ Change it under **Configure → Access**.
 | Weather source | Default, screensavers | Which weather entity to use (filled in when HA has exactly one) |
 | Weather style | Default, screensavers | Current and forecast (default), Current, or Forecast |
 | **Controls** | | |
+| Background | Default, screensavers | Photos (default), Message board (messages big instead of photos), or Solid color |
+| Card look | Default, screensavers | Dark (default) or Light glass cards |
 | Card side | Default, screensavers | Right or Left |
 | Card width | Default, screensavers | Width of the card column (20–50 %) |
 | Message calendar | Default, screensavers | A calendar (Google, Outlook, Local Calendar…) whose current events show as messages |
@@ -234,7 +265,7 @@ Change it under **Configure → Access**.
 | Screensaver address | Default, screensavers | The address to put in Fully's screensaver URL, built from HA's local network address (Settings → System → Network). Open mode: each screensaver's own address; Pairing mode: the plain address. Also in the `address` attribute |
 | Photo rescan status | Default | Rescan progress: Idle, Scanning folders, Resizing 120 of 900, or Waiting for photo folder |
 
-Names start with their topic (Alarm, Calendar, Card, Clock, Controls, Logo, Message, Pairing, Photo, Weather) so each group sits together on the device page. Within a topic the position comes first, then size, source (what it shows), style (how it looks) and text, in the same order everywhere.
+Names start with their topic (Alarm, Background, Calendar, Card, Clock, Controls, Logo, Message, Pairing, Photo, Weather) so each group sits together on the device page. Within a topic the position comes first, then size, source (what it shows), style (how it looks) and text, in the same order everywhere.
 
 To show an alarm, go to **Configure → Alarm** and pick the panel. The next screen lets you choose an icon for each mode that panel has (Automatic keeps the standard icon). Leave the panel empty to turn the alarm off everywhere.
 

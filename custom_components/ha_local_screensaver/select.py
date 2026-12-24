@@ -1,5 +1,6 @@
-"""Select settings: positions of every item, card side, clock style, weather card, calendar style, photo order, logo
-backing, message calendar, weather, photo folder, and each tablet's screensaver."""
+"""Select settings: positions of every item, card side and look, clock style, weather card, calendar style, photo
+order, logo backing, background and the Message board's font, size, alignment, header and footer, message calendar,
+weather, photo folder, and each tablet's screensaver."""
 from __future__ import annotations
 
 from homeassistant.components.select import SelectEntity
@@ -8,8 +9,10 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import (CALENDAR_STYLE, CARD_SIDE, CLOCK_STYLE, DEFAULT_KEY, LOGO_BACKING, NO_CALENDAR, NO_WEATHER,
+from .const import (BACKGROUND, BOARD_EMPTY, BOARD_FILL, CALENDAR_STYLE, CARD_LOOK, CARD_SIDE, CLOCK_STYLE, DEFAULT_KEY,
+                    IMAGES_FOLDER, LOGO_BACKING, MESSAGE_ALIGN, MESSAGE_FONTS, MESSAGE_SIZE, NO_CALENDAR, NO_WEATHER,
                     NOT_SHOWN, PHOTO_ORDER, POSITIONS, STACK_NUMBERS, TABLET_PREFIX, WEATHER_CARD)
+from .manager import IMG_PREFIX
 from .entity import ScreensaverEntity, screen_keys, tablet_keys
 
 FIXED = [
@@ -18,6 +21,16 @@ FIXED = [
     ("calendar_style", "Calendar style", CALENDAR_STYLE, "mdi:calendar-clock"),
     ("photo_order", "Photo order", PHOTO_ORDER, "mdi:sort-alphabetical-ascending"),
     ("logo_backing", "Logo style", LOGO_BACKING, "mdi:image-filter-black-white"),
+    ("board_fill", "Background fill", BOARD_FILL, "mdi:gradient-horizontal"),
+    ("board_empty", "Message when none", BOARD_EMPTY, "mdi:message-off-outline"),
+    ("message_font", "Message font", list(MESSAGE_FONTS), "mdi:format-font"),
+    ("message_size", "Message size", MESSAGE_SIZE, "mdi:format-size"),
+    ("message_align", "Message align", MESSAGE_ALIGN, "mdi:format-align-center"),
+]
+CONTROLS = [   # under Controls (no category): what staff change most
+    ("card_side", "Card side", CARD_SIDE, "mdi:view-split-vertical"),
+    ("card_look", "Card look", CARD_LOOK, "mdi:invert-colors"),
+    ("background", "Background", BACKGROUND, "mdi:image-text"),
 ]
 
 
@@ -26,7 +39,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     ents: list[SelectEntity] = []
     for key in screen_keys(mgr):
         ents += [FixedSelect(mgr, key, f, n, o, i) for f, n, o, i in FIXED]
-        ents.append(CardSideSelect(mgr, key, "card_side", "Card side", CARD_SIDE, "mdi:view-split-vertical"))
+        ents += [CardSideSelect(mgr, key, f, n, o, i) for f, n, o, i in CONTROLS]
         for field, (name, special, icon) in POSITIONS.items():
             if field == "alarm_position" and not mgr.alarm_panel:
                 continue                                   # only once an alarm panel is set in Configure -> Alarm
@@ -35,6 +48,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
         ents += [WeatherSelect(mgr, key, "weather_entity", "Weather source"),
                  FolderSelect(mgr, key, "photo_folder", "Photo folder"),
                  LogoSelect(mgr, key, "logo_source", "Logo source"),
+                 ImageSelect(mgr, key, "header_file", "Message header"),
+                 ImageSelect(mgr, key, "footer_file", "Message footer"),
                  MessageCalendarSelect(mgr, key, "message_calendar", "Message calendar")]
     ents += [TabletScreensaverSelect(mgr, key, "screensaver", "Screensaver") for key in tablet_keys(mgr)]
     add(ents)
@@ -57,7 +72,7 @@ class FixedSelect(ScreensaverEntity, SelectEntity):
 
 
 class CardSideSelect(FixedSelect):
-    """Card side sits under Controls (with Card width)."""
+    """Card side, Card look and Background sit under Controls (with Card width)."""
     _attr_entity_category = None
 
 
@@ -90,6 +105,37 @@ class LogoSelect(ScreensaverEntity, SelectEntity):
 
     async def async_select_option(self, option: str) -> None:
         self.mgr.set(self.key, "logo_file", "" if option == NO_CALENDAR else option)
+
+
+class ImageSelect(ScreensaverEntity, SelectEntity):
+    """Message header / footer: None or an image in /media/Screensaver Images (shown on the Message board above /
+    below the message; a new file shows after the next photo rescan)."""
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_icon = "mdi:image-area"
+
+    @property
+    def options(self) -> list[str]:
+        opts = [NO_CALENDAR] + list(self.mgr.image_files)
+        cur = self.mgr.get(self.key, self.field)
+        if cur and cur not in opts:
+            opts.append(cur)
+        return opts
+
+    @property
+    def current_option(self) -> str | None:
+        return self.mgr.get(self.key, self.field) or NO_CALENDAR
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        cur = self.mgr.get(self.key, self.field)
+        found = bool(cur and cur in self.mgr.image_files)
+        err = self.mgr.logo_errors.get(IMG_PREFIX + cur) if cur else None
+        if cur and not found:
+            err = err or f"file not found in {IMAGES_FOLDER}"
+        return {"found": found and not err, "error": err}
+
+    async def async_select_option(self, option: str) -> None:
+        self.mgr.set(self.key, self.field, "" if option == NO_CALENDAR else option)
 
 
 class WeatherSelect(ScreensaverEntity, SelectEntity):

@@ -2,6 +2,16 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.4.8
+- **Message board.** New **Background** pick list: Photos (default), **Message board** (the active messages large and centered in place of the photos; several take turns with dots) or **Solid color** (no photos).
+- **Message font**: Standard or one of 10 bundled fonts (Great Vibes, Dancing Script, Playfair Display, Tinos, Lora, Montserrat, Inter, Comic Neue, Bebas Neue, Caveat), also used in the message card. **Message size**, **Message align**, **Message color**, **Message rotate**. Long messages shrink to fit.
+- **Background color** (#hex or a name) and **Background fill** (Gradient or Solid).
+- **Message header** and **Message footer** images from the new `/media/Screensaver Images` folder, with sizes; cached like logos. The Default's Photo share sensor has `images_share`.
+- **Message when none**: Header and footer only, Photos, or **Message default**.
+- A quick message can have a smaller second line: `Big line | small line`.
+- On a light background color the clock over the photo takes the message color, without its shadow.
+- **Card look**: Dark (default) or Light glass cards.
+
 ## 0.4.7
 - **Large logos work.** Bitmap logos are shrunk into the cache to fit 2400 × 800 px (shape and transparency kept). Very large images (print artwork) are allowed, big JPEGs are decoded at a reduced size, and CMYK, palette and 16-bit images are converted. SVGs are used as they are.
 - **Logo style: Shadow, Darker shadow, Glow** — the clock's looks on the logo itself, with no card. Logo style is now None, Shadow, Darker shadow, Glow, Dark card or Light card.

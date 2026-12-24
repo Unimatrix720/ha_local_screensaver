@@ -14,6 +14,12 @@ reset:
           options:
             - label: Alarm position
               value: alarm_position
+            - label: Background
+              value: background
+            - label: Background color
+              value: board_color
+            - label: Background fill
+              value: board_fill
             - label: Calendar position
               value: calendar_position
             - label: Calendar range
@@ -22,6 +28,8 @@ reset:
               value: calendars_on
             - label: Calendar style
               value: calendar_style
+            - label: Card look
+              value: card_look
             - label: Card side
               value: card_side
             - label: Card width
@@ -46,8 +54,30 @@ reset:
               value: logo_file
             - label: Logo style
               value: logo_backing
+            - label: Message align
+              value: message_align
+            - label: Message color
+              value: message_color
+            - label: Message default
+              value: board_default
+            - label: Message font
+              value: message_font
+            - label: Message footer
+              value: footer_file
+            - label: Message footer size
+              value: footer_size
+            - label: Message header
+              value: header_file
+            - label: Message header size
+              value: header_size
             - label: Message position
               value: message_position
+            - label: Message rotate
+              value: message_rotate
+            - label: Message size
+              value: message_size
+            - label: Message when none
+              value: board_empty
             - label: Photo corner radius
               value: photo_corner_radius
             - label: Photo edge fade

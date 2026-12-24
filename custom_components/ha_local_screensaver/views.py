@@ -19,7 +19,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.network import is_cloud_connection
 from homeassistant.util.network import is_local
 
-from .const import ACCESS_PAIRING, COOKIE_MAX_AGE, DEFAULT_KEY, DOMAIN, VERSION
+from .const import ACCESS_PAIRING, COOKIE_MAX_AGE, DEFAULT_KEY, DOMAIN, MESSAGE_FONTS, VERSION
 from .manager import DataUnavailable, tablet_key
 
 NO_STORE = {"Cache-Control": "no-store, max-age=0"}
@@ -205,6 +205,41 @@ class LogoView(_Base):
                                                "Content-Security-Policy": "script-src 'none'"})
 
 
+class ImageView(_Base):
+    """The Message board's header or footer image (?which=header or footer)."""
+    url = "/api/ha_local_screensaver/image"
+    name = "api:ha_local_screensaver:image"
+
+    async def get(self, request: web.Request) -> web.StreamResponse:
+        _hass, mgr, who, err = self._guard(request)
+        if err:
+            return err
+        path = mgr.image_path(who[0], request.query.get("which", ""))
+        if not path:
+            return web.Response(status=404)
+        ctype = _LOGO_TYPES.get(os.path.splitext(path)[1].lower(), "application/octet-stream")
+        return web.FileResponse(path, headers={"Cache-Control": "private, max-age=86400", "Content-Type": ctype,
+                                               "Content-Security-Policy": "script-src 'none'"})
+
+
+_FONT_FILES = {f"{stem}{weight}.woff2" for stem in MESSAGE_FONTS.values() if stem for weight in ("", "-700")}
+
+
+class FontView(_Base):
+    """The Message fonts, bundled with the integration (www/fonts). The tablet keeps a copy."""
+    url = "/ha_local_screensaver/fonts/{file}"
+    name = "ha_local_screensaver:fonts"
+
+    async def get(self, request: web.Request, file: str) -> web.StreamResponse:
+        _hass, _mgr, _who, err = self._guard(request, data=False)
+        if err:
+            return err
+        path = os.path.join(os.path.dirname(__file__), "www", "fonts", file)
+        if file not in _FONT_FILES or not os.path.isfile(path):
+            return web.Response(status=404)
+        return web.FileResponse(path, headers={"Cache-Control": "public, max-age=2592000", "Content-Type": "font/woff2"})
+
+
 class AgendaView(_Base):
     url = "/api/ha_local_screensaver/agenda"
     name = "api:ha_local_screensaver:agenda"
@@ -267,5 +302,5 @@ class PairStatusView(_Base):
         return resp
 
 
-ALL_VIEWS = [PageView, ConfigView, ByeView, PhotosView, PhotoView, SyncView, LogoView, AgendaView, WeatherView,
-             PairStartView, PairStatusView]
+ALL_VIEWS = [PageView, ConfigView, ByeView, PhotosView, PhotoView, SyncView, LogoView, ImageView, FontView, AgendaView,
+             WeatherView, PairStartView, PairStatusView]
