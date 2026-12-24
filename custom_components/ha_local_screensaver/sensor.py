@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 
-from .const import ACCESS_PAIRING, DEFAULT_KEY
+from .const import ACCESS_PAIRING, DEFAULT_KEY, TABLET_PREFIX
 from .entity import ScreensaverEntity, screen_keys, tablet_keys
 
 NO_LOCAL_URL = "Set Home Assistant's local network address in Settings > System > Network"
@@ -33,6 +33,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     mgr = entry.runtime_data
     ents: list[SensorEntity] = [PhotoCount(mgr, key, "photo_count", "Photo count") for key in screen_keys(mgr)]
     ents += [LastSeen(mgr, key, "last_seen", "Last seen") for key in viewer_keys(mgr)]
+    ents += [TabletAddress(mgr, key, "address", "Address") for key in tablet_keys(mgr)]
+    ents += [FullyRemoteLink(mgr, key, "fully_remote_link", "Fully Kiosk Remote Link") for key in tablet_keys(mgr)]
     ents += [ScreensaverAddress(mgr, key, "address", "Screensaver address") for key in screen_keys(mgr)]
     ents += [PhotoShare(mgr, key, "photo_share", "Photo share") for key in screen_keys(mgr)]
     ents.append(CacheSize(mgr, DEFAULT_KEY, "cache_size", "Photo cache size"))
@@ -48,6 +50,47 @@ class LastSeen(ScreensaverEntity, SensorEntity):
     @property
     def native_value(self):
         return self.mgr.status.get(self.key, {}).get("last_seen")
+
+    @property
+    def extra_state_attributes(self) -> dict | None:
+        if self.key.startswith(TABLET_PREFIX):
+            return None                                  # tablets have their own Address sensor
+        return {"addresses": ", ".join(self.mgr.recent_addresses(self.key))}   # Open mode: screens showing it now
+
+
+class TabletAddress(ScreensaverEntity, SensorEntity):
+    """The address the tablet last checked in from (updates when it changes, e.g. a new DHCP lease). Pairing
+    doesn't depend on it: it's tied to the tablet's cookie."""
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_icon = "mdi:ip-network"
+
+    @property
+    def _tid(self) -> str:
+        return self.key[len(TABLET_PREFIX):]
+
+    @property
+    def native_value(self) -> str | None:
+        return self.mgr.tablet_address(self._tid)
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        rec = self.mgr.tablets.get(self._tid) or {}
+        return {"paired_from": rec.get("ip"), "changed": rec.get("address_changed")}
+
+
+class FullyRemoteLink(ScreensaverEntity, SensorEntity):
+    """Fully Kiosk's Remote Admin page on this tablet (port 2323). With the Fully Kiosk Browser integration set up,
+    the matching Fully device is named in fully_device (and the tablet device shows "Connected via" it)."""
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_icon = "mdi:open-in-new"
+
+    @property
+    def native_value(self) -> str | None:
+        return self.mgr.remote_link(self.key[len(TABLET_PREFIX):])
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return {"fully_device": self.mgr.fully.get(self.key[len(TABLET_PREFIX):], {}).get("name")}
 
 
 class PhotoCount(ScreensaverEntity, SensorEntity):

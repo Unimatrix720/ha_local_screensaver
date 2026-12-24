@@ -1,6 +1,6 @@
 # HA Local Screensaver
 
-**Version 0.4.3**
+**Version 0.4.4**
 
 A free, local screensaver for wall tablets running Fully Kiosk Browser. It shows rotating photos, a clock, the weather and a calendar agenda. Every setting is a Home Assistant entity, so you can change it from a dashboard or an automation.
 
@@ -122,6 +122,9 @@ Change it under **Configure → Access**.
   - A code stays valid as long as the tablet shows it. If the tablet goes away (screensaver closed, Wi-Fi drop), it shows a new code when it comes back.
   - Each device address can have one waiting request; Configure → Pair a tablet lists them by address.
   - **Pairing clear requests** (Default device) throws away all waiting requests; screens still showing a code get a new one by themselves. After 5 wrong codes, Configure closes and you start again.
+  - A screen that has shown its code for more than 5 minutes shows up in **Settings → Repairs** with its address and how long it has waited. The repair clears itself once the screen is paired, stops asking, or you press Pairing clear requests.
+  - Pairing is tied to the tablet's cookie, not its IP address, so a new DHCP lease doesn't unpair it. It's also tied to the host name in Fully's URL: switching from `http://192.168.1.10:8123/…` to `http://homeassistant.local:8123/…` means pairing again. Settle on HA's address before pairing.
+  - Each tablet device has an **Address** sensor (its current address) and a **Fully Kiosk Remote Link** (`http://ADDRESS:2323`, Fully's Remote Admin page; the device page's Visit link opens it). If the **Fully Kiosk Browser** integration is set up, the tablet is matched to its Fully device by address and its device page shows **Connected via** that device. The two devices stay separate.
 
 ## Entities
 
@@ -164,7 +167,9 @@ Change it under **Configure → Access**.
 | Photo count | Default, screensavers | How many photos in the folder are ready to show |
 | Photo rescan | Default | Reads the photo folders and the folder list now, and copies new or changed photos |
 | **Diagnostic** | | |
-| Last seen | tablets (Open mode: screensavers) | Last time the screen checked in |
+| Address | tablets | The address the tablet last checked in from (updates when it changes). Attributes `paired_from`, `changed` |
+| Fully Kiosk Remote Link | tablets | Fully's Remote Admin page on the tablet, `http://ADDRESS:2323`. Attribute `fully_device`: the matched Fully Kiosk device |
+| Last seen | tablets (Open mode: screensavers) | Last time the screen checked in. Open mode: attribute `addresses` lists the screens showing it in the last minute |
 | Paired | tablets | Shows when and from which address it was paired |
 | Photo cache size | Default | Size of the copies in `/media/.screensaver_cache` |
 | Photo share | Default, screensavers | Where to copy photos for the folder (Windows path; `mac` and `ha_path` attributes). The NAS share for folders on network storage |

@@ -21,6 +21,8 @@ import tempfile
 import threading
 import time
 import uuid
+from ipaddress import ip_address
+from urllib.parse import urlparse
 from collections.abc import Callable
 from datetime import datetime, timedelta
 
@@ -28,7 +30,7 @@ from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import CoreState, HomeAssistant, callback
-from homeassistant.helpers import entity_registry as er, issue_registry as ir
+from homeassistant.helpers import device_registry as dr, entity_registry as er, issue_registry as ir
 from homeassistant.helpers.event import async_track_time_change, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
@@ -72,6 +74,10 @@ _LOGGER = logging.getLogger(__name__)
 STORE_VERSION = 1
 WEATHER_ISSUE = "weather"
 FOLDER_ISSUE = "photo_folder"
+PAIR_ISSUE = "pair_waiting"
+PAIR_WAIT_REPAIR = 300          # seconds a screen shows its code before the repair appears
+ADDRESS_WINDOW = 60             # Open mode: addresses that showed a screensaver within this many seconds
+FULLY_DOMAIN = "fully_kiosk"
 NETWORK_FS = ("cifs", "smb3", "smbfs", "nfs", "nfs4")
 
 
@@ -141,6 +147,8 @@ class ScreensaverManager:
         self.unreadable: set[str] = set()            # photo folders the last rescan couldn't read
         self.mounts: list[tuple[str, str, str]] = []  # network storage under /media: (folder, source, type)
         self._nightly_unsub: Callable[[], None] | None = None
+        self.fully: dict[str, dict] = {}             # {tablet id: matched Fully Kiosk device: id, name, ssl}
+        self._pair_issue_text: str | None = ""        # "" = not checked yet this run (clears a leftover repair)
 
     # ---------------- setup ----------------
     @property
@@ -564,8 +572,9 @@ class ScreensaverManager:
         One waiting request per device address: asking again from the same address replaces it (new code).
         When the list is full the oldest goes."""
         self._drop_expired()
+        first = None
         for pid in [p for p, r in self.pending.items() if r["ip"] == ip and r["secret"] is None]:
-            self.pending.pop(pid, None)
+            first = self.pending.pop(pid, {}).get("first", first)   # same screen asking again: keeps its wait time
         while len(self.pending) >= PAIR_MAX_PENDING:
             oldest = min(self.pending, key=lambda p: self.pending[p]["created"])
             self.pending.pop(oldest, None)
@@ -576,7 +585,7 @@ class ScreensaverManager:
         pid = secrets.token_urlsafe(24)
         now = time.monotonic()
         self.pending[pid] = {"code": code, "ip": ip, "created": now, "expires": now + PAIR_CODE_GRACE,
-                             "secret": None, "cookie": None, "tablet": None}
+                             "secret": None, "cookie": None, "tablet": None, "first": first or now}
         persistent_notification.async_create(            # one notification, replaced, never stacked
             self.hass,
             (f"A screen at {ip} is asking to pair. If that's your tablet, go to Settings → Devices & services → "
@@ -607,7 +616,8 @@ class ScreensaverManager:
                 self.tablets[tid] = {
                     "name": name.strip(), "screensaver": screensaver if screensaver in self.screen_keys()
                     else DEFAULT_KEY, "cookie": cookie, "hash": hashlib.sha256(secret.encode()).hexdigest(),
-                    "paired_at": dt_util.utcnow().isoformat(), "ip": req["ip"]}
+                    "paired_at": dt_util.utcnow().isoformat(), "ip": req["ip"], "address": req["ip"],
+                    "address_changed": dt_util.utcnow().isoformat()}
                 self._save_pairing()
                 self._drop_expired()
                 return req
@@ -632,6 +642,7 @@ class ScreensaverManager:
         for pid in [p for p, r in self.pending.items() if r["secret"] is None]:   # keep approved hand-overs
             self.pending.pop(pid, None)
         persistent_notification.async_dismiss(self.hass, "ha_local_screensaver_pair")
+        self.check_pair_waiting()
 
     @callback
     def unpair(self, tid: str) -> None:
@@ -655,15 +666,97 @@ class ScreensaverManager:
     # ---------------- status (Page showing / Last seen) ----------------
     # The viewer is the paired tablet (Pairing) or the screensaver in the address (Open).
     @callback
-    def seen(self, viewer: str | None) -> None:
+    def seen(self, viewer: str | None, ip: str | None = None) -> None:
         if not viewer:
             return
         st = self.status.setdefault(viewer, {"last_seen": None, "showing": False})
         was = st["showing"]
-        st["last_seen"] = dt_util.utcnow()
+        now = dt_util.utcnow()
+        st["last_seen"] = now
         st["showing"] = True
-        if not was:
+        changed = not was
+        if ip and viewer.startswith(TABLET_PREFIX):
+            rec = self.tablets.get(viewer[len(TABLET_PREFIX):])
+            if rec is not None and rec.get("address") != ip:     # new DHCP lease etc.: written only on change
+                rec["address"] = ip
+                rec["address_changed"] = now.isoformat()
+                self._save_pairing()
+                self.link_fully()
+                changed = True
+        elif ip:
+            seen_from = st.setdefault("addresses", {})
+            changed = changed or ip not in seen_from
+            seen_from[ip] = now
+        if changed:
             self._notify(viewer)
+
+    def tablet_address(self, tid: str) -> str | None:
+        rec = self.tablets.get(tid) or {}
+        return rec.get("address") or rec.get("ip")
+
+    def recent_addresses(self, viewer: str) -> list[str]:
+        """Open mode: the addresses that showed this screensaver in the last minute."""
+        def order(a: str):
+            try:
+                return (0, int(ip_address(a)))
+            except ValueError:
+                return (1, a)
+        return sorted(self.status.get(viewer, {}).get("addresses", {}), key=order)
+
+    # ---------------- Fully Kiosk: link each paired tablet to its Fully Kiosk Browser device ----------------
+    def remote_link(self, tid: str) -> str | None:
+        """Fully's Remote Admin page on the tablet (port 2323)."""
+        addr = self.tablet_address(tid)
+        if not addr:
+            return None
+        host = f"[{addr}]" if ":" in addr else addr
+        return f"{'https' if self.fully.get(tid, {}).get('ssl') else 'http'}://{host}:2323"
+
+    def _fully_devices(self) -> list[tuple[str, dr.DeviceEntry, bool]]:
+        """(address, device, ssl) for every Fully Kiosk Browser device in HA."""
+        out = []
+        dev_reg = dr.async_get(self.hass)
+        for fentry in self.hass.config_entries.async_entries(FULLY_DOMAIN):
+            ssl = bool(fentry.data.get("ssl"))
+            for dev in dr.async_entries_for_config_entry(dev_reg, fentry.entry_id):
+                addr = urlparse(dev.configuration_url or "").hostname or fentry.data.get("host")
+                if addr:
+                    out.append((addr, dev, ssl))
+        return out
+
+    @callback
+    def link_fully(self) -> None:
+        """Match tablets to Fully devices by address: the tablet device shows "Connected via <Fully device>"
+        and its Visit link opens Fully's Remote Admin. The devices stay separate."""
+        if self.access != ACCESS_PAIRING:
+            return
+        dev_reg = dr.async_get(self.hass)
+        fully = self._fully_devices()
+        for tid in self.tablets:
+            addr = self.tablet_address(tid)
+            match = next(((d, ssl) for a, d, ssl in fully if addr and a == addr), None)
+            info = {"id": match[0].id, "name": match[0].name_by_user or match[0].name, "ssl": match[1]} if match else {}
+            if self.fully.get(tid, {}) != info:
+                self.fully[tid] = info
+                self._notify(tablet_key(tid))
+            ours = dev_reg.async_get_device(identifiers={(DOMAIN, tablet_key(tid))})
+            if not ours:
+                continue
+            via, url = info.get("id"), self.remote_link(tid)
+            if ours.via_device_id != via or ours.configuration_url != url:
+                dev_reg.async_update_device(ours.id, via_device_id=via, configuration_url=url)
+
+    @callback
+    def start_fully_link(self) -> None:
+        self.link_fully()
+
+        @callback
+        def changed(event) -> None:
+            dev = dr.async_get(self.hass).async_get(event.data.get("device_id", ""))
+            if dev is None or not any(i[0] == DOMAIN for i in dev.identifiers):   # not one of ours: re-check
+                self.link_fully()
+
+        self._unsubs.append(self.hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, changed))
 
     @callback
     def bye(self, viewer: str | None) -> None:
@@ -676,9 +769,45 @@ class ScreensaverManager:
     def _check_showing(self, _now=None) -> None:
         now = dt_util.utcnow()
         for viewer, st in self.status.items():
+            changed = False
             if st["showing"] and (not st["last_seen"] or (now - st["last_seen"]).total_seconds() > SHOWING_TIMEOUT):
                 st["showing"] = False
+                changed = True
+            seen_from = st.get("addresses")
+            if seen_from:
+                for ip in [a for a, t in seen_from.items() if (now - t).total_seconds() > ADDRESS_WINDOW]:
+                    seen_from.pop(ip)
+                    changed = True
+            if changed:
                 self._notify(viewer)
+        self.check_pair_waiting()
+
+    @callback
+    def check_pair_waiting(self) -> None:
+        """Repair while a screen has shown its pairing code for over 5 minutes without being approved."""
+        lines = []
+        if self.access == ACCESS_PAIRING:
+            mono = time.monotonic()
+            before = bool(self.pending_list())
+            for pid in [p for p, r in self.pending.items() if r["expires"] < mono]:
+                self.pending.pop(pid, None)                       # stopped asking: its request is gone
+            if before and not self.pending_list():
+                persistent_notification.async_dismiss(self.hass, "ha_local_screensaver_pair")
+            for r in sorted(self.pending_list(), key=lambda r: r.get("first", r["created"])):
+                waited = mono - r.get("first", r["created"])
+                if waited > PAIR_WAIT_REPAIR:
+                    mins = int(waited // 60)
+                    lines.append(f"- {r['ip']}, waiting {mins} minute{'s' if mins != 1 else ''}")
+        text = "\n".join(lines) or None
+        if text == self._pair_issue_text:
+            return
+        self._pair_issue_text = text
+        if text is None:
+            ir.async_delete_issue(self.hass, DOMAIN, PAIR_ISSUE)
+        else:
+            ir.async_create_issue(self.hass, DOMAIN, PAIR_ISSUE, is_fixable=False,
+                                  severity=ir.IssueSeverity.WARNING, translation_key="pair_waiting",
+                                  translation_placeholders={"screens": text})
 
     @callback
     def bump(self, key: str, what: str) -> None:

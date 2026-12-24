@@ -118,7 +118,7 @@ class ConfigView(_Base):
         if err:
             return err
         key, viewer = who
-        mgr.seen(viewer)
+        mgr.seen(viewer, request.remote)
         return web.json_response({
             "version": VERSION,
             "screensaver": key,
