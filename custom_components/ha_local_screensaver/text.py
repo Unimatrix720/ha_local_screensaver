@@ -20,9 +20,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     add([ControlsText(mgr, key, "controls_text", "Controls text") for key in screen_keys(mgr)]
         + [PhotoFolderPath(mgr, key, "photo_folder_path", "Photo folder path") for key in screen_keys(mgr)]
         + [MessageText(mgr, key, f, n) for key in screen_keys(mgr)
-           for f, n in (("message_text", "Message title"), ("message_content", "Message content"))]
+           for f, n in (("message_text", "Message text 1 title"), ("message_content", "Message text 2 content"))]
         + [DefaultMessage(mgr, key, f, n) for key in screen_keys(mgr)
-           for f, n in (("board_default", "Message default title"), ("board_default_content", "Message default content"))])
+           for f, n in (("board_default", "Message default 1 title"),
+                            ("board_default_content", "Message default 2 content"))])
 
 
 class ControlsText(ScreensaverEntity, TextEntity):
@@ -65,7 +66,7 @@ class PhotoFolderPath(ScreensaverEntity, TextEntity):
 
 
 class MessageText(ScreensaverEntity, TextEntity):
-    """The quick message: Message title (big line) and Message content (smaller line); either alone is fine. Shows
+    """The quick message: Message text 1 title (big line) and Message text 2 content (smaller line); either alone is fine. Shows
     within 5 s. Each screensaver its own; the Default's shows on every screen too. Message ends clears both."""
     _attr_icon = "mdi:message-text-outline"
     _attr_native_min = 0
@@ -82,7 +83,7 @@ class MessageText(ScreensaverEntity, TextEntity):
 
 class DefaultMessage(ScreensaverEntity, TextEntity):
     """What the Message board shows when no message is active and Message when none is Default message: Message
-    default title (big line) and Message default content (smaller line). Follows the Default."""
+    default 1 title (big line) and Message default 2 content (smaller line). Follows the Default."""
     _attr_entity_category = EntityCategory.CONFIG
     _attr_icon = "mdi:message-badge-outline"
     _attr_native_min = 0

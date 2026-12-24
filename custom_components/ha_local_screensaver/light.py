@@ -1,11 +1,13 @@
-"""Color pickers: Background color 1, Background color 2 and Message color, as lights so HA shows its color wheel.
-Background color 2 off = the board uses one color. The other two are always on (turning them off is ignored).
-Set from automations with light.turn_on and rgb_color."""
+"""Color pickers, as lights so HA shows its color wheel: Background color 1 and 2, Message color 1 title and 2 content.
+The wheel picks the hue; the brightness slider sets how dark (black = white at the lowest brightness).
+Background color 2 off = the board uses one color; Message color 2 content off = the content uses the title's color.
+The other two are always on (turning them off is ignored). Automations: light.turn_on with rgb_color sets an exact
+color (e.g. rgb_color: [0, 0, 0] for black)."""
 from __future__ import annotations
 
 from typing import Any
 
-from homeassistant.components.light import ATTR_RGB_COLOR, ColorMode, LightEntity
+from homeassistant.components.light import ATTR_BRIGHTNESS, ATTR_RGB_COLOR, ColorMode, LightEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
@@ -17,8 +19,9 @@ from .manager import clean_color
 
 COLORS = [("board_color", "Background color 1", "mdi:palette"),
           ("board_color2", "Background color 2", "mdi:palette-outline"),
-          ("message_color", "Message color", "mdi:format-color-text")]
-COLOR2_START = "#6b2d5c"     # Background color 2 when first turned on without a color
+          ("message_color", "Message color 1 title", "mdi:format-color-text"),
+          ("message_color2", "Message color 2 content", "mdi:format-color-text")]
+CAN_TURN_OFF = {"board_color2": "#6b2d5c", "message_color2": "#d9e2ee"}   # first color when turned on
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
@@ -27,7 +30,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
 
 
 def _hex(rgb) -> str:
-    return "#" + "".join(f"{max(0, min(255, int(c))):02x}" for c in rgb)
+    return "#" + "".join(f"{max(0, min(255, round(c))):02x}" for c in rgb)
+
+
+def _split(color: str) -> tuple[tuple[float, float, float], int]:
+    """#rrggbb -> (the color at full strength, brightness 1-255): what HA's wheel and slider show."""
+    rgb = [int(color[i:i + 2], 16) for i in (1, 3, 5)]
+    top = max(rgb)
+    if top == 0:
+        return (255, 255, 255), 1                       # black: white at the lowest brightness
+    return tuple(c * 255 / top for c in rgb), top
 
 
 class ColorLight(ScreensaverEntity, LightEntity):
@@ -42,36 +54,47 @@ class ColorLight(ScreensaverEntity, LightEntity):
         self._attr_unique_id = f"{key}_{field}_light"       # 0.4.8's text boxes used the plain field: removed
         mgr.made.add(self._attr_unique_id)
         self._attr_icon = icon
-        self._last = COLOR2_START
+        self._last = CAN_TURN_OFF.get(field)
 
     def _value(self) -> str | None:
         return clean_color(self.mgr.get(self.key, self.field))
 
-    @property
-    def is_on(self) -> bool:
-        return self.field != "board_color2" or bool(self._value())
+    def _shown(self) -> str:
+        return self._value() or self._last or DEFAULT_SETTINGS[self.field]
 
     @property
-    def rgb_color(self) -> tuple[int, int, int] | None:
-        c = self._value() or (self._last if self.field == "board_color2" else DEFAULT_SETTINGS[self.field])
-        return int(c[1:3], 16), int(c[3:5], 16), int(c[5:7], 16)
+    def is_on(self) -> bool:
+        return self.field not in CAN_TURN_OFF or bool(self._value())
+
+    @property
+    def rgb_color(self) -> tuple[int, int, int]:
+        return tuple(round(c) for c in _split(self._shown())[0])
 
     @property
     def brightness(self) -> int:
-        return 255
+        return _split(self._shown())[1]
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return {"hex": self._value()}
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        if ATTR_RGB_COLOR in kwargs:
-            color = _hex(kwargs[ATTR_RGB_COLOR])
+        base, level = _split(self._shown())
+        rgb = kwargs.get(ATTR_RGB_COLOR)
+        if rgb is not None and ATTR_BRIGHTNESS not in kwargs:
+            color = _hex(rgb)              # a color from the wheel (full strength) or an exact one from an automation
         else:
-            color = self._value() or self._last
-        if self.field == "board_color2":
+            if rgb is not None:
+                base = rgb
+            level = kwargs.get(ATTR_BRIGHTNESS, level)       # the slider: same hue, lighter or darker
+            color = _hex(c * max(1, level) / 255 for c in base)
+        if self.field in CAN_TURN_OFF:
             self._last = color
         self.mgr.set(self.key, self.field, color)
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        if self.field == "board_color2":
+        if self.field in CAN_TURN_OFF:
             if self._value():
                 self._last = self._value()
             self.mgr.set(self.key, self.field, "")

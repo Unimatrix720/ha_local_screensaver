@@ -2,6 +2,13 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.4.10
+- **Black and dark colors.** On the color wheels the brightness slider now sets how dark the color is (black: pick white, slide brightness to the bottom). Automations: `rgb_color` sets an exact color.
+- **Message color 2 content**: a color wheel for the content line; off (default) = the title's color.
+- **Card look Light** now also gives the Controls button the light look.
+- **Background**: Photos, Message board or **Color** (was Solid color). **Background when no message** (was Message when none, now next to Background): **Photos** (new default), **Color** (was Header and footer only) or Default message. Background Message board + When no message Photos: messages and calendar events take over the screen, the slideshow comes back when there are none.
+- **Renamed so title and content sit side by side**: Message text 1 title / 2 content, Message default 1 title / 2 content, Message font 1 title / 2 content, Message color 1 title / 2 content. Entity IDs follow the new names (renamed once on upgrade).
+
 ## 0.4.9
 - **Color wheels.** **Background color 1**, **Background color 2** and **Message color** are now lights (Configuration section), so HA shows its color wheel. Background color 2 off = one color. Replaces the 0.4.8 color text boxes.
 - **Background style**: Radial (default), Top to bottom, Diagonal or Solid, replacing Background fill. One color: the 0.4.8 shading (Radial looks exactly as before). Two colors: color 1 to color 2.
