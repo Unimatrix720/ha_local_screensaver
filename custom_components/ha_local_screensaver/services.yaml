@@ -22,6 +22,8 @@ reset:
               value: board_color2
             - label: Background style
               value: board_style
+            - label: Background when no message
+              value: board_empty
             - label: Calendar position
               value: calendar_position
             - label: Calendar range
@@ -58,14 +60,18 @@ reset:
               value: logo_backing
             - label: Message align
               value: message_align
-            - label: Message color
+            - label: Message color 1 title
               value: message_color
-            - label: Message content font
-              value: message_content_font
-            - label: Message default content
-              value: board_default_content
-            - label: Message default title
+            - label: Message color 2 content
+              value: message_color2
+            - label: Message default 1 title
               value: board_default
+            - label: Message default 2 content
+              value: board_default_content
+            - label: Message font 1 title
+              value: message_font
+            - label: Message font 2 content
+              value: message_content_font
             - label: Message footer
               value: footer_file
             - label: Message footer size
@@ -80,10 +86,6 @@ reset:
               value: message_rotate
             - label: Message size
               value: message_size
-            - label: Message title font
-              value: message_font
-            - label: Message when none
-              value: board_empty
             - label: Photo corner radius
               value: photo_corner_radius
             - label: Photo edge fade
