@@ -82,7 +82,11 @@ class LogoSelect(ScreensaverEntity, SelectEntity):
     @property
     def extra_state_attributes(self) -> dict:
         cur = self.mgr.get(self.key, "logo_file")
-        return {"found": bool(cur and cur in self.mgr.logo_files)}
+        found = bool(cur and cur in self.mgr.logo_files)
+        err = self.mgr.logo_errors.get(cur) if cur else None
+        if cur and not found:
+            err = err or "file not found in Screensaver Logos"
+        return {"found": found and not err, "error": err}
 
     async def async_select_option(self, option: str) -> None:
         self.mgr.set(self.key, "logo_file", "" if option == NO_CALENDAR else option)

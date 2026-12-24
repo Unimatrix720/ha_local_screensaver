@@ -2,6 +2,11 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.4.7
+- **Large logos work.** Bitmap logos are shrunk into the cache to fit 2400 × 800 px (shape and transparency kept). Very large images (print artwork) are allowed, big JPEGs are decoded at a reduced size, and CMYK, palette and 16-bit images are converted. SVGs are used as they are.
+- **Logo style: Shadow, Darker shadow, Glow** — the clock's looks on the logo itself, with no card. Logo style is now None, Shadow, Darker shadow, Glow, Dark card or Light card.
+- Logo source has an `error` attribute that says why a logo can't be shown (e.g. "couldn't read the image").
+
 ## 0.4.6
 - **Logo source** pick list: None or an image in `/media/Screensaver Logos` (made at setup; add logos over the Samba share, they show after the next photo rescan). Replaces the Logo file text box; a logo set by path in 0.4.5 is copied into the folder and picked. The Default's Photo share sensor has the folder's share path (`logos_share`). The folder is never offered as a photo folder.
 - **Settings order on the device page.** Each topic's position comes first, then size, source, style and text in the same order: Calendar range (was Calendar days), Calendar show *name* (was Calendar *name*), Clock time 24-hour (was Clock 24-hour), Logo style (was Logo backing), Weather source (was Weather entity), Weather style (was Weather card).

@@ -1,6 +1,6 @@
 # HA Local Screensaver
 
-**Version 0.4.6**
+**Version 0.4.7**
 
 A free, local screensaver for wall tablets running Fully Kiosk Browser. It shows rotating photos, a clock, the weather and a calendar agenda. Every setting is a Home Assistant entity, so you can change it from a dashboard or an automation.
 
@@ -143,7 +143,8 @@ Every item on the screen has one **position** pick list: **Not shown**, its spec
 - **Logo source** lists the images in that folder. A new file shows after the next photo rescan (press **Photo rescan**, or wait for the nightly one). Each screensaver uses the Default's logo until it picks its own.
 - HA keeps a cached copy, so a NAS outage never blanks it. If the picked file is removed, the logo hides and Logo source still shows its name.
 - **Logo size** sets its height (3–20 % of the screen); it's never stretched.
-- **Logo style**: None, Dark card, or Light card (dark logos read better on a light card).
+- **Logo style**: None, **Shadow**, **Darker shadow** or **Glow** (the same looks as the clock, on the logo itself, no card), Dark card, or Light card (dark logos read better on a light card).
+- Any size works: big bitmaps (print artwork included) are shrunk into the cache to fit 2400 × 800 px, keeping transparency; CMYK and other color modes are converted. If a file still can't be used, Logo source's `error` attribute says why. A logo with a solid white background shows as a white box: use a PNG with a see-through background.
 - **Logo position**: a card in the stack, or **Bottom of cards**: under the stack, at the screen's outer edge.
 
 ## Photo sync
@@ -192,8 +193,8 @@ Change it under **Configure → Access**.
 | Controls text | Default, screensavers | What the button says (up to 40 characters). Empty = "*Screensaver name* Controls" ("Room Controls" on the Default) |
 | Logo position | Default, screensavers | Not shown (default), Bottom of cards (under the stack, at the screen's outer edge), or 1–7 |
 | Logo size | Default, screensavers | Height of the logo, 3–20 % of the screen (default 7 %). Never stretched |
-| Logo source | Default, screensavers | None, or an image in `/media/Screensaver Logos`. Attribute `found` |
-| Logo style | Default, screensavers | None, Dark card (default), or Light card (for dark logos) |
+| Logo source | Default, screensavers | None, or an image in `/media/Screensaver Logos`. Attributes `found` and `error` (why a logo can't be shown) |
+| Logo style | Default, screensavers | None, Shadow, Darker shadow, Glow (the clock's looks, no card), Dark card (default), or Light card (for dark logos) |
 | Message position | Default, screensavers | Not shown or 1–7 (default 3). The card only shows while a message is active |
 | Offline repair after | tablets (Open mode: screensavers) | Minutes without a check-in before Settings → Repairs lists the screen (default 30, 0 = never) |
 | Pairing clear requests | Default (Pairing only) | Throws away every waiting pairing request |

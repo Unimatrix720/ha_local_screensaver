@@ -163,6 +163,7 @@ class ScreensaverManager:
         self._offline_issue_text: str | None = ""
         self.logos: dict[str, dict] = {}             # {logo file name: {"file": cached copy, "sig": source stamp}}
         self.logo_files: list[str] = []              # images in /media/Screensaver Logos (the Logo source list)
+        self.logo_errors: dict[str, str] = {}        # {logo file name: why it couldn't be used}
         self.sync_anchor: dict[str, int] = {}        # Photo sync: {screensaver key: ms when its slot 0 began}
         self.install: dict = dict(INSTALL_SETTINGS)  # nightly rescan on/off and time (whole install)
         self.unreadable: set[str] = set()            # photo folders the last rescan couldn't read
@@ -975,39 +976,42 @@ class ScreensaverManager:
                        and self.get(k, "logo_position") != NOT_SHOWN})
 
     def _make_logo(self, path: str) -> str | None:
-        """Executor: a cached copy of the logo (big bitmaps shrunk to 1200 px tall). None if it can't be read.
-        path = the file name in the Logos folder."""
+        """Executor: a cached copy of the logo, bitmaps shrunk to fit 2400 x 800 px (shape and transparency kept).
+        path = the file name in the Logos folder. None if it can't be read; the reason goes in logo_errors."""
         src = self._folder_path(f"{LOGO_FOLDER}/{path}") if path and "/" not in path else None
         ext = os.path.splitext(path)[1].lower()
         if not src or ext not in LOGO_EXTENSIONS or not os.path.isfile(src):
+            self.logo_errors[path] = "file not found in Screensaver Logos"
             return None
         try:
             st = os.stat(src)
         except OSError:
+            self.logo_errors[path] = "file can't be read"
             return None
-        sig = f"{st.st_mtime_ns}|{st.st_size}"
+        sig = f"{st.st_mtime_ns}|{st.st_size}|{LOGO_BOX}"
         prev = self.logos.get(path)
         if prev and prev["sig"] == sig and os.path.isfile(os.path.join(self.cache_dir, prev["file"])):
             return prev["file"]
         os.makedirs(self.cache_dir, exist_ok=True)
-        name = "logo_" + hashlib.sha1(f"{path}|{sig}".encode()).hexdigest() + (".png" if ext not in (".svg", ".gif") else ext)
+        vector = ext == ".svg"
+        name = "logo_" + hashlib.sha1(f"{path}|{sig}".encode()).hexdigest() + (".svg" if vector else ".png")
         dest = os.path.join(self.cache_dir, name)
         try:
-            if ext in (".svg", ".gif"):
+            if vector:
+                if st.st_size > 2_000_000:
+                    _LOGGER.info("Logo %s is a large SVG (%d MB); a PNG may load faster on the tablets",
+                                 path, st.st_size // 1_000_000)
                 shutil.copyfile(src, dest)
             else:
-                from PIL import Image, ImageOps
-                with Image.open(src) as im:
-                    im = ImageOps.exif_transpose(im)
-                    if im.height > 1200:
-                        im.thumbnail((4000, 1200), Image.Resampling.LANCZOS)
-                    im.save(dest, "PNG")
+                _shrink_logo(src, dest)
         except Exception as err:  # noqa: BLE001 - a bad logo must never stop anything else
-            _LOGGER.debug("Could not copy logo %s: %s", src, err)
+            _LOGGER.warning("Could not read the logo %s: %s", path, err)
+            self.logo_errors[path] = f"couldn't read the image ({err.__class__.__name__})"
             return None
         if prev and prev["file"] != name:
             self._remove(prev["file"])
         self.logos[path] = {"file": name, "sig": sig}
+        self.logo_errors.pop(path, None)
         return name
 
     async def async_update_logo(self, path: str) -> None:
@@ -1028,8 +1032,9 @@ class ScreensaverManager:
         if pos == NOT_SHOWN or not ent:
             return {"show": False}
         return {"show": True, "card": pos != BOTTOM_OF_CARDS, "v": ent["file"][5:17],
-                "size": float(s.get("logo_size", 7)), "backing": {"None": "none", "Light card": "light"}.get(
-                    s.get("logo_backing"), "dark")}
+                "size": float(s.get("logo_size", 7)), "backing": {
+                    "None": "none", "Shadow": "shadow", "Darker shadow": "shadow2", "Glow": "glow",
+                    "Light card": "light"}.get(s.get("logo_backing"), "dark")}
 
     # ---------------- Messages: the quick text and the message calendar, the screensaver's own then the Default's ----
     def _own(self, key: str) -> dict:
@@ -1625,6 +1630,31 @@ class ScreensaverManager:
 
 
 CLOCK_STYLE_INDEX = {"Shadow": 1, "Darker shadow": 2, "Glow": 3, "Panel": 4}
+LOGO_BOX = (2400, 800)          # bitmap logos are shrunk to fit this (20 % of a 4K screen is about 430 px tall)
+LOGO_MAX_PIXELS = 400_000_000   # logos may be bigger than Pillow's photo safety limit (print artwork)
+_logo_lock = threading.Lock()
+
+
+def _shrink_logo(src: str, dest: str) -> None:
+    """Shrink a bitmap logo to fit LOGO_BOX and save it as PNG, keeping transparency; odd color modes converted."""
+    from PIL import Image, ImageOps
+    with _logo_lock:                                  # the pixel limit is global in Pillow: change it briefly
+        old = Image.MAX_IMAGE_PIXELS
+        Image.MAX_IMAGE_PIXELS = LOGO_MAX_PIXELS
+        try:
+            im = Image.open(src)
+            if im.format == "JPEG":
+                im.draft("RGB", LOGO_BOX)             # decode big JPEGs at a reduced size
+            im.load()
+        finally:
+            Image.MAX_IMAGE_PIXELS = old
+    with im:
+        im = ImageOps.exif_transpose(im)
+        if im.mode not in ("RGB", "RGBA", "L", "LA"):
+            im = im.convert("RGBA" if ("transparency" in im.info or im.mode in ("P", "PA", "La")) else "RGB")
+        if im.width > LOGO_BOX[0] or im.height > LOGO_BOX[1]:
+            im.thumbnail(LOGO_BOX, Image.Resampling.LANCZOS)
+        im.save(dest, "PNG")
 
 
 class DataUnavailable(Exception):

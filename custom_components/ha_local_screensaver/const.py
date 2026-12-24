@@ -1,7 +1,7 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.4.6"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.4.7"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
 PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text", "time", "datetime"]
 
@@ -42,7 +42,7 @@ TIE_ORDER = ["clock", "logo", "weather", "calendar", "message", "alarm", "contro
 LAYOUT = 3                   # stored settings layout: 3 = card positions (0.4.5)
 OLD_LAYOUT_SETTINGS = ("show_clock", "show_calendar", "card_order", "show_alarm", "controls_visible")
 CALENDAR_STYLE = ["Agenda", "Now and next"]
-LOGO_BACKING = ["None", "Dark card", "Light card"]
+LOGO_BACKING = ["None", "Shadow", "Darker shadow", "Glow", "Dark card", "Light card"]   # Logo style
 LOGO_EXTENSIONS = (".png", ".svg", ".webp", ".jpg", ".jpeg", ".gif")
 NO_CALENDAR = "None"
 MESSAGE_MAX = 255
