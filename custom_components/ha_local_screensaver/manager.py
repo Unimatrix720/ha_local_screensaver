@@ -140,6 +140,20 @@ def clean_color(value: str | None) -> str | None:
     return "#" + (h if len(h) == 6 else "".join(c * 2 for c in h))
 
 
+DESCRIPTION_MAX = 500        # calendar message content (the board shrinks long text to fit)
+_BREAK_TAGS = re.compile(r"(?i)<\s*(br\s*/?|/p|/div|/li|/h[1-6])\s*>")
+_TAGS = re.compile(r"<[^>]*>")
+
+
+def plain_text(html: str) -> str:
+    """A calendar description as plain text: Google sends HTML. Tags go, line breaks stay, entities decoded."""
+    import html as _html
+    text = _TAGS.sub("", _BREAK_TAGS.sub("\n", html or ""))
+    text = _html.unescape(text).replace("\r", "").replace("\xa0", " ")
+    lines = [re.sub(r"[ \t]+", " ", ln).strip() for ln in text.split("\n")]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
 def split_message(text: str) -> dict:
     """ "Big line | small line" -> {"text": big line, "sub": small line} (no | = all big)."""
     head, _, tail = (text or "").partition("|")
@@ -251,6 +265,7 @@ class ScreensaverManager:
             for old in RETIRED_SETTINGS:
                 s.pop(old, None)
         self._migrate_weather_card()
+        self._migrate_message_board()
         self.install.update({k: v for k, v in data.get("install", {}).items() if k in INSTALL_SETTINGS})
         self.migrated_alarm_panel = self._migrate_alarm_setting()
         if data.get("layout", 1) < LAYOUT:
@@ -295,6 +310,21 @@ class ScreensaverManager:
                                   and k not in RETIRED_SETTINGS and default.get(k) != v}
         self.default["calendars_on"] = self.calendars
         self.known_calendars = self.calendars
+
+    def _migrate_message_board(self) -> None:
+        """0.4.9: "title | content" in one box becomes Message title + Message content (and the same for Message
+        default); Background fill becomes Background style."""
+        for own in [self.default, *self.screens.values()]:
+            for title, content in (("message_text", "message_content"), ("board_default", "board_default_content")):
+                if "|" in (own.get(title) or "") and not own.get(content):
+                    parts = split_message(own[title])
+                    own[title], own[content] = parts["text"], parts["sub"]
+            fill = own.pop("board_fill", None)
+            if fill is not None and "board_style" not in own:
+                own["board_style"] = "Solid" if fill == "Solid" else "Radial"
+        for own in self.screens.values():                   # same as the Default's now: follow it
+            if own.get("board_style") == self.default.get("board_style", DEFAULT_SETTINGS["board_style"]):
+                own.pop("board_style", None)
 
     def _migrate_weather_card(self) -> None:
         """0.4.2: Weather visible + Weather current only become one Weather card select. A screensaver keeps its own
@@ -579,7 +609,8 @@ class ScreensaverManager:
                 own.pop(field, None)              # same as what it follows: keep following
             else:
                 own[field] = value
-        if field == "message_text" and not value:
+        if field in ("message_text", "message_content") and not value and not (
+                self._own(key).get("message_text") or self._own(key).get("message_content")):
             self._own(key).pop("message_ends", None) if key != DEFAULT_KEY else self.default.update(message_ends="")
         self._changed(field)
         if field in ("logo_file", "logo_position") and self.get(key, "logo_file"):
@@ -1081,16 +1112,18 @@ class ScreensaverManager:
     def page_board(self, s: dict) -> dict:
         """What the page needs for the Message board / Solid color background."""
         empty = s.get("board_empty")
-        default = split_message(s.get("board_default") or "")
+        default = {"text": (s.get("board_default") or "").strip(), "sub": (s.get("board_default_content") or "").strip()}
         return {
-            "fill": "solid" if s.get("board_fill") == "Solid" else "gradient",
+            "style": {"Solid": "solid", "Top to bottom": "vertical", "Diagonal": "diagonal"}.get(
+                s.get("board_style"), "radial"),
             "color": clean_color(s.get("board_color")) or DEFAULT_SETTINGS["board_color"],
+            "color2": clean_color(s.get("board_color2")),     # None = off: one color
             "text_color": clean_color(s.get("message_color")) or DEFAULT_SETTINGS["message_color"],
             "size": MESSAGE_SIZE.index(s["message_size"]) if s.get("message_size") in MESSAGE_SIZE else 2,
             "align": (s.get("message_align") if s.get("message_align") in MESSAGE_ALIGN else "Center").lower(),
             "rotate": max(3, float(s.get("message_rotate") or 10)),
             "empty": {BOARD_EMPTY[1]: "photos", BOARD_EMPTY[2]: "default"}.get(empty, "frame"),
-            "default": default if default["text"] else None,
+            "default": default if (default["text"] or default["sub"]) else None,
             "header": self._page_image(s, "header"),
             "footer": self._page_image(s, "footer"),
         }
@@ -1124,10 +1157,11 @@ class ScreensaverManager:
             ends = dt_util.parse_datetime(own.get("message_ends") or "")
             if ends and ends <= now:
                 if key == DEFAULT_KEY:
-                    own.update(message_ends="", message_text="")
+                    own.update(message_ends="", message_text="", message_content="")
                 else:
                     own.pop("message_ends", None)
                     own.pop("message_text", None)
+                    own.pop("message_content", None)
                 self._changed("message_text")
 
     async def _calendar_messages(self, cal: str) -> list[dict]:
@@ -1155,7 +1189,7 @@ class ScreensaverManager:
                         continue
                 text = (ev.get("summary") or "").strip()
                 if text:
-                    out.append({"text": text, "sub": (ev.get("description") or "").strip()[:200]})
+                    out.append({"text": text, "sub": plain_text(ev.get("description") or "")[:DESCRIPTION_MAX]})
         except Exception as err:  # noqa: BLE001 - a calendar hiccup only hides its messages for now
             _LOGGER.debug("Message calendar read failed: %s", err)
             if cached:
@@ -1172,9 +1206,10 @@ class ScreensaverManager:
         for src in ([key, DEFAULT_KEY] if key != DEFAULT_KEY else [DEFAULT_KEY]):
             own = self._own(src)
             text = (own.get("message_text") or "").strip()
+            sub = (own.get("message_content") or "").strip()
             ends = dt_util.parse_datetime(own.get("message_ends") or "")
-            if text and (not ends or ends > now):
-                out.append(split_message(text))
+            if (text or sub) and (not ends or ends > now):
+                out.append({"text": text, "sub": sub})
             if cal := own.get("message_calendar"):
                 out += await self._calendar_messages(cal)
         return out
@@ -1253,6 +1288,9 @@ class ScreensaverManager:
             "board": self.page_board(s),
             "card_look": "light" if s.get("card_look") == "Light" else "dark",
             "message_font": MESSAGE_FONTS.get(s.get("message_font"), ""),
+            # None = same font as the title
+            "content_font": None if s.get("message_content_font") not in MESSAGE_FONTS
+            else MESSAGE_FONTS[s["message_content_font"]],
             "logo": self.page_logo(key, s),
             "photo_sync": bool(s.get("photo_sync")),
             "card_width": float(s["card_width"]),

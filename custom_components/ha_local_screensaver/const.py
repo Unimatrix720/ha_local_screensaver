@@ -1,9 +1,9 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.4.8"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.4.9"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
-PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text", "time", "datetime"]
+PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text", "time", "datetime", "light"]
 
 DEFAULT_KEY = "default"      # settings key for the "Default Screensaver" device
 TABLET_PREFIX = "tablet:"    # device key of a paired tablet = "tablet:<id>"
@@ -50,7 +50,8 @@ NO_CALENDAR = "None"
 BACKGROUND = ["Photos", "Message board", "Solid color"]
 MESSAGE_BOARD = "Message board"
 SOLID_COLOR = "Solid color"
-BOARD_FILL = ["Gradient", "Solid"]
+BOARD_STYLE = ["Solid", "Radial", "Top to bottom", "Diagonal"]   # Background style (0.4.9; was Background fill)
+SAME_AS_TITLE = "Same as title"         # Message content font: use the title's font
 BOARD_EMPTY = ["Header and footer only", "Photos", "Default message"]   # Message when none
 # Message font: shown name -> font file stem in www/fonts ("" = the tablet's own font, as before 0.4.8)
 MESSAGE_FONTS = {"Standard": "", "Great Vibes": "great-vibes", "Dancing Script": "dancing-script",
@@ -113,15 +114,19 @@ DEFAULT_SETTINGS = {
     "logo_file": "",           # file name in /media/Screensaver Logos (PNG/SVG); cached like photos
     "logo_size": 7,            # % of screen height
     "logo_backing": "Dark card",
-    "message_text": "",        # the quick message (each screensaver its own; the Default's shows everywhere)
+    "message_text": "",        # the quick message's title (each screensaver its own; the Default's shows everywhere)
+    "message_content": "",     # the quick message's smaller second line
     "message_ends": "",        # ISO time the quick message clears itself ("" = stays until cleared)
     "message_calendar": "",    # calendar whose current events are shown as messages
     "background": "Photos",    # Photos, Message board (messages big in the photo area) or Solid color
-    "board_fill": "Gradient",
-    "board_color": "#1f3350",  # Background color (#hex)
+    "board_style": "Radial",   # Solid, Radial, Top to bottom, Diagonal
+    "board_color": "#1f3350",  # Background color 1 (#hex)
+    "board_color2": "",        # Background color 2 (#hex; "" = off: one color)
     "board_empty": "Header and footer only",   # Message when none: what the board shows with no active message
-    "board_default": "",       # Message default: shown when none ("big line | small line")
-    "message_font": "Standard",
+    "board_default": "",       # Message default title: shown when none
+    "board_default_content": "",   # Message default content
+    "message_font": "Standard",    # Message title font
+    "message_content_font": SAME_AS_TITLE,
     "message_size": "Large",
     "message_align": "Center",
     "message_color": "#ffffff",
@@ -135,16 +140,18 @@ DEFAULT_SETTINGS = {
 OLD_WEATHER_SETTINGS = ("show_weather", "weather_current_only")   # replaced by weather_card in 0.4.2
 # Each screensaver has its own (the Default's Controls text only labels the Default; the Default's messages show on
 # every screen in addition to a screensaver's own)
-NOT_FOLLOWED = ("controls_text", "message_text", "message_ends", "message_calendar")
-NO_RESET_BUTTON = ("message_text", "message_ends", "message_calendar")   # cleared, not reset; kept by Reset all
+NOT_FOLLOWED = ("controls_text", "message_text", "message_content", "message_ends", "message_calendar")
+NO_RESET_BUTTON = ("message_text", "message_content", "message_ends", "message_calendar")   # cleared, not reset; kept by Reset all
 
 # Setting -> the name of its entity, for the "<name> reset" buttons and the reset action
 SETTING_NAMES = {
     "alarm_position": "Alarm position",
     "background": "Background",
-    "board_color": "Background color",
-    "board_fill": "Background fill",
-    "board_default": "Message default",
+    "board_color": "Background color 1",
+    "board_color2": "Background color 2",
+    "board_style": "Background style",
+    "board_default": "Message default title",
+    "board_default_content": "Message default content",
     "board_empty": "Message when none",
     "card_look": "Card look",
     "footer_file": "Message footer",
@@ -153,7 +160,8 @@ SETTING_NAMES = {
     "header_size": "Message header size",
     "message_align": "Message align",
     "message_color": "Message color",
-    "message_font": "Message font",
+    "message_content_font": "Message content font",
+    "message_font": "Message title font",
     "message_rotate": "Message rotate",
     "message_size": "Message size",
     "agenda_days": "Calendar range",

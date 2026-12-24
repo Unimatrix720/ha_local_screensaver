@@ -1096,18 +1096,18 @@ async def test_messages(hass, media, hass_client_no_auth):
     assert (await (await msgs()).json())["messages"] == []                 # none: no message card
     await _call(hass, "select", "select_option", "select.default_screensaver_message_calendar", option="calendar.venue_messages")
     await _call(hass, "select", "select_option", "select.screensaver_lobby_message_calendar", option="calendar.lobby_messages")
-    await _call(hass, "text", "set_value", "text.screensaver_lobby_message_text", value="Fire drill at 2:00")
+    await _call(hass, "text", "set_value", "text.screensaver_lobby_message_title", value="Fire drill at 2:00")
     m = (await (await msgs("?screensaver=lobby")).json())["messages"]
     assert [x["text"] for x in m] == ["Fire drill at 2:00", "Lobby closed today", "Welcome, Smith Wedding"]   # room first
     assert m[2]["sub"] == "Reception in the Gallery at 6"
     assert [x["text"] for x in (await (await msgs()).json())["messages"]] == ["Welcome, Smith Wedding"]
-    assert st(hass, "button.screensaver_lobby_message_text_reset") is None   # messages are cleared, not reset
+    assert st(hass, "button.screensaver_lobby_message_title_reset") is None   # messages are cleared, not reset
     # Message ends: the quick message clears itself
     await hass.services.async_call("datetime", "set_value", {"entity_id": "datetime.screensaver_lobby_message_ends",
                                    "datetime": (dt_util.now() + timedelta(seconds=1)).isoformat()}, blocking=True)
     mgr.screens["lobby"]["message_ends"] = (now - timedelta(seconds=1)).isoformat()
     mgr._expire_messages(); await hass.async_block_till_done()
-    assert st(hass, "text.screensaver_lobby_message_text").state == ""
+    assert st(hass, "text.screensaver_lobby_message_title").state == ""
     # Reset all keeps the messages; Message position Not shown hides them
     await _call(hass, "select", "select_option", "select.screensaver_lobby_card_side", option="Left")
     await _call(hass, "button", "press", "button.screensaver_lobby_reset_all_to_default")
@@ -1220,7 +1220,7 @@ async def test_diagnostics_have_no_secrets(hass, media, hass_client_no_auth):
     text = str(diag)
     rec = entry.runtime_data.tablets["lobby_door"]
     assert rec["hash"] not in text and rec["cookie"] not in text
-    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.4.8"
+    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.4.9"
 
 
 # ---------------------------------------------------------------- 0.4.6 ----------------------------------------------------------------
@@ -1269,56 +1269,84 @@ async def test_logo_big_odd_files_and_styles(hass, media, hass_client_no_auth):
 
 # ---------------------------------------------------------------- 0.4.8 ----------------------------------------------------------------
 async def test_message_board(hass, media, hass_client_no_auth):
-    """Background: Message board shows the messages big (also with Message position Not shown); | splits a second
-    line; Message when none and Message default; header/footer images from Screensaver Images."""
-    from homeassistant.exceptions import ServiceValidationError
+    """Background: Message board shows the messages big (also with Message position Not shown); Message title +
+    content; colors are lights (color wheel); Message when none and Message default; header/footer images."""
     entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}})
     mgr = entry.runtime_data
     client = await hass_client_no_auth()
     cfg = lambda q="": client.get(f"/api/ha_local_screensaver/config{q}")
     s = (await (await cfg()).json())["settings"]
     assert s["background"] == "photos" and s["card_look"] == "dark" and s["message_font"] == ""   # as before 0.4.8
-    assert s["board"]["color"] == "#1f3350" and s["board"]["empty"] == "frame" and s["board"]["header"] is None
-    # the new settings, named so they sort together
-    for eid in ("select.default_screensaver_background", "select.default_screensaver_background_fill",
-                "text.default_screensaver_background_color", "select.default_screensaver_message_font",
+    assert s["content_font"] is None                                                # same as the title
+    assert s["board"]["color"] == "#1f3350" and s["board"]["color2"] is None and s["board"]["style"] == "radial"
+    assert s["board"]["empty"] == "frame" and s["board"]["header"] is None
+    # the settings, named so they sort together
+    for eid in ("select.default_screensaver_background", "select.default_screensaver_background_style",
+                "light.default_screensaver_background_color_1", "light.default_screensaver_background_color_2",
+                "light.default_screensaver_message_color", "select.default_screensaver_message_title_font",
+                "select.default_screensaver_message_content_font",
                 "select.default_screensaver_message_size", "select.default_screensaver_message_align",
-                "text.default_screensaver_message_color", "number.default_screensaver_message_rotate",
-                "select.default_screensaver_message_when_none", "text.default_screensaver_message_default",
+                "number.default_screensaver_message_rotate", "text.default_screensaver_message_title",
+                "text.default_screensaver_message_content",
+                "select.default_screensaver_message_when_none", "text.default_screensaver_message_default_title",
+                "text.default_screensaver_message_default_content",
                 "select.default_screensaver_message_header", "number.default_screensaver_message_header_size",
                 "select.default_screensaver_message_footer", "number.default_screensaver_message_footer_size",
                 "select.default_screensaver_card_look"):
         assert st(hass, eid) is not None, eid
+    for gone in ("select.default_screensaver_background_fill", "text.default_screensaver_background_color",
+                 "text.default_screensaver_message_color"):
+        assert st(hass, gone) is None, gone
     ent_reg = er.async_get(hass)
     for eid in ("select.default_screensaver_background", "select.default_screensaver_card_look"):
         assert ent_reg.async_get(eid).entity_category is None                       # under Controls
-    assert len(st(hass, "select.default_screensaver_message_font").attributes["options"]) == 11
-    # board on the Lobby only; the quick message with | shows big, even with Message position Not shown
+    assert ent_reg.async_get("light.default_screensaver_background_color_1").entity_category == "config"
+    assert len(st(hass, "select.default_screensaver_message_title_font").attributes["options"]) == 11
+    assert st(hass, "select.default_screensaver_message_content_font").attributes["options"][0] == "Same as title"
+    assert st(hass, "select.default_screensaver_background_style").attributes["options"] == [
+        "Solid", "Radial", "Top to bottom", "Diagonal"]
+    # board on the Lobby only; title + content show big, even with Message position Not shown
     await _call(hass, "select", "select_option", "select.screensaver_lobby_background", option="Message board")
     await _call(hass, "select", "select_option", "select.screensaver_lobby_message_position", option="Not shown")
-    await _call(hass, "text", "set_value", "text.screensaver_lobby_message_text", value="Welcome | Check in at the desk")
+    await _call(hass, "text", "set_value", "text.screensaver_lobby_message_title", value="Welcome")
+    await _call(hass, "text", "set_value", "text.screensaver_lobby_message_content", value="Check in at the desk")
     r = await (await cfg("?screensaver=lobby")).json()
     assert r["messages"] == [{"text": "Welcome", "sub": "Check in at the desk"}]
     assert r["settings"]["background"] == "board" and r["settings"]["show_message"] is False   # no message card too
     assert (await (await cfg()).json())["settings"]["background"] == "photos"          # the Default didn't change
-    # colors: #hex or a name, stored as #rrggbb; anything else refused
-    await _call(hass, "text", "set_value", "text.screensaver_lobby_background_color", value="cream")
-    await _call(hass, "text", "set_value", "text.screensaver_lobby_message_color", value="1D2A44")
-    await _call(hass, "text", "set_value", "text.default_screensaver_message_color", value="#abc")
-    assert st(hass, "text.default_screensaver_message_color").state == "#aabbcc"
-    with pytest.raises(ServiceValidationError):
-        await _call(hass, "text", "set_value", "text.screensaver_lobby_background_color", value="sparkly")
-    await _call(hass, "select", "select_option", "select.screensaver_lobby_message_font", option="Great Vibes")
+    assert st(hass, "button.screensaver_lobby_message_content_reset") is None          # cleared, not reset
+    # content alone is a message too; clearing both clears Message ends
+    await _call(hass, "text", "set_value", "text.screensaver_lobby_message_title", value="")
+    assert (await (await cfg("?screensaver=lobby")).json())["messages"] == [{"text": "", "sub": "Check in at the desk"}]
+    # colors: color wheels (lights); Background color 2 off = one color; the others can't be turned off
+    light = lambda svc, eid, **d: _call(hass, "light", svc, eid, **d)
+    await light("turn_on", "light.screensaver_lobby_background_color_1", rgb_color=[244, 239, 230])
+    await light("turn_on", "light.screensaver_lobby_message_color", rgb_color=[29, 42, 68])
+    await light("turn_off", "light.screensaver_lobby_message_color")
+    assert st(hass, "light.screensaver_lobby_message_color").state == "on"
+    c2 = "light.screensaver_lobby_background_color_2"
+    assert st(hass, c2).state == "off"
+    await light("turn_on", c2, rgb_color=[107, 45, 92])
+    await _call(hass, "select", "select_option", "select.screensaver_lobby_background_style", option="Diagonal")
+    await _call(hass, "select", "select_option", "select.screensaver_lobby_message_title_font", option="Great Vibes")
+    await _call(hass, "select", "select_option", "select.screensaver_lobby_message_content_font", option="Lora")
     await _call(hass, "select", "select_option", "select.screensaver_lobby_card_look", option="Light")
     await _call(hass, "select", "select_option", "select.screensaver_lobby_message_size", option="Extra large")
     b = (await (await cfg("?screensaver=lobby")).json())["settings"]
-    assert b["board"]["color"] == "#f4efe6" and b["board"]["text_color"] == "#1d2a44" and b["board"]["size"] == 3
-    assert b["message_font"] == "great-vibes" and b["card_look"] == "light"
-    assert st(hass, "button.screensaver_lobby_background_color_reset") is not None
-    # no active message: Message when none + Message default
-    await _call(hass, "text", "set_value", "text.screensaver_lobby_message_text", value="")
+    assert b["board"]["color"] == "#f4efe6" and b["board"]["color2"] == "#6b2d5c" and b["board"]["style"] == "diagonal"
+    assert b["board"]["text_color"] == "#1d2a44" and b["board"]["size"] == 3
+    assert b["message_font"] == "great-vibes" and b["content_font"] == "lora" and b["card_look"] == "light"
+    assert st(hass, "button.screensaver_lobby_background_color_1_reset") is not None
+    assert tuple(st(hass, c2).attributes["rgb_color"]) == (107, 45, 92)
+    await light("turn_off", c2)
+    assert st(hass, c2).state == "off" and (await (await cfg("?screensaver=lobby")).json())["settings"]["board"]["color2"] is None
+    await light("turn_on", c2)                                                  # back on: the color it had
+    assert tuple(st(hass, c2).attributes["rgb_color"]) == (107, 45, 92)
+    # no active message: Message when none + Message default title / content
+    await _call(hass, "text", "set_value", "text.screensaver_lobby_message_content", value="")
     await _call(hass, "select", "select_option", "select.screensaver_lobby_message_when_none", option="Default message")
-    await _call(hass, "text", "set_value", "text.screensaver_lobby_message_default", value="Welcome to Cedar Hall|Please check in")
+    await _call(hass, "text", "set_value", "text.screensaver_lobby_message_default_title", value="Welcome to Cedar Hall")
+    await _call(hass, "text", "set_value", "text.screensaver_lobby_message_default_content", value="Please check in")
     b = (await (await cfg("?screensaver=lobby")).json())["settings"]["board"]
     assert b["empty"] == "default" and b["default"] == {"text": "Welcome to Cedar Hall", "sub": "Please check in"}
     # header/footer images: their own folder, listed after a rescan, cached only while a board uses them
@@ -1360,3 +1388,44 @@ async def test_message_fonts_served(hass, media, hass_client_no_auth):
     www = os.path.join(os.path.dirname(__file__), "..", "custom_components", DOMAIN, "www", "fonts")
     for stem in filter(None, MESSAGE_FONTS.values()):
         assert os.path.isfile(os.path.join(www, stem + ".woff2")) and os.path.isfile(os.path.join(www, "licenses", stem + ".txt"))
+
+
+
+# ---------------------------------------------------------------- 0.4.9 ----------------------------------------------------------------
+async def test_board_upgrade_from_048(hass, media, hass_storage):
+    """"title | content" in one box becomes two; Background fill becomes Background style."""
+    hass_storage["ha_local_screensaver.settings"] = {"version": 1, "minor_version": 1, "key": "ha_local_screensaver.settings",
+        "data": {"schema": 2, "layout": 3,
+                 "default": {"board_fill": "Gradient", "board_default": "Welcome to Cedar Hall | Please check in",
+                             "message_text": "Lunch is ready"},
+                 "screens": {"a": {"board_fill": "Solid", "message_text": "Fire drill | At 2:00 today"},
+                             "b": {"board_fill": "Gradient"}},
+                 "known_calendars": []}}
+    entry = await _setup(hass, {"calendars": [], "screensavers": {"a": "A", "b": "B"}})
+    mgr = entry.runtime_data
+    d = mgr.default
+    assert d["board_style"] == "Radial" and "board_fill" not in d
+    assert (d["board_default"], d["board_default_content"]) == ("Welcome to Cedar Hall", "Please check in")
+    assert d["message_text"] == "Lunch is ready" and not d.get("message_content")
+    assert mgr.overrides("a") == {"board_style": "Solid", "message_text": "Fire drill", "message_content": "At 2:00 today"}
+    assert mgr.overrides("b") == {}                                     # same as the Default: follows
+
+
+async def test_calendar_descriptions_plain_text(hass, media, hass_client_no_auth):
+    from homeassistant.core import SupportsResponse
+    now = dt_util.utcnow()
+    hass.states.async_set("calendar.venue", "on")
+    long = "x" * 900
+
+    async def get_events(call):
+        return {"calendar.venue": {"events": [
+            {"summary": "Smith Wedding", "description": "<p>Dinner at <b>7</b>&nbsp;&amp; dancing</p><p>Bar open</p>",
+             "start": (now - timedelta(hours=1)).isoformat(), "end": (now + timedelta(hours=1)).isoformat()},
+            {"summary": "Long", "description": long,
+             "start": (now - timedelta(hours=1)).isoformat(), "end": (now + timedelta(hours=1)).isoformat()}]}}
+    hass.services.async_register("calendar", "get_events", get_events, supports_response=SupportsResponse.ONLY)
+    await _setup(hass, {"calendars": [], "screensavers": {}})
+    await _call(hass, "select", "select_option", "select.default_screensaver_message_calendar", option="calendar.venue")
+    client = await hass_client_no_auth()
+    m = (await (await client.get("/api/ha_local_screensaver/config")).json())["messages"]
+    assert m[0]["sub"] == "Dinner at 7 & dancing\nBar open" and len(m[1]["sub"]) == 500
