@@ -1,6 +1,6 @@
 # HA Local Screensaver
 
-**Version 0.4.4**
+**Version 0.4.5**
 
 A free, local screensaver for wall tablets running Fully Kiosk Browser. It shows rotating photos, a clock, the weather and a calendar agenda. Every setting is a Home Assistant entity, so you can change it from a dashboard or an automation.
 
@@ -72,7 +72,7 @@ Use HA's own local address (IP or `homeassistant.local`), not the Nabu Casa addr
 For each room, for example the Gallery:
 
 1. **Configure → Add screensaver:** `Gallery 1`.
-2. On **Screensaver Gallery 1**: turn on the room's calendar switch (and off the others), and turn on **Controls visible**. The button says "Gallery 1 Controls" unless you type your own **Controls text**.
+2. On **Screensaver Gallery 1**: turn on the room's calendar switch (and off the others), and set **Controls position** to Bottom corner (or a number in the stack). The button says "Gallery 1 Controls" unless you type your own **Controls text**.
 3. On each tablet in Fully: screensaver URL as above, and the **start URL** set to the room's HA dashboard.
 4. Pairing mode: pair each tablet and pick Gallery 1.
 
@@ -98,7 +98,7 @@ Any touch on the screensaver ends it, and Fully shows its start URL, so the cont
 
 - If Home Assistant has exactly one weather entity (usually Met.no from onboarding), the Default's **Weather entity** is filled in with it.
 - With more than one, none is picked, so you choose. If the **Weather card** or **Clock weather** is on and a screensaver has no weather (none picked, none in HA, or the picked one was removed), **Settings → Repairs** says which screensavers and what to do.
-- **Weather card**: Current and forecast (default), Current (now plus today's High/Low), Forecast (one row: Today, then the next 5 days), or Off.
+- **Weather card**: Current and forecast (default), Current (now plus today's High/Low) or Forecast (one row: Today, then the next 5 days). To hide it, set **Weather position** to Not shown.
 - **Clock weather**: the condition icon (in color) and the current temperature next to the time, in the clock's font, with a shadow that matches the clock style. Works with the weather card off, so a common setup is Clock weather on and Weather card set to Forecast.
 
 ## Photos
@@ -110,6 +110,52 @@ Any touch on the screensaver ends it, and Fully shows its start URL, so the cont
 - **Photo share** (diagnostic): where to copy photos for that screensaver's folder, ready to paste into File Explorer, e.g. `\\homeassistant.local\media\Screensaver\Gallery` (needs the **Samba share** add-on). Its `mac` attribute has the `smb://` address. If the folder is on network storage, it shows the NAS share instead, e.g. `\\192.168.1.5\Media\Pictures\Gallery`.
 - **New photos:** the **Nightly rescan** picks them up (switch and time on the Default device, on by default at 3:00 AM; only new or changed photos are processed). Press **Photo rescan** to pick them up right away. Until then the tablets keep showing the photos they have. A replaced photo (same name, new file) is picked up on the next rescan too.
 - **The cache** is the hidden `.screensaver_cache` folder in `/media`. It's included in HA backups that include Media; it's safe to lose, the next rescan rebuilds it.
+
+## Card positions
+
+Every item on the screen has one **position** pick list: **Not shown**, its special place (if it has one), or **1–7** in the card stack, top to bottom.
+
+| Item | Special place | Default |
+|---|---|---|
+| Clock | Over photo | Over photo |
+| Logo | Bottom of cards | Not shown |
+| Weather | | 1 |
+| Calendar | | 2 |
+| Message | | 3 |
+| Alarm | Bottom corner | Bottom corner |
+| Controls | Bottom corner | Not shown |
+
+- Gaps are fine (1, 3, 5). Two items on the same number sit in this order: Clock, Logo, Weather, Calendar, Message, Alarm, Controls.
+- **Card side** still decides which side the stack is on. Bottom corner items and the clock over the photo stay on the photo's side.
+- With no weather, calendar, message or logo card in the stack, the clock, alarm and controls go back over the photo.
+
+## Messages
+
+- **Message text**: a quick message, shown within 5 seconds. **Message ends** (optional) clears it at that time; clearing the text clears the end time too.
+- **Message calendar**: pick any calendar in HA, e.g. a Google Calendar the venue edits in Google. Events showing right now are the messages: the title is the message, the description a smaller second line. All-day events show all day. Google edits can take about 15 minutes to reach HA.
+- A screensaver shows its own messages (text, then its calendar) first, then the Default's, so the Default holds the venue-wide messages.
+- No message active = no message card.
+- Message settings aren't "followed": they're cleared, not reset, and Reset all to default keeps them.
+
+## Logo
+
+- **Logo file**: an image under `/media`, e.g. `Screensaver/Branding/logo.png`. A PNG with a see-through background or an SVG works best. HA keeps a cached copy, so a NAS outage never blanks it.
+- **Logo size** sets its height (3–20 % of the screen); it's never stretched.
+- **Logo backing**: None, Dark card, or Light card (dark logos read better on a light card).
+- **Logo position**: a card in the stack, or **Bottom of cards**: under the stack, at the screen's outer edge.
+
+## Photo sync
+
+For venues where several tablets show the same screensaver: turn on **Photo sync** and every tablet on it shows the same photo, changing at the same moment. HA keeps one schedule per screensaver; each tablet uses HA's clock, loads the next photo early and switches on time, so tablet clocks that are a little off don't matter. A tablet that opens mid-show joins on the current photo.
+
+- Random gives one shared shuffle; both Sequential choices go A to Z together.
+- **Photo next** on the screensaver (or the Default) moves every tablet showing it. A tablet's own Photo next is unavailable while sync is on.
+- Two screensavers stay independent, even with the same folder.
+
+## Offline repair and diagnostics
+
+- A screen that hasn't checked in for longer than its **Offline repair after** (default 30 minutes; 0 = never) shows in **Settings → Repairs**. Set it per tablet: 0 for one that's often off, short for an always-on lobby screen.
+- **Download diagnostics** (the integration's ⋮ menu) gives settings, screensavers, tablets and their addresses, photo cache status and repairs, with no pairing secrets, for remote troubleshooting.
 
 ## Access: Open or Pairing
 
@@ -131,21 +177,25 @@ Change it under **Configure → Access**.
 | Entity | Where | What it does |
 |---|---|---|
 | **Configuration** | | |
-| Alarm position | Default, screensavers (once a panel is set) | Bottom corner (of the photo, away from the cards) or Card stack (with the state written out) |
-| Alarm visible | Default, screensavers (once a panel is set) | Show or hide the alarm icon |
+| Alarm position | Default, screensavers (once a panel is set) | Not shown, Bottom corner (of the photo, away from the cards), or 1–7 in the card stack (with the state written out) |
 | Calendar *name* | Default, screensavers | Show this calendar (one switch per calendar picked in Configure) |
 | Calendar days | Default, screensavers | How many days of events to show (1–14) |
-| Calendar visible | Default, screensavers | Show or hide the calendar card |
-| Card order | Default, screensavers | Weather on top, or Calendar on top |
+| Calendar position | Default, screensavers | Not shown or 1–7 (default 2) |
+| Calendar style | Default, screensavers | Agenda (default), or Now and next (what's on now or "Available until …", next, and the rest of today; the header shows the screensaver's name) |
 | Card side | Default, screensavers | Right or Left |
 | Card width | Default, screensavers | Width of the card column (20–50 %) |
-| Clock position | Default, screensavers | Over photo, or Top of cards |
+| Clock 24-hour | Default, screensavers | 24-hour clock (off: follows the tablet's language) |
+| Clock position | Default, screensavers | Not shown, Over photo (default), or 1–7 in the card stack |
 | Clock style | Default, screensavers | Shadow, Darker shadow, Glow, or Panel |
-| Clock visible | Default, screensavers | Show or hide the clock |
 | Clock weather | Default, screensavers | Weather icon and current temperature next to the time (off by default) |
-| Controls position | Default, screensavers | Bottom corner (next to the alarm, toward the middle) or Card stack. Separate from the alarm's |
+| Controls position | Default, screensavers | Not shown (default), Bottom corner (next to the alarm, toward the middle), or 1–7 |
 | Controls text | Default, screensavers | What the button says (up to 40 characters). Empty = "*Screensaver name* Controls" ("Room Controls" on the Default) |
-| Controls visible | Default, screensavers | Show the controls button (off by default) |
+| Logo backing | Default, screensavers | None, Dark card (default), or Light card (for dark logos) |
+| Logo file | Default, screensavers | The logo image under `/media` (PNG with a see-through background, or SVG). Attribute `found` |
+| Logo position | Default, screensavers | Not shown (default), Bottom of cards (under the stack, at the screen's outer edge), or 1–7 |
+| Logo size | Default, screensavers | Height of the logo, 3–20 % of the screen (default 7 %). Never stretched |
+| Message position | Default, screensavers | Not shown or 1–7 (default 3). The card only shows while a message is active |
+| Offline repair after | tablets (Open mode: screensavers) | Minutes without a check-in before Settings → Repairs lists the screen (default 30, 0 = never) |
 | Pairing clear requests | Default (Pairing only) | Throws away every waiting pairing request |
 | Pairing unpair | tablets | Revokes the tablet's pairing right away |
 | Photo cache rebuild | Default | Deletes every copy (never your photos) and makes them again |
@@ -153,16 +203,21 @@ Change it under **Configure → Access**.
 | Photo edge fade | Default, screensavers | Fades the photo's edges into the blurred background, 0–15 % of its shorter side in 0.5 steps (default 2 %; 10 % is a soft fade) |
 | Photo interval | Default, screensavers | Seconds per photo (10–600, default 60) |
 | Photo order | Default, screensavers | Random (default), Sequential, continue (A to Z, each tablet picks up where it left off), or Sequential, from start (A to Z from the first photo every time the screensaver opens) |
+| Photo sync | Default, screensavers | Every tablet on the screensaver shows the same photo at the same moment (off by default) |
 | *Setting* reset | screensavers | Appears when a setting is changed; makes it follow the Default again |
 | Screensaver | tablets | Which screensaver the tablet shows |
+| Weather card | Default, screensavers | Current and forecast (default), Current, or Forecast |
 | Weather entity | Default, screensavers | Which weather entity to use (filled in when HA has exactly one) |
-| Weather card | Default, screensavers | Current and forecast (default), Current, Forecast, or Off |
+| Weather position | Default, screensavers | Not shown or 1–7 (default 1) |
 | **Controls** | | |
+| Message calendar | Default, screensavers | A calendar (Google, Outlook, Local Calendar…) whose current events show as messages |
+| Message ends | Default, screensavers | When the quick message clears itself (optional) |
+| Message text | Default, screensavers | The quick message; shows within 5 seconds |
 | Nightly rescan / Nightly rescan time | Default | Rescan every folder in use once a night (on, 3:00 AM by default). Whole install |
 | Photo folder | Default, screensavers | The photo library or one of its subfolders |
 | Photo folder path | Default, screensavers | The same setting as text: copy it, or type any folder under `/media` |
-| Reset all to default | screensavers | Appears while anything is changed; everything follows the Default again |
-| Page reload / Photo next | all | Buttons. On the Default they act on all tablets, on a screensaver on the tablets showing it, on a tablet on that tablet |
+| Reset all to default | screensavers | Appears while anything is changed; everything follows the Default again (messages stay) |
+| Page reload / Photo next | all | Buttons. On the Default they act on all tablets, on a screensaver on the tablets showing it, on a tablet on that tablet. With Photo sync on, a tablet's Photo next is unavailable: use its screensaver's |
 | Page showing | tablets (Open mode: screensavers) | On while the screensaver is open |
 | Photo count | Default, screensavers | How many photos in the folder are ready to show |
 | Photo rescan | Default | Reads the photo folders and the folder list now, and copies new or changed photos |
@@ -176,7 +231,7 @@ Change it under **Configure → Access**.
 | Screensaver address | Default, screensavers | The address to put in Fully's screensaver URL, built from HA's local network address (Settings → System → Network). Open mode: each screensaver's own address; Pairing mode: the plain address. Also in the `address` attribute |
 | Photo rescan status | Default | Rescan progress: Idle, Scanning folders, Resizing 120 of 900, or Waiting for photo folder |
 
-Names start with their topic (Alarm, Calendar, Card, Clock, Controls, Pairing, Photo, Weather) so each group sits together on the device page.
+Names start with their topic (Alarm, Calendar, Card, Clock, Controls, Logo, Message, Pairing, Photo, Weather) so each group sits together on the device page.
 
 To show an alarm, go to **Configure → Alarm** and pick the panel. The next screen lets you choose an icon for each mode that panel has (Automatic keeps the standard icon). Leave the panel empty to turn the alarm off everywhere.
 

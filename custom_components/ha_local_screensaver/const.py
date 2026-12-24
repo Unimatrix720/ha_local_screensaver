@@ -1,9 +1,9 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.4.4"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.4.5"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
-PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text", "time"]
+PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text", "time", "datetime"]
 
 DEFAULT_KEY = "default"      # settings key for the "Default Screensaver" device
 TABLET_PREFIX = "tablet:"    # device key of a paired tablet = "tablet:<id>"
@@ -21,9 +21,30 @@ ACCESS_PAIRING = "pairing"   # each tablet must be paired once (code on screen, 
 
 # Select option labels (these are also what automations see)
 CARD_SIDE = ["Right", "Left"]
-CLOCK_POSITION = ["Over photo", "Top of cards"]
 CLOCK_STYLE = ["Shadow", "Darker shadow", "Glow", "Panel"]
-CARD_ORDER = ["Weather on top", "Calendar on top"]
+# Card positions (0.4.5): every item has one pick list: Not shown, its special place (if any), or 1-7 in the card stack
+NOT_SHOWN = "Not shown"
+OVER_PHOTO = "Over photo"
+BOTTOM_CORNER = "Bottom corner"
+BOTTOM_OF_CARDS = "Bottom of cards"
+STACK_NUMBERS = [str(n) for n in range(1, 8)]
+POSITIONS = {   # setting: (entity name, special place or None, icon)
+    "clock_position": ("Clock position", OVER_PHOTO, "mdi:clock-outline"),
+    "logo_position": ("Logo position", BOTTOM_OF_CARDS, "mdi:image-outline"),
+    "weather_position": ("Weather position", None, "mdi:weather-partly-cloudy"),
+    "calendar_position": ("Calendar position", None, "mdi:calendar"),
+    "message_position": ("Message position", None, "mdi:message-text-outline"),
+    "alarm_position": ("Alarm position", BOTTOM_CORNER, "mdi:shield-home-outline"),
+    "controls_position": ("Controls position", BOTTOM_CORNER, "mdi:gesture-tap-button"),
+}
+TIE_ORDER = ["clock", "logo", "weather", "calendar", "message", "alarm", "controls"]   # same number: this order
+LAYOUT = 3                   # stored settings layout: 3 = card positions (0.4.5)
+OLD_LAYOUT_SETTINGS = ("show_clock", "show_calendar", "card_order", "show_alarm", "controls_visible")
+CALENDAR_STYLE = ["Agenda", "Now and next"]
+LOGO_BACKING = ["None", "Dark card", "Light card"]
+LOGO_EXTENSIONS = (".png", ".svg", ".webp", ".jpg", ".jpeg", ".gif")
+NO_CALENDAR = "None"
+MESSAGE_MAX = 255
 PHOTO_ORDER = ["Random", "Sequential, continue", "Sequential, from start"]
 CORNER_OR_CARDS = ["Bottom corner", "Card stack"]       # Alarm position and Controls position
 ALARM_POSITION = CORNER_OR_CARDS
@@ -31,7 +52,7 @@ PHOTO_LOOK_MAX = 15          # Photo edge fade / corner radius: 0-15 % of the ph
 RETIRED_SETTINGS = ("photo_edges", "edge_medium", "edge_soft", "photo_corners")   # replaced by the sliders in 0.3.5
 CONTROLS_TEXT_MAX = 40
 NO_WEATHER = "Not picked"    # Weather entity option when none is picked
-WEATHER_CARD = ["Off", "Current", "Forecast", "Current and forecast"]
+WEATHER_CARD = ["Current", "Forecast", "Current and forecast"]   # hidden = Weather position: Not shown
 PHOTO_FOLDER_MAX = 255
 OPT_ALARM_PANEL = "alarm_panel"   # the alarm panel for the whole install ("" or missing = none)
 OPT_ALARM_ICONS = "alarm_icons"   # {alarm entity: {mode: icon}}; modes not listed use the automatic icon
@@ -43,48 +64,63 @@ ALARM_ICONS = ["shield_home", "shield_lock", "shield_moon", "shield_star", "shie
 
 DEFAULT_SETTINGS = {
     "card_side": "Right",
-    "show_clock": True,
-    "weather_card": "Current and forecast",   # replaces Weather visible + Weather current only (0.4.2)
-    "show_calendar": True,
-    "clock_position": "Over photo",
+    "clock_position": OVER_PHOTO,
+    "logo_position": NOT_SHOWN,
+    "weather_position": "1",
+    "calendar_position": "2",
+    "message_position": "3",
+    "alarm_position": BOTTOM_CORNER,   # only used once an alarm panel is set in Configure -> Alarm
+    "controls_position": NOT_SHOWN,
+    "weather_card": "Current and forecast",
     "clock_style": "Glow",
-    "card_order": "Weather on top",
+    "clock_24h": False,
+    "calendar_style": "Agenda",
     "card_width": 32,
     "photo_interval": 60,
     "photo_order": "Random",   # or A to Z: continue where the tablet left off, or from the start each time
     "agenda_days": 7,
     "weather_entity": "",      # filled in with the only weather entity, if there's exactly one
     "photo_folder": DEFAULT_FOLDER,
-    "show_alarm": True,        # only used once an alarm panel is set in Configure -> Alarm
-    "alarm_position": "Bottom corner",
     "photo_edge_fade": 2,      # % of the photo's shorter side that fades out (0 = hard edges)
     "photo_corner_radius": 3.5,  # % of the photo's shorter side (about 3.5 matches the cards)
     "calendars_on": [],        # calendars shown (from the ones picked in Configure -> Calendars)
-    "controls_visible": False,
-    "controls_position": "Bottom corner",
     "controls_text": "",       # empty = "<Screensaver name> Controls" (or "Room Controls" on the Default)
     "clock_weather": False,    # weather icon + current temperature next to the time
+    "photo_sync": False,       # every tablet on the screensaver shows the same photo at the same moment
+    "logo_file": "",           # image under /media (PNG/SVG); cached like photos
+    "logo_size": 7,            # % of screen height
+    "logo_backing": "Dark card",
+    "message_text": "",        # the quick message (each screensaver its own; the Default's shows everywhere)
+    "message_ends": "",        # ISO time the quick message clears itself ("" = stays until cleared)
+    "message_calendar": "",    # calendar whose current events are shown as messages
 }
 OLD_WEATHER_SETTINGS = ("show_weather", "weather_current_only")   # replaced by weather_card in 0.4.2
-NOT_FOLLOWED = ("controls_text",)   # each screensaver has its own; the Default's only labels the Default
+# Each screensaver has its own (the Default's Controls text only labels the Default; the Default's messages show on
+# every screen in addition to a screensaver's own)
+NOT_FOLLOWED = ("controls_text", "message_text", "message_ends", "message_calendar")
+NO_RESET_BUTTON = ("message_text", "message_ends", "message_calendar")   # cleared, not reset; kept by Reset all
 
 # Setting -> the name of its entity, for the "<name> reset" buttons and the reset action
 SETTING_NAMES = {
     "alarm_position": "Alarm position",
-    "show_alarm": "Alarm visible",
     "agenda_days": "Calendar days",
     "calendars_on": "Calendar",
-    "show_calendar": "Calendar visible",
-    "card_order": "Card order",
+    "calendar_position": "Calendar position",
+    "calendar_style": "Calendar style",
     "card_side": "Card side",
     "card_width": "Card width",
+    "clock_24h": "Clock 24-hour",
     "clock_position": "Clock position",
     "clock_style": "Clock style",
     "clock_weather": "Clock weather",
-    "show_clock": "Clock visible",
     "controls_position": "Controls position",
     "controls_text": "Controls text",
-    "controls_visible": "Controls visible",
+    "logo_backing": "Logo backing",
+    "logo_file": "Logo file",
+    "logo_position": "Logo position",
+    "logo_size": "Logo size",
+    "message_position": "Message position",
+    "photo_sync": "Photo sync",
     "photo_corner_radius": "Photo corner radius",
     "photo_edge_fade": "Photo edge fade",
     "photo_folder": "Photo folder",
@@ -92,7 +128,9 @@ SETTING_NAMES = {
     "photo_order": "Photo order",
     "weather_card": "Weather card",
     "weather_entity": "Weather entity",
+    "weather_position": "Weather position",
 }
+OFFLINE_DEFAULT = 30          # minutes without a check-in before the offline repair (0 = never)
 
 # Install-wide settings on the Default device (no following, no reset)
 INSTALL_SETTINGS = {"nightly_rescan": True, "nightly_rescan_time": "03:00"}

@@ -14,6 +14,7 @@ import hmac
 import json
 import logging
 import os
+import random
 import re
 import secrets
 import shutil
@@ -47,6 +48,16 @@ from .const import (
     DEFAULT_SETTINGS,
     DOMAIN,
     INSTALL_SETTINGS,
+    LAYOUT,
+    LOGO_EXTENSIONS,
+    NO_RESET_BUTTON,
+    NOT_SHOWN,
+    OFFLINE_DEFAULT,
+    OLD_LAYOUT_SETTINGS,
+    OVER_PHOTO,
+    BOTTOM_CORNER,
+    BOTTOM_OF_CARDS,
+    TIE_ORDER,
     NOT_FOLLOWED,
     OLD_WEATHER_SETTINGS,
     OPT_ACCESS,
@@ -75,6 +86,8 @@ STORE_VERSION = 1
 WEATHER_ISSUE = "weather"
 FOLDER_ISSUE = "photo_folder"
 PAIR_ISSUE = "pair_waiting"
+OFFLINE_ISSUE = "offline"
+MESSAGE_CACHE = 60            # seconds a calendar's current messages are reused
 PAIR_WAIT_REPAIR = 300          # seconds a screen shows its code before the repair appears
 ADDRESS_WINDOW = 60             # Open mode: addresses that showed a screensaver within this many seconds
 FULLY_DOMAIN = "fully_kiosk"
@@ -143,6 +156,12 @@ class ScreensaverManager:
         self._legacy_alarm: str | None = None
         self.upgraded = False                        # True on the first start after updating to 0.4.0
         self.made: set[str] = set()                  # unique IDs of the entities made this run
+        self.offline: dict[str, int] = {}            # {viewer key: minutes without a check-in before the repair}
+        self.seen_once: set[str] = set()             # Open mode: screensavers that have had a screen at least once
+        self.started = dt_util.utcnow()
+        self._offline_issue_text: str | None = ""
+        self.logos: dict[str, dict] = {}             # {logo path: {"file": cached copy, "sig": source stamp}}
+        self.sync_anchor: dict[str, int] = {}        # Photo sync: {screensaver key: ms when its slot 0 began}
         self.install: dict = dict(INSTALL_SETTINGS)  # nightly rescan on/off and time (whole install)
         self.unreadable: set[str] = set()            # photo folders the last rescan couldn't read
         self.mounts: list[tuple[str, str, str]] = []  # network storage under /media: (folder, source, type)
@@ -200,6 +219,10 @@ class ScreensaverManager:
         self._migrate_weather_card()
         self.install.update({k: v for k, v in data.get("install", {}).items() if k in INSTALL_SETTINGS})
         self.migrated_alarm_panel = self._migrate_alarm_setting()
+        if data.get("layout", 1) < LAYOUT:
+            self._migrate_layout()
+        self.offline = {k: v for k, v in data.get("offline", {}).items()}
+        self.seen_once = set(data.get("seen_once", []))
         self._sync_calendars()
         await self._load_tablets()
         for key in self.screensavers:
@@ -207,6 +230,7 @@ class ScreensaverManager:
         await self.hass.async_add_executor_job(self._prepare_media)
         self._unsubs.append(async_track_time_interval(self.hass, self._check_showing, timedelta(seconds=5)))
         self._unsubs.append(async_track_time_interval(self.hass, self._weather_tick, timedelta(seconds=60)))
+        self._unsubs.append(async_track_time_interval(self.hass, self._offline_tick, timedelta(seconds=60)))
         self._schedule_nightly()
         if self.hass.state is CoreState.running:
             self.hass.async_create_task(self.async_check_weather())
@@ -233,7 +257,7 @@ class ScreensaverManager:
                 self._legacy_alarm = self._legacy_alarm or own["alarm_entity"]
                 own["show_alarm"] = bool(own.pop("alarm_entity"))
             self.screens[slug] = {k: v for k, v in own.items()
-                                  if (k in DEFAULT_SETTINGS or k in OLD_WEATHER_SETTINGS)
+                                  if (k in DEFAULT_SETTINGS or k in OLD_WEATHER_SETTINGS or k in OLD_LAYOUT_SETTINGS)
                                   and k not in RETIRED_SETTINGS and default.get(k) != v}
         self.default["calendars_on"] = self.calendars
         self.known_calendars = self.calendars
@@ -256,6 +280,42 @@ class ScreensaverManager:
                 own.pop("weather_card", None)
         for k in OLD_WEATHER_SETTINGS:
             d.pop(k, None)
+
+    def _migrate_layout(self) -> None:
+        """0.4.5: the visible switches, Card order and the Card stack / Bottom corner pickers become one position pick
+        list per item (Not shown, its special place, or 1-7). A screensaver keeps only what differs from the Default."""
+        old_defaults = {"show_clock": True, "clock_position": "Over photo", "show_calendar": True,
+                        "card_order": "Weather on top", "show_alarm": True, "alarm_position": "Bottom corner",
+                        "controls_visible": False, "controls_position": "Bottom corner",
+                        "weather_card": "Current and forecast"}
+        old_keys = set(old_defaults)
+
+        def convert(s: dict) -> dict:
+            weather_first = s["card_order"] != "Calendar on top"
+            return {
+                "clock_position": NOT_SHOWN if not s["show_clock"] else
+                OVER_PHOTO if s["clock_position"] == "Over photo" else "1",
+                "weather_position": NOT_SHOWN if s["weather_card"] == "Off" else ("1" if weather_first else "2"),
+                "calendar_position": NOT_SHOWN if not s["show_calendar"] else ("2" if weather_first else "1"),
+                "weather_card": "Current and forecast" if s["weather_card"] == "Off" else s["weather_card"],
+                "alarm_position": NOT_SHOWN if not s["show_alarm"] else
+                BOTTOM_CORNER if s["alarm_position"] != "Card stack" else "7",
+                "controls_position": NOT_SHOWN if not s["controls_visible"] else
+                BOTTOM_CORNER if s["controls_position"] != "Card stack" else "7",
+            }
+        d_old = {**old_defaults, **{k: v for k, v in self.default.items() if k in old_keys}}
+        new_default = convert(d_old)
+        for slug, own in self.screens.items():
+            if not any(k in own for k in old_keys):
+                continue
+            eff = {**d_old, **{k: v for k, v in own.items() if k in old_keys}}
+            new = convert(eff)
+            for k in old_keys:
+                own.pop(k, None)
+            own.update({k: v for k, v in new.items() if v != new_default[k]})
+        for k in old_keys:
+            self.default.pop(k, None)
+        self.default.update(new_default)
 
     def _sync_calendars(self) -> None:
         """A calendar added in Configure starts on for the Default and off on screensavers with their own choice;
@@ -432,7 +492,7 @@ class ScreensaverManager:
 
     def shown_overrides(self, key: str) -> list[str]:
         """Changed settings that have an entity right now (the alarm ones only while an alarm panel is set)."""
-        hidden = () if self.alarm_panel else ("show_alarm", "alarm_position")
+        hidden = () if self.alarm_panel else ("alarm_position",)
         return [f for f in self.overrides(key) if f in SETTING_NAMES and f not in hidden]
 
     @callback
@@ -446,7 +506,11 @@ class ScreensaverManager:
                 own.pop(field, None)              # same as what it follows: keep following
             else:
                 own[field] = value
+        if field == "message_text" and not value:
+            self._own(key).pop("message_ends", None) if key != DEFAULT_KEY else self.default.update(message_ends="")
         self._changed(field)
+        if field in ("logo_file", "logo_position") and self.get(key, "logo_file"):
+            self.hass.async_create_task(self.async_update_logo(self.get(key, "logo_file")))
         if field == "photo_folder" and value and value not in self.index:
             self.start_rescan([value])           # a folder no screensaver used before: make its copies now
 
@@ -462,7 +526,8 @@ class ScreensaverManager:
         if key == DEFAULT_KEY or own is None:
             return
         if field is None:
-            own.clear()
+            for f in [f for f in own if f not in NO_RESET_BUTTON]:   # messages stay: they're cleared, not reset
+                own.pop(f)
         else:
             own.pop(field, None)
         self._changed(field)
@@ -473,7 +538,7 @@ class ScreensaverManager:
         self._notify_all()
         for cb in list(self._override_listeners):
             cb()
-        if field in (None, "weather_entity", "weather_card", "clock_weather"):
+        if field in (None, "weather_entity", "weather_position", "clock_weather"):
             self.hass.async_create_task(self.async_check_weather())
         if field in (None, "photo_folder"):
             self.check_folders()
@@ -522,8 +587,9 @@ class ScreensaverManager:
         self._store.async_delay_save(self._settings_data, 1)
 
     def _settings_data(self) -> dict:
-        return {"schema": SCHEMA, "default": self.default, "screens": self.screens,
-                "known_calendars": self.known_calendars, "install": self.install}
+        return {"schema": SCHEMA, "layout": LAYOUT, "default": self.default, "screens": self.screens,
+                "known_calendars": self.known_calendars, "install": self.install, "offline": self.offline,
+                "seen_once": sorted(self.seen_once)}
 
     def _migrate_alarm_setting(self) -> str | None:
         """0.3.0 kept an 'alarm_entity' per device. 0.3.1 has one panel in Configure plus a Show alarm switch.
@@ -648,6 +714,7 @@ class ScreensaverManager:
     def unpair(self, tid: str) -> None:
         if self.tablets.pop(tid, None) is not None:
             self.status.pop(tablet_key(tid), None)
+            self.offline.pop(tablet_key(tid), None)
             self._save_pairing()
             self.hass.config_entries.async_schedule_reload(self.entry.entry_id)   # its device goes away
 
@@ -684,6 +751,9 @@ class ScreensaverManager:
                 self.link_fully()
                 changed = True
         elif ip:
+            if viewer not in self.seen_once:
+                self.seen_once.add(viewer)
+                self._save()
             seen_from = st.setdefault("addresses", {})
             changed = changed or ip not in seen_from
             seen_from[ip] = now
@@ -781,6 +851,7 @@ class ScreensaverManager:
             if changed:
                 self._notify(viewer)
         self.check_pair_waiting()
+        self._expire_messages()
 
     @callback
     def check_pair_waiting(self) -> None:
@@ -813,7 +884,226 @@ class ScreensaverManager:
     def bump(self, key: str, what: str) -> None:
         """Page reload / Photo next: the Default's act on every screen, a screensaver's on the screens showing it,
         a tablet's on that tablet."""
+        if what == "next" and key.startswith(TABLET_PREFIX) and self.synced(self.screen_for_tablet(key[len(TABLET_PREFIX):])):
+            return                                   # synced: Photo next is on the screensaver, not the tablet
         self.counters.setdefault(key, {"reload": 0, "next": 0})[what] += 1
+        if what == "next":
+            for k in (self.screen_keys() if key == DEFAULT_KEY else [key]):
+                if self.synced(k):
+                    self._sync_advance(k)
+
+    # ---------------- Photo sync: every screen on a screensaver shows the same photo at the same moment ----------------
+    def synced(self, key: str) -> bool:
+        return key in self.screen_keys() and bool(self.get(key, "photo_sync"))
+
+    @staticmethod
+    def _natural(path: str):
+        """A to Z by folder then name, case-insensitive, numbers as numbers (matches the page's Sequential order)."""
+        return [[int(x) if x.isdigit() else x.lower() for x in re.split(r"(\d+)", part)] for part in path.split("/")]
+
+    def _sync_slot(self, key: str, now_ms: int) -> tuple[int, int]:
+        interval = max(5, int(float(self.get(key, "photo_interval")) * 1000))
+        anchor = self.sync_anchor.get(key, 0)
+        return (now_ms - anchor) // interval, interval
+
+    def _sync_photo(self, key: str, photos: list[str], slot: int) -> str | None:
+        if not photos:
+            return None
+        n = len(photos)
+        cycle, pos = divmod(slot, n)
+        if self.get(key, "photo_order") == "Random":
+            folder = self.get(key, "photo_folder")
+            order = list(photos)
+            random.Random(f"{key}|{folder}|{cycle}").shuffle(order)   # the same shuffle for every screen
+            return order[pos]
+        return photos[pos]
+
+    def sync_state(self, key: str) -> dict:
+        """What every screen on this screensaver shows now and next, with HA's clock (ms) to line them up."""
+        now = int(time.time() * 1000)
+        photos = sorted(self.index.get(self.get(key, "photo_folder"), {}), key=self._natural)
+        slot, interval = self._sync_slot(key, now)
+        anchor = self.sync_anchor.get(key, 0)
+        return {"now": now, "interval": interval,
+                "current": {"p": self._sync_photo(key, photos, slot), "start": anchor + slot * interval},
+                "next": {"p": self._sync_photo(key, photos, slot + 1), "start": anchor + (slot + 1) * interval}}
+
+    def _sync_advance(self, key: str) -> None:
+        """Photo next on a synced screensaver: the next photo starts now on every screen."""
+        now = int(time.time() * 1000)
+        slot, interval = self._sync_slot(key, now)
+        self.sync_anchor[key] = now - (slot + 1) * interval
+
+    # ---------------- Logo ----------------
+    def logos_in_use(self) -> list[str]:
+        return sorted({p for k in self.screen_keys() if (p := self.get(k, "logo_file"))
+                       and self.get(k, "logo_position") != NOT_SHOWN})
+
+    def _make_logo(self, path: str) -> str | None:
+        """Executor: a cached copy of the logo (big bitmaps shrunk to 1200 px tall). None if it can't be read."""
+        src = self._folder_path(path)
+        ext = os.path.splitext(path)[1].lower()
+        if not src or ext not in LOGO_EXTENSIONS or not os.path.isfile(src):
+            return None
+        try:
+            st = os.stat(src)
+        except OSError:
+            return None
+        sig = f"{st.st_mtime_ns}|{st.st_size}"
+        prev = self.logos.get(path)
+        if prev and prev["sig"] == sig and os.path.isfile(os.path.join(self.cache_dir, prev["file"])):
+            return prev["file"]
+        os.makedirs(self.cache_dir, exist_ok=True)
+        name = "logo_" + hashlib.sha1(f"{path}|{sig}".encode()).hexdigest() + (".png" if ext not in (".svg", ".gif") else ext)
+        dest = os.path.join(self.cache_dir, name)
+        try:
+            if ext in (".svg", ".gif"):
+                shutil.copyfile(src, dest)
+            else:
+                from PIL import Image, ImageOps
+                with Image.open(src) as im:
+                    im = ImageOps.exif_transpose(im)
+                    if im.height > 1200:
+                        im.thumbnail((4000, 1200), Image.Resampling.LANCZOS)
+                    im.save(dest, "PNG")
+        except Exception as err:  # noqa: BLE001 - a bad logo must never stop anything else
+            _LOGGER.debug("Could not copy logo %s: %s", src, err)
+            return None
+        if prev and prev["file"] != name:
+            self._remove(prev["file"])
+        self.logos[path] = {"file": name, "sig": sig}
+        return name
+
+    async def async_update_logo(self, path: str) -> None:
+        if path:
+            await self.hass.async_add_executor_job(self._make_logo, path)
+        self._notify_all()
+
+    def logo_path(self, key: str) -> str | None:
+        ent = self.logos.get(self.get(key, "logo_file") or "")
+        if not ent:
+            return None
+        path = os.path.join(self.cache_dir, ent["file"])
+        return path if os.path.isfile(path) else None
+
+    def page_logo(self, key: str, s: dict) -> dict:
+        pos, path = s.get("logo_position", NOT_SHOWN), s.get("logo_file") or ""
+        ent = self.logos.get(path)
+        if pos == NOT_SHOWN or not ent:
+            return {"show": False}
+        return {"show": True, "card": pos != BOTTOM_OF_CARDS, "v": ent["file"][5:17],
+                "size": float(s.get("logo_size", 7)), "backing": {"None": "none", "Light card": "light"}.get(
+                    s.get("logo_backing"), "dark")}
+
+    # ---------------- Messages: the quick text and the message calendar, the screensaver's own then the Default's ----
+    def _own(self, key: str) -> dict:
+        return self.default if key == DEFAULT_KEY else self.screens.get(key, {})
+
+    @callback
+    def _expire_messages(self) -> None:
+        now = dt_util.utcnow()
+        for key in self.screen_keys():
+            own = self._own(key)
+            ends = dt_util.parse_datetime(own.get("message_ends") or "")
+            if ends and ends <= now:
+                if key == DEFAULT_KEY:
+                    own.update(message_ends="", message_text="")
+                else:
+                    own.pop("message_ends", None)
+                    own.pop("message_text", None)
+                self._changed("message_text")
+
+    async def _calendar_messages(self, cal: str) -> list[dict]:
+        cached = self._data_cache.get("msg:" + cal)
+        now = dt_util.utcnow()
+        if cached and (now - cached[0]).total_seconds() < MESSAGE_CACHE:
+            return cached[1]
+        out: list[dict] = []
+        try:
+            resp = await self.hass.services.async_call(
+                "calendar", "get_events",
+                {"entity_id": cal, "start_date_time": now.isoformat(),
+                 "end_date_time": (now + timedelta(minutes=1)).isoformat()},
+                blocking=True, return_response=True)
+            evs = (resp or {}).get(cal, {}).get("events", [])
+            today = dt_util.now().date()
+            for ev in sorted(evs, key=lambda e: str(e.get("start", ""))):
+                s, e = str(ev.get("start", "")), str(ev.get("end", ""))
+                if len(s) == 10:                                         # all day
+                    if not (s <= today.isoformat() < e):
+                        continue
+                else:
+                    st, en = dt_util.parse_datetime(s), dt_util.parse_datetime(e)
+                    if not st or not en or not (st <= now < en):
+                        continue
+                text = (ev.get("summary") or "").strip()
+                if text:
+                    out.append({"text": text, "sub": (ev.get("description") or "").strip()[:200]})
+        except Exception as err:  # noqa: BLE001 - a calendar hiccup only hides its messages for now
+            _LOGGER.debug("Message calendar read failed: %s", err)
+            if cached:
+                return cached[1]
+        self._data_cache["msg:" + cal] = (now, out)
+        return out
+
+    async def async_messages(self, key: str) -> list[dict]:
+        """Messages showing right now: the screensaver's own (text, then calendar), then the Default's."""
+        if self.get(key, "message_position") == NOT_SHOWN:
+            return []
+        now = dt_util.utcnow()
+        out: list[dict] = []
+        for src in ([key, DEFAULT_KEY] if key != DEFAULT_KEY else [DEFAULT_KEY]):
+            own = self._own(src)
+            text = (own.get("message_text") or "").strip()
+            ends = dt_util.parse_datetime(own.get("message_ends") or "")
+            if text and (not ends or ends > now):
+                out.append({"text": text, "sub": ""})
+            if cal := own.get("message_calendar"):
+                out += await self._calendar_messages(cal)
+        return out
+
+    # ---------------- Offline repair: a screen that stopped checking in ----------------
+    def viewer_keys(self) -> list[str]:
+        return ([tablet_key(t) for t in self.tablets] if self.access == ACCESS_PAIRING
+                else list(self.screensavers))
+
+    def offline_minutes(self, viewer: str) -> int:
+        return int(self.offline.get(viewer, OFFLINE_DEFAULT))
+
+    @callback
+    def set_offline(self, viewer: str, minutes: int) -> None:
+        self.offline[viewer] = int(minutes)
+        self._save()
+        self._notify(viewer)
+        self._offline_tick()
+
+    @callback
+    def _offline_tick(self, _now=None) -> None:
+        now = dt_util.utcnow()
+        lines = []
+        for viewer in self.viewer_keys():
+            mins = self.offline_minutes(viewer)
+            if mins <= 0:
+                continue
+            last = self.status.get(viewer, {}).get("last_seen")
+            if last is None and (viewer.startswith(TABLET_PREFIX) or viewer in self.seen_once):
+                last = self.started                                    # not back since HA started
+            if last is None or (now - last).total_seconds() <= mins * 60:
+                continue
+            gone = int((now - last).total_seconds() // 60)
+            ago = f"{gone} minute{'s' if gone != 1 else ''}"
+            lines.append(f"- {self.device_name(viewer)}: not seen since Home Assistant started ({ago} ago)"
+                         if last == self.started else f"- {self.device_name(viewer)}: last seen {ago} ago")
+        text = "\n".join(lines) or None
+        if text == self._offline_issue_text:
+            return
+        self._offline_issue_text = text
+        if text is None:
+            ir.async_delete_issue(self.hass, DOMAIN, OFFLINE_ISSUE)
+        else:
+            ir.async_create_issue(self.hass, DOMAIN, OFFLINE_ISSUE, is_fixable=False,
+                                  severity=ir.IssueSeverity.WARNING, translation_key="offline",
+                                  translation_placeholders={"screens": text})
 
     def counter(self, screen: str, viewer: str | None, what: str) -> int:
         keys = {DEFAULT_KEY, screen} | ({viewer} if viewer else set())
@@ -830,14 +1120,20 @@ class ScreensaverManager:
         s = self.effective(key)
         return {
             "card_side": "left" if s["card_side"] == "Left" else "right",
-            "show_clock": bool(s["show_clock"]),
-            "show_weather": s["weather_card"] != "Off",
+            "show_clock": s["clock_position"] != NOT_SHOWN,
+            "show_weather": s["weather_position"] != NOT_SHOWN,
             "weather_mode": {"Current": "current", "Forecast": "forecast"}.get(s["weather_card"], "both"),
             "clock_weather": bool(s.get("clock_weather")),
-            "show_calendar": bool(s["show_calendar"]),
-            "clock_over_photo": s["clock_position"] == "Over photo",
+            "show_calendar": s["calendar_position"] != NOT_SHOWN,
+            "clock_over_photo": s["clock_position"] == OVER_PHOTO,
             "clock_style": (CLOCK_STYLE_INDEX.get(s["clock_style"], 3)),
-            "weather_first": s["card_order"] == "Weather on top",
+            "clock_24h": bool(s.get("clock_24h")),
+            "order": self.stack_order(s),
+            "calendar_style": "nownext" if s.get("calendar_style") == "Now and next" else "agenda",
+            "screen_label": "" if key == DEFAULT_KEY else self.screen_label(key),
+            "show_message": s["message_position"] != NOT_SHOWN,
+            "logo": self.page_logo(key, s),
+            "photo_sync": bool(s.get("photo_sync")),
             "card_width": float(s["card_width"]),
             "interval": float(s["photo_interval"]),
             "photo_order": {"Sequential, continue": "continue", "Sequential, from start": "start"}.get(
@@ -845,14 +1141,24 @@ class ScreensaverManager:
             "days": int(s["agenda_days"]),
             "folder": s["photo_folder"],
             "weather": self.weather_entity(key),
-            "alarm": bool(self.alarm_panel and s.get("show_alarm", True)),
-            "alarm_corner": s.get("alarm_position", "Bottom corner") != "Card stack",
+            "alarm": bool(self.alarm_panel and s["alarm_position"] != NOT_SHOWN),
+            "alarm_corner": s["alarm_position"] == BOTTOM_CORNER,
             "edge_fade": float(s.get("photo_edge_fade", 0)) / 100,
             "corner_radius": float(s.get("photo_corner_radius", 0)) / 100,
-            "controls": bool(s.get("controls_visible")),
-            "controls_corner": s.get("controls_position", "Bottom corner") != "Card stack",
+            "controls": s["controls_position"] != NOT_SHOWN,
+            "controls_corner": s["controls_position"] == BOTTOM_CORNER,
             "controls_text": self.controls_label(key),
         }
+
+    @staticmethod
+    def stack_order(s: dict) -> dict:
+        """CSS order in the card stack for each item: its number, ties broken by TIE_ORDER. Items not in the stack
+        (Not shown or a special place) get 0 and aren't used there."""
+        out = {}
+        for i, item in enumerate(TIE_ORDER):
+            val = s.get(f"{item}_position")
+            out[item] = int(val) * 10 + i if val and val.isdigit() else 0
+        return out
 
     @property
     def alarm_panel(self) -> str:
@@ -868,7 +1174,7 @@ class ScreensaverManager:
     def alarm_state(self, key: str) -> str | None:
         """State of the alarm panel for this screen (e.g. armed_away), 'unavailable' if missing, None if hidden."""
         ent = self.alarm_panel
-        if not ent or not self.effective(key).get("show_alarm", True):
+        if not ent or self.effective(key).get("alarm_position") == NOT_SHOWN:
             return None
         st = self.hass.states.get(ent)
         return st.state if st else "unavailable"
@@ -911,7 +1217,7 @@ class ScreensaverManager:
         for key in self.screen_keys():
             s = self.effective(key)
             ent = s.get("weather_entity")
-            needed = s.get("weather_card") != "Off" or s.get("clock_weather")
+            needed = s.get("weather_position") != NOT_SHOWN or s.get("clock_weather")
             if needed and (not ent or not self._weather_exists(ent)):
                 missing.append(self.device_name(key))
         if not missing:
@@ -1088,6 +1394,8 @@ class ScreensaverManager:
                 self._publish(f"Resizing {n} of {len(todo)}")
         if full:
             self.index = {f: v for f, v in self.index.items() if f in folders}
+            for path in self.logos_in_use():
+                self._make_logo(path)
             self._collect_garbage()
         self._save_index()
         self._count_cache()
@@ -1151,7 +1459,8 @@ class ScreensaverManager:
 
     def _collect_garbage(self) -> None:
         """Delete copies no photo points to any more (deleted photos, old sizes, folders no longer used)."""
-        used = {e["file"] for f in self.index.values() for e in f.values()}
+        used = {e["file"] for f in self.index.values() for e in f.values()} | {
+            v["file"] for v in self.logos.values()}
         for name in os.listdir(self.cache_dir):
             if name != CACHE_INDEX and name not in used and not name.endswith(".tmp"):
                 self._remove(name)

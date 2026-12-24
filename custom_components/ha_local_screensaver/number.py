@@ -1,4 +1,5 @@
-"""Number settings: photo interval, card width, calendar days, photo edge fade, photo corner radius."""
+"""Number settings: photo interval, card width, calendar days, photo edge fade, photo corner radius, logo size, and
+each screen's Offline repair after."""
 from __future__ import annotations
 
 from homeassistant.components.number import NumberEntity, NumberMode
@@ -18,12 +19,14 @@ NUMBERS = [
     ("photo_edge_fade", "Photo edge fade", 0, PHOTO_LOOK_MAX, 0.5, PERCENTAGE, NumberMode.SLIDER, "mdi:blur"),
     ("photo_corner_radius", "Photo corner radius", 0, PHOTO_LOOK_MAX, 0.5, PERCENTAGE, NumberMode.SLIDER,
      "mdi:rounded-corner"),
+    ("logo_size", "Logo size", 3, 20, 0.5, PERCENTAGE, NumberMode.SLIDER, "mdi:resize"),
 ]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
     mgr = entry.runtime_data
-    add([SettingNumber(mgr, key, *n) for key in screen_keys(mgr) for n in NUMBERS])
+    add([SettingNumber(mgr, key, *n) for key in screen_keys(mgr) for n in NUMBERS]
+        + [OfflineAfter(mgr, key, "offline_after", "Offline repair after") for key in mgr.viewer_keys()])
 
 
 class SettingNumber(ScreensaverEntity, NumberEntity):
@@ -44,3 +47,22 @@ class SettingNumber(ScreensaverEntity, NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         self.mgr.set(self.key, self.field, int(value) if float(value).is_integer() else value)
+
+
+class OfflineAfter(ScreensaverEntity, NumberEntity):
+    """Minutes without a check-in before Settings > Repairs lists this screen (0 = never). On each tablet (Pairing
+    mode) or each screensaver (Open mode)."""
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_icon = "mdi:lan-disconnect"
+    _attr_native_min_value = 0
+    _attr_native_max_value = 1440
+    _attr_native_step = 5
+    _attr_native_unit_of_measurement = UnitOfTime.MINUTES
+    _attr_mode = NumberMode.BOX
+
+    @property
+    def native_value(self) -> float:
+        return self.mgr.offline_minutes(self.key)
+
+    async def async_set_native_value(self, value: float) -> None:
+        self.mgr.set_offline(self.key, int(value))

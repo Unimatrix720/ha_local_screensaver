@@ -14,34 +14,40 @@ reset:
           options:
             - label: Alarm position
               value: alarm_position
-            - label: Alarm visible
-              value: show_alarm
             - label: Calendar (all calendar switches)
               value: calendars_on
             - label: Calendar days
               value: agenda_days
-            - label: Calendar visible
-              value: show_calendar
-            - label: Card order
-              value: card_order
+            - label: Calendar position
+              value: calendar_position
+            - label: Calendar style
+              value: calendar_style
             - label: Card side
               value: card_side
             - label: Card width
               value: card_width
+            - label: Clock 24-hour
+              value: clock_24h
             - label: Clock position
               value: clock_position
             - label: Clock style
               value: clock_style
-            - label: Clock visible
-              value: show_clock
             - label: Clock weather
               value: clock_weather
             - label: Controls position
               value: controls_position
             - label: Controls text
               value: controls_text
-            - label: Controls visible
-              value: controls_visible
+            - label: Logo backing
+              value: logo_backing
+            - label: Logo file
+              value: logo_file
+            - label: Logo position
+              value: logo_position
+            - label: Logo size
+              value: logo_size
+            - label: Message position
+              value: message_position
             - label: Photo corner radius
               value: photo_corner_radius
             - label: Photo edge fade
@@ -52,7 +58,11 @@ reset:
               value: photo_interval
             - label: Photo order
               value: photo_order
+            - label: Photo sync
+              value: photo_sync
             - label: Weather card
               value: weather_card
             - label: Weather entity
               value: weather_entity
+            - label: Weather position
+              value: weather_position

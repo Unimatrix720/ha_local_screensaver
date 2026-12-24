@@ -2,6 +2,17 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.4.5
+- **Card positions.** Every item has one position pick list: Not shown, its special place, or 1–7 in the card stack: **Clock position** (Over photo), **Logo position** (Bottom of cards), **Weather position**, **Calendar position**, **Message position**, **Alarm position** (Bottom corner), **Controls position** (Bottom corner). Ties sit in the order Clock, Logo, Weather, Calendar, Message, Alarm, Controls. Card side stays.
+  - Replaces Clock visible, Calendar visible, Alarm visible, Controls visible, Card order and Weather card's Off choice. Your settings carry over (e.g. Calendar on top = Calendar 1, Weather 2; Top of cards = Clock 1; Card stack = 7).
+- **Messages**: **Message text** with optional **Message ends**, and **Message calendar** (any HA calendar, e.g. Google). A screensaver shows its own messages, then the Default's. No active message = no card.
+- **Logo**: **Logo file** (image under /media, cached), **Logo size**, **Logo backing** (None, Dark card, Light card), shown as a card or under the cards at the outer edge.
+- **Calendar style**: Agenda or **Now and next** (now or "Available until …", next, the rest of today; header shows the screensaver's name).
+- **Photo sync**: every tablet on a screensaver shows the same photo at the same moment, using HA's clock. Photo next on the screensaver moves them all; a tablet's own Photo next is unavailable while synced.
+- **Offline repair after** on each tablet (Open mode: each screensaver), default 30 minutes, 0 = never: Settings → Repairs lists screens that stopped checking in.
+- **Clock 24-hour** switch.
+- **Download diagnostics** for remote troubleshooting (no pairing secrets).
+
 ## 0.4.4
 - **Repair: a screen is waiting to pair.** In Pairing mode, a screen that has shown its code for more than 5 minutes is listed in Settings → Repairs with its address and how long it has waited. Clears by itself once it's paired, stops asking, or Pairing clear requests is pressed.
 - **Address** sensor on each tablet: the address it last checked in from, updated when it changes (e.g. a new DHCP lease). Attributes `paired_from` and `changed`. Pairing still doesn't depend on the address.

@@ -1,5 +1,5 @@
-"""Select settings: card side, clock, card order, alarm/controls position, weather, photo folder, and each tablet's
-screensaver."""
+"""Select settings: positions of every item, card side, clock style, weather card, calendar style, photo order, logo
+backing, message calendar, weather, photo folder, and each tablet's screensaver."""
 from __future__ import annotations
 
 from homeassistant.components.select import SelectEntity
@@ -8,21 +8,18 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import (ALARM_POSITION, CARD_ORDER, CARD_SIDE, CLOCK_POSITION, CLOCK_STYLE, CORNER_OR_CARDS,
-                    PHOTO_ORDER,
-                    DEFAULT_KEY, NO_WEATHER, TABLET_PREFIX, WEATHER_CARD)
+from .const import (CALENDAR_STYLE, CARD_SIDE, CLOCK_STYLE, DEFAULT_KEY, LOGO_BACKING, NO_CALENDAR, NO_WEATHER,
+                    NOT_SHOWN, PHOTO_ORDER, POSITIONS, STACK_NUMBERS, TABLET_PREFIX, WEATHER_CARD)
 from .entity import ScreensaverEntity, screen_keys, tablet_keys
 
 FIXED = [
     ("card_side", "Card side", CARD_SIDE, "mdi:view-split-vertical"),
-    ("clock_position", "Clock position", CLOCK_POSITION, "mdi:clock-outline"),
     ("clock_style", "Clock style", CLOCK_STYLE, "mdi:format-color-highlight"),
-    ("card_order", "Card order", CARD_ORDER, "mdi:sort"),
     ("weather_card", "Weather card", WEATHER_CARD, "mdi:card-text-outline"),
-    ("controls_position", "Controls position", CORNER_OR_CARDS, "mdi:gesture-tap-button"),
+    ("calendar_style", "Calendar style", CALENDAR_STYLE, "mdi:calendar-clock"),
     ("photo_order", "Photo order", PHOTO_ORDER, "mdi:sort-alphabetical-ascending"),
+    ("logo_backing", "Logo backing", LOGO_BACKING, "mdi:image-filter-black-white"),
 ]
-ALARM_POS = ("alarm_position", "Alarm position", ALARM_POSITION, "mdi:shield-home-outline")
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
@@ -30,10 +27,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     ents: list[SelectEntity] = []
     for key in screen_keys(mgr):
         ents += [FixedSelect(mgr, key, f, n, o, i) for f, n, o, i in FIXED]
-        if mgr.alarm_panel:
-            ents.append(FixedSelect(mgr, key, *ALARM_POS))
+        for field, (name, special, icon) in POSITIONS.items():
+            if field == "alarm_position" and not mgr.alarm_panel:
+                continue                                   # only once an alarm panel is set in Configure -> Alarm
+            options = [NOT_SHOWN] + ([special] if special else []) + STACK_NUMBERS
+            ents.append(FixedSelect(mgr, key, field, name, options, icon))
         ents += [WeatherSelect(mgr, key, "weather_entity", "Weather entity"),
-                 FolderSelect(mgr, key, "photo_folder", "Photo folder")]
+                 FolderSelect(mgr, key, "photo_folder", "Photo folder"),
+                 MessageCalendarSelect(mgr, key, "message_calendar", "Message calendar")]
     ents += [TabletScreensaverSelect(mgr, key, "screensaver", "Screensaver") for key in tablet_keys(mgr)]
     add(ents)
 
@@ -73,6 +74,30 @@ class WeatherSelect(ScreensaverEntity, SelectEntity):
 
     async def async_select_option(self, option: str) -> None:
         self.mgr.set(self.key, self.field, "" if option == NO_WEATHER else option)
+
+
+class MessageCalendarSelect(ScreensaverEntity, SelectEntity):
+    """A calendar (Google, Outlook, Local Calendar...) whose current events show as messages: title = the message,
+    description = a smaller second line. Each screensaver its own; the Default's show on every screen too."""
+    _attr_icon = "mdi:calendar-text"
+
+    def _own(self) -> str:
+        return self.mgr._own(self.key).get(self.field) or ""
+
+    @property
+    def options(self) -> list[str]:
+        opts = [NO_CALENDAR] + sorted(self.hass.states.async_entity_ids("calendar"))
+        cur = self._own()
+        if cur and cur not in opts:
+            opts.append(cur)
+        return opts
+
+    @property
+    def current_option(self) -> str | None:
+        return self._own() or NO_CALENDAR
+
+    async def async_select_option(self, option: str) -> None:
+        self.mgr.set(self.key, self.field, "" if option == NO_CALENDAR else option)
 
 
 class FolderSelect(ScreensaverEntity, SelectEntity):

@@ -134,11 +134,11 @@
   "issues": {
     "pick_weather": {
       "title": "Pick a weather entity for the screensaver",
-      "description": "Home Assistant has more than one weather entity, so the screensaver didn't pick one. Open the device {default} and choose one under Weather entity, or set Weather card to Off and turn off Clock weather.\n\nScreensavers without weather: {screensavers}"
+      "description": "Home Assistant has more than one weather entity, so the screensaver didn't pick one. Open the device {default} and choose one under Weather entity, or set Weather position to Not shown and turn off Clock weather.\n\nScreensavers without weather: {screensavers}"
     },
     "no_weather": {
       "title": "The screensaver has no weather to show",
-      "description": "The weather card or clock weather is on, but there's no weather entity (none in Home Assistant, or the picked one was removed). Add a weather integration (Home Assistant's default is Meteorologisk institutt, Met.no) and pick it under Weather entity, or set Weather card to Off and turn off Clock weather.\n\nScreensavers without weather: {screensavers}"
+      "description": "The weather card or clock weather is on, but there's no weather entity (none in Home Assistant, or the picked one was removed). Add a weather integration (Home Assistant's default is Meteorologisk institutt, Met.no) and pick it under Weather entity, or set Weather position to Not shown and turn off Clock weather.\n\nScreensavers without weather: {screensavers}"
     },
     "missing_folder": {
       "title": "A screensaver photo folder can't be read",
@@ -147,6 +147,10 @@
     "pair_waiting": {
       "title": "A screen is waiting to pair",
       "description": "These screens have shown a pairing code for more than 5 minutes without being approved:\n\n{screens}\n\nIf it's your tablet, go to Settings, Devices & services, HA Local Screensaver, Configure, Pair a tablet, and enter the code shown on its screen. If you don't know the screen, press Pairing clear requests on the Default Screensaver device. This clears by itself once the screen is paired or stops asking."
+    },
+    "offline": {
+      "title": "A screensaver screen stopped checking in",
+      "description": "These screens haven't checked in for longer than their Offline repair after setting:\n\n{screens}\n\nCheck that the tablet is on, on Wi-Fi, and that Fully Kiosk is running. To stop this for a screen that's often off, set its Offline repair after to 0. This clears by itself once the screen checks in again."
     }
   },
   "services": {
