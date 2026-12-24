@@ -50,6 +50,8 @@ reset:
               value: photo_folder
             - label: Photo interval
               value: photo_interval
+            - label: Photo order
+              value: photo_order
             - label: Weather card
               value: weather_card
             - label: Weather entity

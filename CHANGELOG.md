@@ -2,6 +2,9 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.4.3
+- **Photo order** select (Default and every screensaver, follows the Default, with a reset button): **Random** (default), **Sequential, continue** (A to Z; each tablet picks up after the last photo it showed) or **Sequential, from start** (A to Z from the first photo every time the screensaver opens). Sorted by folder path, then name, case-insensitive, with numbers in number order. Photo next follows the order.
+
 ## 0.4.2
 - **Clock weather** switch (off by default): the weather icon, in color, and the current temperature next to the time, in the clock's font. The icon gets a shadow matching each clock style so it reads over bright photos. Works in every clock style, over the photo or in the card stack, and with the weather card off.
 - **Weather card** select: Current and forecast (default), Current, Forecast, or Off. Forecast is one row starting with Today. Replaces the **Weather visible** and **Weather current only** switches; your settings carry over (Weather visible off → Off, Weather current only on → Current).

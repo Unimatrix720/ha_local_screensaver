@@ -1,7 +1,7 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.4.2"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.4.3"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
 PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text", "time"]
 
@@ -24,6 +24,7 @@ CARD_SIDE = ["Right", "Left"]
 CLOCK_POSITION = ["Over photo", "Top of cards"]
 CLOCK_STYLE = ["Shadow", "Darker shadow", "Glow", "Panel"]
 CARD_ORDER = ["Weather on top", "Calendar on top"]
+PHOTO_ORDER = ["Random", "Sequential, continue", "Sequential, from start"]
 CORNER_OR_CARDS = ["Bottom corner", "Card stack"]       # Alarm position and Controls position
 ALARM_POSITION = CORNER_OR_CARDS
 PHOTO_LOOK_MAX = 15          # Photo edge fade / corner radius: 0-15 % of the photo's shorter side
@@ -50,6 +51,7 @@ DEFAULT_SETTINGS = {
     "card_order": "Weather on top",
     "card_width": 32,
     "photo_interval": 60,
+    "photo_order": "Random",   # or A to Z: continue where the tablet left off, or from the start each time
     "agenda_days": 7,
     "weather_entity": "",      # filled in with the only weather entity, if there's exactly one
     "photo_folder": DEFAULT_FOLDER,
@@ -87,6 +89,7 @@ SETTING_NAMES = {
     "photo_edge_fade": "Photo edge fade",
     "photo_folder": "Photo folder",
     "photo_interval": "Photo interval",
+    "photo_order": "Photo order",
     "weather_card": "Weather card",
     "weather_entity": "Weather entity",
 }

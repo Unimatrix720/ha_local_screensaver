@@ -161,7 +161,7 @@
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.4.2";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.4.3";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const SCREEN = (P.get("screensaver") || P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
@@ -243,6 +243,7 @@ const DEMO_S = { card_side: P.get("side") === "left" ? "left" : "right", show_cl
   edge_fade: (P.get("edge") ? +P.get("edge") : 2) / 100, corner_radius: (P.get("corner") ? +P.get("corner") : 3.5) / 100,
   controls: !!P.get("controls"), controls_corner: P.get("controls_pos") !== "cards",
   controls_text: P.get("controls") || "Room Controls",
+  photo_order: P.get("photo_order") || "random",
   weather_mode: P.get("wx_current") === "1" ? "current" : (P.get("wx_card") || "both"), clock_weather: P.get("cw") === "1" };
 let ALARM = DEMO ? (P.get("alarm") || null) : null;   // alarm panel state, e.g. "armed_away"
 let ALARM_ICON = DEMO ? (P.get("alarm_icon") || null) : null;   // icon picked in Configure -> Alarm icons
@@ -276,6 +277,7 @@ async function pollSettingsOnce() {
   if (!prev) return;
   if (prev.folder !== n.folder) { Photos.queue = []; safe(() => Photos.refreshList().then(() => Photos.show()))(); }
   if (prev.interval !== n.interval) Photos.schedule();
+  if (prev.photo_order !== n.photo_order) Photos.queue = [];          // takes effect at the next photo
   if (prev.days !== n.days || (!prev.show_calendar && n.show_calendar)) safe(loadAgenda)();
   if (prev.weather !== n.weather || prev.weather_mode !== n.weather_mode ||
       (!prev.show_weather && n.show_weather) || (!prev.clock_weather && n.clock_weather)) safe(loadWeather)();
@@ -431,6 +433,16 @@ const Photos = {
     else if (!this.current) safe(() => this.show())();
   },
   next() {
+    const order = (S && S.photo_order) || "random";
+    if (order !== "random" && this.list.length) {
+      // A to Z by folder path, then name; numbers as numbers (IMG_2 before IMG_10)
+      const sorted = this.list.slice().sort(photoCmp);
+      let last = this.current;
+      if (last == null && order === "continue") last = Store.get(this.key());   // where this tablet left off
+      if (last == null) return sorted[0];
+      const i = sorted.findIndex(p => photoCmp(p, last) > 0);              // first one after the last shown
+      return sorted[i < 0 ? 0 : i];                                          // past Z: back to A
+    }
     if (!this.queue.length) {
       this.queue = this.list.slice();
       for (let i = this.queue.length - 1; i > 0; i--) {             // fair shuffle (Fisher-Yates)
@@ -440,6 +452,7 @@ const Photos = {
     }
     return this.queue.shift();
   },
+  key() { return "hals_last:" + ((S && S.folder) || SCREEN || "default"); },
   url(p) { return DEMO ? p : API + "photo" + q({ p }); },
   schedule() {
     clearTimeout(this.timer);
@@ -467,11 +480,28 @@ const Photos = {
         img.classList.add("show"); bg.classList.add("show");
         $("img" + this.layer).classList.remove("show"); $("bg" + this.layer).classList.remove("show");
         const old = this.layer; this.layer = n; this.current = p;
+        if (S && S.photo_order === "continue") Store.set(this.key(), p);
         setTimeout(() => { if (this.layer !== old) { $("img" + old).removeAttribute("src"); $("bg" + old).style.backgroundImage = ""; } }, 3000);
         return;
       } catch (e) { /* bad or missing file: try the next one */ }
     }
   },
+};
+
+/* Sequential order: compare folder by folder, case-insensitive, numbers as numbers */
+const COLLATE = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+function photoCmp(a, b) {
+  const x = String(a).split("/"), y = String(b).split("/");
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    const c = COLLATE.compare(x[i], y[i]) || (x[i] < y[i] ? -1 : x[i] > y[i] ? 1 : 0);
+    if (c) return c;
+  }
+  return x.length - y.length;
+}
+/* This tablet's place in the list (kept by the tablet's browser; may be unavailable, then it starts at A) */
+const Store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* ignore */ } },
 };
 
 /* Size the photo's box to the picture itself, so the edge fade and rounded corners follow the photo's real
