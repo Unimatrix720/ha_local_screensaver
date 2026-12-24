@@ -69,14 +69,16 @@ class CounterButton(ScreensaverEntity, ButtonEntity):
 
 
 class ResetButton(ScreensaverEntity, ButtonEntity):
-    """Makes one changed setting (or all of them) follow the Default again."""
-    _attr_entity_category = EntityCategory.CONFIG
+    """Makes one changed setting (or all of them) follow the Default again. "Reset all to default" sits under
+    Controls; the per-setting ones under Configuration."""
     _attr_icon = "mdi:restore"
 
     def __init__(self, mgr, key, setting: str | None) -> None:
         name = "Reset all to default" if setting is None else f"{SETTING_NAMES[setting]} reset"
         super().__init__(mgr, key, "reset_all" if setting is None else f"reset_{setting}", name)
         self.setting = setting
+        if setting is not None:
+            self._attr_entity_category = EntityCategory.CONFIG
 
     async def async_press(self) -> None:
         self.mgr.reset(self.key, self.setting)

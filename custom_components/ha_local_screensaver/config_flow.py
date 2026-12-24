@@ -1,6 +1,7 @@
 """Setup and Configure screens for HA Local Screensaver."""
 from __future__ import annotations
 
+import os
 import re
 
 import voluptuous as vol
@@ -12,6 +13,8 @@ from homeassistant.helpers import selector
 from .const import (
     ACCESS_OPEN,
     ACCESS_PAIRING,
+    CACHE_FOLDER,
+    DEFAULT_FOLDER,
     DEFAULT_KEY,
     DEFAULT_PHOTO_SIZE,
     DOMAIN,
@@ -23,16 +26,35 @@ from .const import (
     OPT_ALARM_PANEL,
     OPT_CALENDARS,
     OPT_INSTALL_NAME,
+    OPT_PHOTO_LIBRARY,
     OPT_PHOTO_SIZE,
     OPT_SCREENSAVERS,
     PHOTO_SIZES,
 )
+from .manager import clean_folder
 
 ACCESS_OPTIONS = [
     selector.SelectOptionDict(value=ACCESS_OPEN, label="Open: any device on the home network; the address picks the screensaver"),
     selector.SelectOptionDict(value=ACCESS_PAIRING, label="Pairing: each tablet is approved once, and you pick its screensaver here"),
 ]
 MAX_CODE_TRIES = 5
+USE_FOLDER, UP_FOLDER = "__use__", "__up__"
+MAX_BROWSE = 500
+
+
+def _media_root(hass) -> str | None:
+    dirs = hass.config.media_dirs or {}
+    return dirs.get("local") or next(iter(dirs.values()), None)
+
+
+def _subfolders(root: str, rel: str) -> list[str]:
+    try:
+        with os.scandir(os.path.join(root, rel)) as it:
+            names = [e.name for e in it if e.is_dir() and not e.name.startswith((".", "@", "#"))
+                     and e.name != CACHE_FOLDER]
+    except OSError:
+        return []
+    return sorted(names, key=str.lower)[:MAX_BROWSE]
 
 
 def _slug(name: str) -> str:
@@ -79,6 +101,7 @@ class ScreensaverOptionsFlow(OptionsFlow):
             OPT_ACCESS: self.config_entry.options.get(OPT_ACCESS, ACCESS_OPEN),
             OPT_ALARM_PANEL: self.config_entry.options.get(OPT_ALARM_PANEL, ""),
             OPT_PHOTO_SIZE: self.config_entry.options.get(OPT_PHOTO_SIZE, DEFAULT_PHOTO_SIZE),
+            OPT_PHOTO_LIBRARY: self.config_entry.options.get(OPT_PHOTO_LIBRARY, DEFAULT_FOLDER),
             OPT_ALARM_ICONS: {k: dict(v) for k, v in self.config_entry.options.get(OPT_ALARM_ICONS, {}).items()},
         }
 
@@ -86,7 +109,7 @@ class ScreensaverOptionsFlow(OptionsFlow):
         return self.hass.data.get(DOMAIN, {}).get("manager")
 
     async def async_step_init(self, user_input=None) -> ConfigFlowResult:
-        menu = ["install_name", "calendars", "photos", "access", "add_screensaver"]
+        menu = ["install_name", "calendars", "photos", "photo_library", "access", "add_screensaver"]
         if self.config_entry.options.get(OPT_SCREENSAVERS):
             menu.append("remove_screensaver")
         if self.config_entry.options.get(OPT_ACCESS) == ACCESS_PAIRING:
@@ -166,6 +189,58 @@ class ScreensaverOptionsFlow(OptionsFlow):
                 selector.SelectSelectorConfig(options=list(PHOTO_SIZES), translation_key="photo_size",
                                               mode=selector.SelectSelectorMode.LIST)),
         }))
+
+    _browse: str | None = None
+
+    async def async_step_photo_library(self, user_input=None) -> ConfigFlowResult:
+        """Step 1: browse /media one level at a time (starts at the current library), then Use this folder."""
+        root = _media_root(self.hass)
+        if not root:
+            return self.async_abort(reason="no_media")
+        if self._browse is None:
+            lib = clean_folder(self.config_entry.options.get(OPT_PHOTO_LIBRARY)) or DEFAULT_FOLDER
+            exists = await self.hass.async_add_executor_job(os.path.isdir, os.path.join(root, lib))
+            self._browse = lib if exists else ""
+        if user_input is not None:
+            pick = user_input.get("folder")
+            if pick == USE_FOLDER and self._browse:
+                return await self.async_step_photo_library_path()
+            if pick == UP_FOLDER:
+                self._browse = self._browse.rpartition("/")[0]
+            elif pick and pick != USE_FOLDER:
+                self._browse = "/".join(p for p in (self._browse, pick) if p)
+        subs = await self.hass.async_add_executor_job(_subfolders, root, self._browse)
+        choices = []
+        if self._browse:
+            choices.append(selector.SelectOptionDict(value=USE_FOLDER, label=f"Use this folder: {self._browse}"))
+            choices.append(selector.SelectOptionDict(value=UP_FOLDER, label="Up one level"))
+        choices += [selector.SelectOptionDict(value=s, label=f"Open {s}") for s in subs]
+        return self.async_show_form(
+            step_id="photo_library",
+            description_placeholders={"current": "/media/" + self._browse if self._browse else "/media"},
+            data_schema=vol.Schema({vol.Required("folder"): selector.SelectSelector(selector.SelectSelectorConfig(
+                options=choices, mode=selector.SelectSelectorMode.DROPDOWN))}),
+        )
+
+    async def async_step_photo_library_path(self, user_input=None) -> ConfigFlowResult:
+        """Step 2: the picked folder as a path to check, copy, or change (type a deeper path if you like)."""
+        root = _media_root(self.hass)
+        errors = {}
+        if user_input is not None and "path" in user_input:
+            folder = clean_folder(user_input.get("path"))
+            if not folder:
+                errors["path"] = "invalid_folder"
+            elif not await self.hass.async_add_executor_job(os.path.isdir, os.path.join(root, folder)):
+                errors["path"] = "folder_missing"
+            else:
+                opts = self._opts()
+                opts[OPT_PHOTO_LIBRARY] = folder
+                return self.async_create_entry(data=opts)
+        current = (user_input or {}).get("path") or self._browse or ""
+        return self.async_show_form(
+            step_id="photo_library_path", errors=errors,
+            data_schema=vol.Schema({vol.Required("path", default=current): selector.TextSelector()}),
+        )
 
     async def async_step_access(self, user_input=None) -> ConfigFlowResult:
         opts = self._opts()

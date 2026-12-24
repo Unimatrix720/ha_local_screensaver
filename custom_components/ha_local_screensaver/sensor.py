@@ -7,12 +7,21 @@ from homeassistant.const import EntityCategory, UnitOfInformation
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from urllib.parse import urlparse
+
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 
 from .const import ACCESS_PAIRING, DEFAULT_KEY
 from .entity import ScreensaverEntity, screen_keys, tablet_keys
 
 NO_LOCAL_URL = "Set Home Assistant's local network address in Settings > System > Network"
+
+
+def local_url(hass) -> str | None:
+    try:
+        return get_url(hass, allow_internal=True, allow_external=False, allow_cloud=False, prefer_external=False)
+    except NoURLAvailableError:
+        return None
 
 
 def viewer_keys(mgr) -> list[str]:
@@ -25,6 +34,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     ents: list[SensorEntity] = [PhotoCount(mgr, key, "photo_count", "Photo count") for key in screen_keys(mgr)]
     ents += [LastSeen(mgr, key, "last_seen", "Last seen") for key in viewer_keys(mgr)]
     ents += [ScreensaverAddress(mgr, key, "address", "Screensaver address") for key in screen_keys(mgr)]
+    ents += [PhotoShare(mgr, key, "photo_share", "Photo share") for key in screen_keys(mgr)]
     ents.append(CacheSize(mgr, DEFAULT_KEY, "cache_size", "Photo cache size"))
     ents.append(RescanStatus(mgr, DEFAULT_KEY, "rescan_status", "Photo rescan status"))
     add(ents)
@@ -73,10 +83,8 @@ class ScreensaverAddress(ScreensaverEntity, SensorEntity):
     _attr_icon = "mdi:link-variant"
 
     def _address(self) -> str | None:
-        try:
-            base = get_url(self.hass, allow_internal=True, allow_external=False, allow_cloud=False,
-                           prefer_external=False)
-        except NoURLAvailableError:
+        base = local_url(self.hass)
+        if not base:
             return None
         url = base.rstrip("/") + "/ha_local_screensaver/"
         if self.mgr.access != ACCESS_PAIRING and self.key != DEFAULT_KEY:
@@ -90,6 +98,28 @@ class ScreensaverAddress(ScreensaverEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict:
         return {"address": self._address()}
+
+
+class PhotoShare(ScreensaverEntity, SensorEntity):
+    """Where to copy photos for this screensaver's folder, to paste into File Explorer. The NAS share when the folder
+    is on network storage (Settings > System > Storage), otherwise HA's media share (needs the Samba add-on)."""
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_icon = "mdi:folder-network"
+
+    def _share(self) -> dict:
+        base = local_url(self.hass)
+        host = urlparse(base).hostname if base else None
+        return self.mgr.photo_share(self.mgr.get(self.key, "photo_folder"), host)
+
+    @property
+    def native_value(self) -> str:
+        s = self._share()
+        return (s["windows"] or s["nas"] or (NO_LOCAL_URL if not s["on_nas"] else s["ha_path"]))[:255]
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        s = self._share()
+        return {"mac": s["mac"], "ha_path": s["ha_path"], "on_nas": s["on_nas"]}
 
 
 class CacheSize(ScreensaverEntity, SensorEntity):

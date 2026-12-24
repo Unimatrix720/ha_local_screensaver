@@ -1,6 +1,6 @@
 # HA Local Screensaver
 
-**Version 0.4.1**
+**Version 0.4.2**
 
 A free, local screensaver for wall tablets running Fully Kiosk Browser. It shows rotating photos, a clock, the weather and a calendar agenda. Every setting is a Home Assistant entity, so you can change it from a dashboard or an automation.
 
@@ -10,8 +10,10 @@ A free, local screensaver for wall tablets running Fully Kiosk Browser. It shows
 
 - Photos from any folder in `/media`, including a NAS share added through **Settings → System → Storage → Add network storage** (choose *Media*).
 - Photos are copied into a hidden `.screensaver_cache` folder in `/media`, shrunk to the size you pick (1080p, 1440p or 4K). The tablets are only ever served those copies, so the screensaver keeps working if the NAS is offline.
-- The photo folder is only read at HA startup and when you press **Photo rescan** (or an automation does), so the NAS isn't touched in between.
-- Clock, weather and agenda cards. Each one can be shown or hidden.
+- The photo folders are only read at HA startup, by the **Nightly rescan** (3:00 AM by default) and when you press **Photo rescan**, so the NAS isn't touched in between.
+- A **Photo library** keeps the folder list short: each screensaver's Photo folder list only shows that folder and its subfolders, not every folder on the NAS.
+- Clock, weather and agenda cards. Each one can be shown or hidden. The weather card can show the current weather, the forecast, or both.
+- Optional **clock weather**: an icon and the current temperature next to the time.
 - Cards can sit on the left or the right, with the photo on the other side.
 - Photo edge fade and rounded corners, each a slider from 0 to 15 %.
 - Optional alarm icon: a shield that shows your alarm panel's state (red armed, blue disarmed), in the photo's bottom corner or as a small card.
@@ -31,7 +33,7 @@ A free, local screensaver for wall tablets running Fully Kiosk Browser. It shows
 3. Find **HA Local Screensaver** in the Marketplace, download it, and restart Home Assistant.
 4. Go to **Settings → Devices & services → Add integration → HA Local Screensaver**. Enter an **Install name** (optional), pick the calendars the screensavers may use, and the Access mode.
 
-On first start it creates `/media/Screensaver` and puts a sample photo in it.
+On first start it creates `/media/Screensaver` and puts a sample photo in it. `Screensaver` is also the starting **Photo library**.
 
 ## Screensavers and tablets
 
@@ -95,12 +97,17 @@ Any touch on the screensaver ends it, and Fully shows its start URL, so the cont
 ## Weather
 
 - If Home Assistant has exactly one weather entity (usually Met.no from onboarding), the Default's **Weather entity** is filled in with it.
-- With more than one, none is picked, so you choose. If **Weather visible** is on and a screensaver has no weather (none picked, none in HA, or the picked one was removed), **Settings → Repairs** says which screensavers and what to do.
+- With more than one, none is picked, so you choose. If the **Weather card** or **Clock weather** is on and a screensaver has no weather (none picked, none in HA, or the picked one was removed), **Settings → Repairs** says which screensavers and what to do.
+- **Weather card**: Current and forecast (default), Current (now plus today's High/Low), Forecast (one row: Today, then the next 5 days), or Off.
+- **Clock weather**: the condition icon (in color) and the current temperature next to the time, in the clock's font, with a shadow that matches the clock style. Works with the weather card off, so a common setup is Clock weather on and Weather card set to Forecast.
 
 ## Photos
 
 - **Photo size** (Configure → Photo size): 1080p (1920 × 1080), 1440p (2560 × 1440) or **4K** (3840 × 2160, default). Bigger photos shrink to fit, keeping their shape; smaller ones are copied as they are. Changing it rebuilds the copies in the background.
-- **New photos:** press **Photo rescan**, or add an automation that presses it (for example every night, or after your photo backup). Until then the tablets keep showing the photos they have. A replaced photo (same name, new file) is picked up on the next rescan too.
+- **Photo library** (Configure → Photo library): open folders one level at a time, pick **Use this folder**, then check or change the path and save. Every screensaver's **Photo folder** list shows the library and its subfolders (2 levels), so a NAS with thousands of folders stays easy to pick from. For a venue, make one library (e.g. `Screensavers`) with a subfolder per room.
+- **Photo folder path**: the same setting as the Photo folder list, as text. Picking in the list fills it in (easy to copy); typing a path uses any folder under `/media`, also outside the library. `/media/` in front and backslashes are fine. If a folder in use can't be read (typo, or the NAS is offline), **Settings → Repairs** lists it.
+- **Photo share** (diagnostic): where to copy photos for that screensaver's folder, ready to paste into File Explorer, e.g. `\\homeassistant.local\media\Screensaver\Gallery` (needs the **Samba share** add-on). Its `mac` attribute has the `smb://` address. If the folder is on network storage, it shows the NAS share instead, e.g. `\\192.168.1.5\Media\Pictures\Gallery`.
+- **New photos:** the **Nightly rescan** picks them up (switch and time on the Default device, on by default at 3:00 AM; only new or changed photos are processed). Press **Photo rescan** to pick them up right away. Until then the tablets keep showing the photos they have. A replaced photo (same name, new file) is picked up on the next rescan too.
 - **The cache** is the hidden `.screensaver_cache` folder in `/media`. It's included in HA backups that include Media; it's safe to lose, the next rescan rebuilds it.
 
 ## Access: Open or Pairing
@@ -131,6 +138,7 @@ Change it under **Configure → Access**.
 | Clock position | Default, screensavers | Over photo, or Top of cards |
 | Clock style | Default, screensavers | Shadow, Darker shadow, Glow, or Panel |
 | Clock visible | Default, screensavers | Show or hide the clock |
+| Clock weather | Default, screensavers | Weather icon and current temperature next to the time (off by default) |
 | Controls position | Default, screensavers | Bottom corner (next to the alarm, toward the middle) or Card stack. Separate from the alarm's |
 | Controls text | Default, screensavers | What the button says (up to 40 characters). Empty = "*Screensaver name* Controls" ("Room Controls" on the Default) |
 | Controls visible | Default, screensavers | Show the controls button (off by default) |
@@ -139,22 +147,25 @@ Change it under **Configure → Access**.
 | Photo cache rebuild | Default | Deletes every copy (never your photos) and makes them again |
 | Photo corner radius | Default, screensavers | Rounds the photo's corners, 0–15 % of its shorter side in 0.5 steps (default 3.5 %, about the same as the cards) |
 | Photo edge fade | Default, screensavers | Fades the photo's edges into the blurred background, 0–15 % of its shorter side in 0.5 steps (default 2 %; 10 % is a soft fade) |
-| Photo folder | Default, screensavers | A folder inside `/media` |
 | Photo interval | Default, screensavers | Seconds per photo (10–600, default 60) |
-| *Setting* reset / Reset all to default | screensavers | Appear when a setting is changed; make it follow the Default again |
+| *Setting* reset | screensavers | Appears when a setting is changed; makes it follow the Default again |
 | Screensaver | tablets | Which screensaver the tablet shows |
 | Weather entity | Default, screensavers | Which weather entity to use (filled in when HA has exactly one) |
-| Weather current only | Default, screensavers | Off (default): current weather plus the 5-day forecast. On: just the current weather and today's High/Low, so the card is shorter |
-| Weather visible | Default, screensavers | Show or hide the weather card |
+| Weather card | Default, screensavers | Current and forecast (default), Current, Forecast, or Off |
 | **Controls** | | |
+| Nightly rescan / Nightly rescan time | Default | Rescan every folder in use once a night (on, 3:00 AM by default). Whole install |
+| Photo folder | Default, screensavers | The photo library or one of its subfolders |
+| Photo folder path | Default, screensavers | The same setting as text: copy it, or type any folder under `/media` |
+| Reset all to default | screensavers | Appears while anything is changed; everything follows the Default again |
 | Page reload / Photo next | all | Buttons. On the Default they act on all tablets, on a screensaver on the tablets showing it, on a tablet on that tablet |
 | Page showing | tablets (Open mode: screensavers) | On while the screensaver is open |
 | Photo count | Default, screensavers | How many photos in the folder are ready to show |
-| Photo rescan | Default | Reads the photo folders and the folder list, and copies new or changed photos. Use an automation (e.g. nightly) to pick up new photos automatically |
+| Photo rescan | Default | Reads the photo folders and the folder list now, and copies new or changed photos |
 | **Diagnostic** | | |
 | Last seen | tablets (Open mode: screensavers) | Last time the screen checked in |
 | Paired | tablets | Shows when and from which address it was paired |
 | Photo cache size | Default | Size of the copies in `/media/.screensaver_cache` |
+| Photo share | Default, screensavers | Where to copy photos for the folder (Windows path; `mac` and `ha_path` attributes). The NAS share for folders on network storage |
 | Screensaver address | Default, screensavers | The address to put in Fully's screensaver URL, built from HA's local network address (Settings → System → Network). Open mode: each screensaver's own address; Pairing mode: the plain address. Also in the `address` attribute |
 | Photo rescan status | Default | Rescan progress: Idle, Scanning folders, Resizing 120 of 900, or Waiting for photo folder |
 

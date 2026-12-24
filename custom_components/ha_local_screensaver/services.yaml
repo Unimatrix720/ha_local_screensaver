@@ -34,6 +34,8 @@ reset:
               value: clock_style
             - label: Clock visible
               value: show_clock
+            - label: Clock weather
+              value: clock_weather
             - label: Controls position
               value: controls_position
             - label: Controls text
@@ -44,13 +46,11 @@ reset:
               value: photo_corner_radius
             - label: Photo edge fade
               value: photo_edge_fade
-            - label: Photo folder
+            - label: Photo folder (and Photo folder path)
               value: photo_folder
             - label: Photo interval
               value: photo_interval
+            - label: Weather card
+              value: weather_card
             - label: Weather entity
               value: weather_entity
-            - label: Weather visible
-              value: show_weather
-            - label: Weather current only
-              value: weather_current_only

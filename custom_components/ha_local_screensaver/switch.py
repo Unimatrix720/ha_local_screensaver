@@ -1,4 +1,4 @@
-"""Switches: clock / weather / calendar / alarm / controls visible, weather current only, and one per calendar."""
+"""Switches: clock / calendar / alarm / controls visible, clock weather, one per calendar, and nightly rescan."""
 from __future__ import annotations
 
 from homeassistant.components.switch import SwitchEntity
@@ -7,15 +7,15 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .const import DEFAULT_KEY
 from .entity import ScreensaverEntity, screen_keys
 from .manager import slugify
 
 SHOW = [
     ("show_clock", "Clock visible", "mdi:clock-digital"),
-    ("show_weather", "Weather visible", "mdi:weather-partly-cloudy"),
     ("show_calendar", "Calendar visible", "mdi:calendar"),
     ("controls_visible", "Controls visible", "mdi:gesture-tap-button"),
-    ("weather_current_only", "Weather current only", "mdi:thermometer"),
+    ("clock_weather", "Clock weather", "mdi:weather-cloudy-clock"),
 ]
 
 
@@ -30,7 +30,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
             st = hass.states.get(cal)
             label = (st.attributes.get("friendly_name") if st else None) or cal.split(".", 1)[1].replace("_", " ").title()
             ents.append(CalendarSwitch(mgr, key, cal, label))
+    ents.append(NightlyRescanSwitch(mgr, DEFAULT_KEY, "nightly_rescan", "Nightly rescan"))
     add(ents)
+
+
+class NightlyRescanSwitch(ScreensaverEntity, SwitchEntity):
+    """Rescan every photo folder in use once a night (only new or changed photos are processed). Whole install."""
+    _attr_icon = "mdi:folder-clock"
+
+    @property
+    def is_on(self) -> bool:
+        return bool(self.mgr.install.get("nightly_rescan"))
+
+    async def async_turn_on(self, **kwargs) -> None:
+        self.mgr.set_install("nightly_rescan", True)
+
+    async def async_turn_off(self, **kwargs) -> None:
+        self.mgr.set_install("nightly_rescan", False)
 
 
 class ShowSwitch(ScreensaverEntity, SwitchEntity):

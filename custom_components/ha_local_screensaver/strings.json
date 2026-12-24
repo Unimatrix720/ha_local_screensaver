@@ -23,6 +23,7 @@
           "install_name": "Install name",
           "calendars": "Choose calendars",
           "photos": "Photo size",
+          "photo_library": "Photo library",
           "access": "Access: open or pairing",
           "add_screensaver": "Add screensaver",
           "remove_screensaver": "Remove screensaver",
@@ -99,28 +100,49 @@
         "data": {
           "photo_size": "Photo size"
         }
+      },
+      "photo_library": {
+        "title": "Photo library",
+        "description": "The folder whose subfolders each screensaver's Photo folder list offers, so you don't scroll through every folder on a NAS. Pick a folder to open it, then pick Use this folder. A screensaver can still use any other folder by typing it in its Photo folder path.\n\nNow in: {current}",
+        "data": {
+          "folder": "Folder"
+        }
+      },
+      "photo_library_path": {
+        "title": "Photo library",
+        "description": "The photo library, as a path under /media. Copy it, or type a deeper folder (e.g. Photos/Screensavers/Venue) and save.",
+        "data": {
+          "path": "Photo library path"
+        }
       }
     },
     "error": {
       "invalid_name": "Use letters or numbers in the name.",
       "already_exists": "There is already a screensaver with that name.",
       "tablet_exists": "There is already a tablet with that name.",
-      "bad_code": "That code doesn't match a screen waiting to pair. Check the code on the tablet's screen."
+      "bad_code": "That code doesn't match a screen waiting to pair. Check the code on the tablet's screen.",
+      "invalid_folder": "Type a folder under /media, e.g. Photos/Screensavers.",
+      "folder_missing": "That folder doesn't exist under /media."
     },
     "abort": {
       "paired": "{name} ({ip}) is paired and shows {screensaver}. Its screensaver starts within a few seconds.",
       "too_many_tries": "Too many wrong codes. Open Configure again to retry.",
-      "not_ready": "HA Local Screensaver isn't running yet."
+      "not_ready": "HA Local Screensaver isn't running yet.",
+      "no_media": "Home Assistant has no media folder."
     }
   },
   "issues": {
     "pick_weather": {
       "title": "Pick a weather entity for the screensaver",
-      "description": "Home Assistant has more than one weather entity, so the screensaver didn't pick one. Open the device {default} and choose one under Weather entity, or turn off Weather visible.\n\nScreensavers without weather: {screensavers}"
+      "description": "Home Assistant has more than one weather entity, so the screensaver didn't pick one. Open the device {default} and choose one under Weather entity, or set Weather card to Off and turn off Clock weather.\n\nScreensavers without weather: {screensavers}"
     },
     "no_weather": {
       "title": "The screensaver has no weather to show",
-      "description": "Weather visible is on, but there's no weather entity (none in Home Assistant, or the picked one was removed). Add a weather integration (Home Assistant's default is Meteorologisk institutt, Met.no) and pick it under Weather entity, or turn off Weather visible.\n\nScreensavers without weather: {screensavers}"
+      "description": "The weather card or clock weather is on, but there's no weather entity (none in Home Assistant, or the picked one was removed). Add a weather integration (Home Assistant's default is Meteorologisk institutt, Met.no) and pick it under Weather entity, or set Weather card to Off and turn off Clock weather.\n\nScreensavers without weather: {screensavers}"
+    },
+    "missing_folder": {
+      "title": "A screensaver photo folder can't be read",
+      "description": "The last photo rescan couldn't read these folders, so the screensavers keep showing the photos they already had (none for a new folder). Check the spelling in Photo folder path, or that the NAS is online, then press Photo rescan.\n\n{folders}"
     }
   },
   "services": {
