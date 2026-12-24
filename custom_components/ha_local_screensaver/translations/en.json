@@ -28,7 +28,8 @@
           "add_screensaver": "Add screensaver",
           "remove_screensaver": "Remove screensaver",
           "pair_tablet": "Pair a tablet",
-          "alarm": "Alarm"
+          "alarm": "Alarm",
+          "templates": "Message templates"
         }
       },
       "install_name": {
@@ -114,6 +115,69 @@
         "data": {
           "path": "Photo library path"
         }
+      },
+      "templates": {
+        "title": "Message templates",
+        "description": "Named looks for the Message board (colors, fonts, header and footer) that every screensaver can use. A screensaver picks one in its Message template list; a calendar event picks one with a line like `template: Wedding` in its description. Managers can also make and change templates on the Message Templates device (they can't remove them there).",
+        "menu_options": {
+          "template_add": "Add a template",
+          "template_pick": "Change a template",
+          "template_remove": "Remove templates"
+        }
+      },
+      "template_pick": {
+        "title": "Change a template",
+        "data": {
+          "template": "Template"
+        }
+      },
+      "template_look": {
+        "title": "Template look",
+        "description": "Pick the look. The next step gives you a link to see it before you save.",
+        "data": {
+          "name": "Template name",
+          "board_style": "Background style",
+          "board_color": "Background color 1",
+          "board_color2_on": "Use background color 2",
+          "board_color2": "Background color 2",
+          "message_color": "Message color 1 title",
+          "message_color2_on": "Use message color 2 for the content",
+          "message_color2": "Message color 2 content",
+          "message_font": "Message font 1 title",
+          "message_content_font": "Message font 2 content",
+          "message_size": "Message size",
+          "message_align": "Message align",
+          "header_file": "Message header",
+          "header_size": "Message header size",
+          "header_color_on": "Draw the header in a color",
+          "header_color": "Message header color",
+          "footer_file": "Message footer",
+          "footer_size": "Message footer size",
+          "footer_color_on": "Draw the footer in a color",
+          "footer_color": "Message footer color"
+        },
+        "data_description": {
+          "name": "Screensavers and calendar events pick the template by this name.",
+          "board_color2_on": "Off: the background style shades color 1 lighter to darker.",
+          "message_color2_on": "Off: the content uses the title's color.",
+          "header_file": "Images in /media/Screensaver Images, named by category (Holiday - Christmas trees).",
+          "header_color_on": "On: one-color images (all the starter images) are drawn in this color. Turn it off for a full-color logo or photo.",
+          "footer_color_on": "On: one-color images are drawn in this color. Off: the image's own colors."
+        }
+      },
+      "template_test": {
+        "title": "Test {name}",
+        "description": "[Open the test page]({link}) on a computer or tablet on your home network. It shows the template with a sample message. To change something, pick Go back and change it; the test page shows the new look when you reload it.\n\nNothing changes on the screensavers until you save.",
+        "data": {
+          "next": "Next"
+        }
+      },
+      "template_remove": {
+        "title": "Remove templates",
+        "description": "Screensavers that use a removed template go back to their own look. Calendar events that name it show with their screensaver's look.",
+        "data": {
+          "templates": "Templates"
+        }
       }
     },
     "error": {
@@ -122,7 +186,9 @@
       "tablet_exists": "There is already a tablet with that name.",
       "bad_code": "That code doesn't match a screen waiting to pair. Check the code on the tablet's screen.",
       "invalid_folder": "Type a folder under /media, e.g. Photos/Screensavers.",
-      "folder_missing": "That folder doesn't exist under /media."
+      "folder_missing": "That folder doesn't exist under /media.",
+      "template_name_missing": "Give the template a name (not New or None).",
+      "template_name_taken": "There is already a template with that name."
     },
     "abort": {
       "paired": "{name} ({ip}) is paired and shows {screensaver}. Its screensaver starts within a few seconds.",

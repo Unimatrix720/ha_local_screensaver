@@ -1,6 +1,6 @@
 # HA Local Screensaver
 
-**Version 0.4.10**
+**Version 0.5.0**
 
 A free, local screensaver for wall tablets running Fully Kiosk Browser. It shows rotating photos, a clock, the weather and a calendar agenda. Every setting is a Home Assistant entity, so you can change it from a dashboard or an automation.
 
@@ -150,10 +150,48 @@ For a screen that shows a message instead of photos (a venue's welcome sign, a r
 - **Background style**: **Radial** (default), **Top to bottom**, **Diagonal** or **Solid**. With color 2 off, the gradients shade color 1 from lighter to darker (Radial is the soft light in the middle); with color 2 on, they go from color 1 to color 2 (Radial: color 1 in the middle, color 2 at the edges). Solid uses color 1 only.
 - **Message font 1 title** and **Message font 2 content**: Standard (the tablet's own font) or one of 10 fonts that come with the integration: Great Vibes, Dancing Script, Playfair Display, Tinos (Times look), Lora, Montserrat, Inter, Comic Neue (Comic Sans look), Bebas Neue, Caveat. The content font can be **Same as title** (default), e.g. a Great Vibes title over easy-to-read Lora. Nothing to install on the tablet; it fetches the fonts in use from HA and keeps them. The fonts are also used in the message card.
 - **Message size** (Small, Medium, Large, Extra large) and **Message align** (Center, Left, Right). A long message shrinks to fit.
-- **Message header** and **Message footer**: images from **`/media/Screensaver Images`** (made at setup; `images_share` on the Default's Photo share sensor), shown above and below the message, each with its own size. Resized and cached like logos.
+- **Message header** and **Message footer**: images from **`/media/Screensaver Images`** (made at setup; `images_share` on the Default's Photo share sensor), shown above and below the message, each with its own size. Resized and cached like logos. **152 starter images** come with the integration (see below).
+- **Message header color** and **Message footer color** (color wheels, default **gold** `#d9b76a`): one-color images, like all the starter images, are drawn in that color. Turn the color off for a full-color logo or photo: it then shows in its own colors. (Images picked before 0.5.0 keep their own colors.)
 - **Background when no message** (next to Background): what the board shows with no active message: **Photos** (default: the slideshow comes back until the next message or calendar event), **Color** (the color background with the header and footer; the header twice as big in the middle), or **Default message** (**Message default 1 title** and **Message default 2 content**). One style for both: the colors, Background style and fonts you set are used while messages show and when there's no message.
 - On a light background color, the clock over the photo takes the message color, without its dark shadow.
 - **Card look**: **Dark** (default) or **Light** (light glass with dark text), for every card and the Controls button.
+
+## Message templates
+
+![Message templates](docs/message_templates.jpg)
+
+A template is a named look for the Message board, shared by the whole install: Background color 1 / 2 and style, Message font 1 title / 2 content, Message color 1 title / 2 content, Message size, Message align, Message header / footer with their sizes and colors. Photos, card positions, the clock, weather and calendar are not part of a template.
+
+**Using a template**
+- **Message template** (Controls, next to Background) on the Default or a screensaver: **None** (its own look, as before) or a template. It follows the Default like any other setting.
+- **Per calendar event**: put a line `template: Wedding` in the event's description (any case). The line is hidden, and that message shows with the Wedding template. A name that doesn't match a template is ignored (the screensaver's own look). With several messages taking turns, the look changes with each one. This works with Background Message board.
+- The quick message uses the screensaver's Message template.
+
+**Making templates: Configure (admins)**
+Settings > Devices & services > HA Local Screensaver > **Configure > Message templates**: **Add a template**, **Change a template**, **Remove templates**. Pick the name and the look (HA's color pickers), then the next step gives a **test link**: open it on a computer or tablet on your home network to see the template with a sample message. Go back and change it, or save it. Removing a template puts screensavers that used it back on their own look.
+
+**Making templates: the Message Templates device (managers, on a dashboard)**
+A non-admin manager can't open Configure, so the **Message Templates** device has the same look settings as entities to put on a dashboard:
+- **Template**: a template to change, or **New**. Its look loads into the entities below.
+- **Template name**, and the look: Background color 1 / 2, Background style, Message color 1 title / 2 content, Message font 1 title / 2 content, Message size, Message align, Message header / footer with their size and color.
+- **Template preview link** (sensor; also in its `url` attribute): open it in a browser on the home network (the manager's computer) to see the template being edited with a sample message. It follows the changes live. The link changes when Home Assistant restarts.
+- **Template preview on**: pick a screensaver and its tablets show the template being edited for 2 minutes, then go back by themselves.
+- **Template save** keeps the changes (a new template when Template is New). **Template save as new** makes a copy under a new Template name. Nothing changes on any screen until a save.
+- There is **no delete** on the dashboard: templates are removed only in Configure.
+
+## Starter headers and footers
+
+The integration comes with **152 one-color images** (original art) that are copied into `/media/Screensaver Images` at setup. A file that's already there is never overwritten, and one you delete isn't copied again. Each file name starts with its category, so the Message header / footer pick lists group themselves:
+
+| Category | Images |
+|---|---|
+| Border (15) | Flourish, Laurel, Art deco sunburst, Stars, Line and diamond, Dots, Art deco band, Vine, Wave, Scallop, Ribbon banner, Star line, Leaf garland, String lights, Hearts. Work as headers or footers with anything |
+| Holiday (26) | New Year, St Patrick, Easter, Mother's Day, Father's Day, 4th of July, Halloween, Thanksgiving, Christmas, Winter, Hanukkah, Lunar New Year, Eid, Diwali, Cross, Star of David |
+| Event (18) | Wedding, Anniversary, Bridal bouquet, Birthday, Party, Graduation, Baby shower, Trophy, Award, Microphone, Lightbulb, Music notes, Dinner, Pennants, Memorial, Tiara |
+| Sports (21) | Football, Basketball, Soccer (2 each), Baseball, Volleyball, Hockey, Golf, Tennis, Pickleball, Bowling, Swimming, Running, Cycling, Skiing, Cheer, Medal, Balls |
+| Animal (12), Western (7), Geek (9), Fantasy (8), Hero (5), Outdoors (5), School (5), Farm (7), Music (9), Season (5) | Horses, dogs, cats, cowboy, gamepad, castle, generic superhero, mountains, school bus, barn, guitars, seasons and more |
+
+Every category except Border has a slim **"<Category> - Footer"** that goes with its headers. The pick lists show the names without `.svg`.
 
 ## Logo
 
@@ -227,6 +265,7 @@ Change it under **Configure → Access**.
 | Message position | Default, screensavers | Not shown or 1–7 (default 3). The card only shows while a message is active |
 | Message rotate | Default, screensavers | Seconds each message shows when several are active (3–120, default 10) |
 | Message size | Default, screensavers | Small, Medium, Large (default) or Extra large; long messages shrink to fit |
+| Message header color / Message footer color | Default, screensavers, Message Templates | Color wheel (a light). On (default gold): one-color images drawn in this color; off: the image's own colors |
 | Offline repair after | tablets (Open mode: screensavers) | Minutes without a check-in before Settings → Repairs lists the screen (default 30, 0 = never) |
 | Pairing clear requests | Default (Pairing only) | Throws away every waiting pairing request |
 | Pairing unpair | tablets | Revokes the tablet's pairing right away |
@@ -244,6 +283,7 @@ Change it under **Configure → Access**.
 | **Controls** | | |
 | Background | Default, screensavers | Photos (default), Message board (messages big instead of photos), or Color |
 | Background when no message | Default, screensavers | Photos (default), Color (with header and footer), or Default message |
+| Message template | Default, screensavers | None (default: its own look) or a template |
 | Card look | Default, screensavers | Dark (default) or Light glass cards and Controls button |
 | Card side | Default, screensavers | Right or Left |
 | Card width | Default, screensavers | Width of the card column (20–50 %) |

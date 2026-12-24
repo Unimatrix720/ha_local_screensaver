@@ -12,7 +12,9 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import ACCESS_PAIRING, DEFAULT_KEY, NO_RESET_BUTTON, SETTING_NAMES, TABLET_PREFIX
+from homeassistant.exceptions import ServiceValidationError
+
+from .const import ACCESS_PAIRING, DEFAULT_KEY, NO_RESET_BUTTON, SETTING_NAMES, TABLET_PREFIX, TEMPLATES_KEY
 from .entity import ScreensaverEntity, screen_keys, tablet_keys
 
 
@@ -29,6 +31,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     ents.append(RebuildCacheButton(mgr, DEFAULT_KEY, "clear_cache", "Photo cache rebuild"))
     if mgr.access == ACCESS_PAIRING:
         ents.append(ClearRequestsButton(mgr, DEFAULT_KEY, "clear_pair_requests", "Pairing clear requests"))
+    ents += [SaveTemplateButton(mgr, TEMPLATES_KEY, "template_save", "Template save", False),
+             SaveTemplateButton(mgr, TEMPLATES_KEY, "template_save_as_new", "Template save as new", True)]
     add(ents)
 
     # Reset buttons follow the changed settings
@@ -90,6 +94,22 @@ class ResetButton(ScreensaverEntity, ButtonEntity):
 
     async def async_press(self) -> None:
         self.mgr.reset(self.key, self.setting)
+
+
+class SaveTemplateButton(ScreensaverEntity, ButtonEntity):
+    """Template save: keeps the changes (a new template if Template is New). Template save as new: a copy under the
+    Template name (give it a new name first). There is no delete here: templates are removed in Configure."""
+
+    def __init__(self, mgr, key, field, name, as_new: bool) -> None:
+        super().__init__(mgr, key, field, name)
+        self.as_new = as_new
+        self._attr_icon = "mdi:content-save-plus-outline" if as_new else "mdi:content-save-outline"
+
+    async def async_press(self) -> None:
+        try:
+            self.mgr.save_draft(self.as_new)
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from err
 
 
 class RescanButton(ScreensaverEntity, ButtonEntity):

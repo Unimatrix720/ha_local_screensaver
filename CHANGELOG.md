@@ -2,6 +2,17 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.5.0
+- **Message templates.** Named looks for the Message board (background colors and style, title/content fonts and colors, size, align, header and footer with sizes and colors), shared by every screensaver.
+  - **Configure > Message templates** (admins): Add, Change, Remove, with a test link to see the template before saving.
+  - **Message Templates device** (managers, on a dashboard): Template (pick one or New), Template name, the look entities, **Template preview link** (any browser on the home network, follows the changes live), **Template preview on** (a screensaver's tablets show it for 2 minutes), **Template save** and **Template save as new**. No delete on the dashboard.
+  - **Message template** pick list on the Default and each screensaver (next to Background).
+  - **Per calendar event**: a `template: Name` line in the description (hidden) shows that event with that template; the look changes with each message as they take turns.
+- **152 starter headers and footers** (original one-color art) copied into `/media/Screensaver Images` once at setup, named `Category - Name` so the pick lists group them: Border, Holiday, Event, Sports, Animal, Western, Geek, Fantasy, Hero, Outdoors, School, Farm, Music, Season, with a matching footer per category. Never overwrites a file; a deleted one isn't copied again.
+- **Message header color** and **Message footer color** (color wheels, default gold): one-color images are drawn in that color; off = the image's own colors. Images picked before 0.5.0 keep their own colors.
+- Message header / footer pick lists show names without the file type.
+- New device **Message Templates** with its own entities.
+
 ## 0.4.10
 - **Black and dark colors.** On the color wheels the brightness slider now sets how dark the color is (black: pick white, slide brightness to the bottom). Automations: `rgb_color` sets an exact color.
 - **Message color 2 content**: a color wheel for the content line; off (default) = the title's color.
