@@ -5,7 +5,9 @@ from PIL import Image
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 from homeassistant.helpers import entity_registry as er, device_registry as dr
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from datetime import timedelta
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
 DOMAIN = "ha_local_screensaver"
 
@@ -96,7 +98,7 @@ async def test_photo_cache_rescan(hass, media, hass_client_no_auth):
     mgr = entry.runtime_data
     cache = media / ".screensaver_cache"
     assert mgr.cache_dir == str(cache)
-    await hass.services.async_call("select", "select_option", {"entity_id": "select.default_screensaver_photo_folder", "option": "Wallpapers"}, blocking=True)
+    await hass.services.async_call("text", "set_value", {"entity_id": "text.default_screensaver_photo_folder_path", "value": "Wallpapers"}, blocking=True)
     await _rescanned(hass, entry)
     assert ".screensaver_cache" not in hass.states.get("select.default_screensaver_photo_folder").attributes["options"]
     client = await hass_client_no_auth()
@@ -349,7 +351,7 @@ async def test_cache_size_moves_during_rescan(hass, media):
     def track(name, sign):
         real(name, sign); seen.append(mgr.cache_files)
     with patch.object(mgr, "_track", track):
-        await hass.services.async_call("select", "select_option", {"entity_id": "select.default_screensaver_photo_folder", "option": "Wallpapers"}, blocking=True)
+        await hass.services.async_call("text", "set_value", {"entity_id": "text.default_screensaver_photo_folder_path", "value": "Wallpapers"}, blocking=True)
         await _rescanned(hass, entry)
     assert seen[:5] == [2, 3, 4, 5, 6], seen         # demo photo already there, then one more per copy made
     assert mgr.cache_files == 6                      # exact recount at the end agrees
@@ -392,12 +394,12 @@ async def test_device_names_and_per_setting_following(hass, media, hass_client_n
     await _call(hass, "select", "select_option", f"select.{D}_card_side", option="Left")
     assert st(hass, f"select.{K}_card_side").state == "Left"
     # change one setting on Kitchen: only that one is its own
-    await _call(hass, "switch", "turn_off", f"switch.{K}_weather_visible")
-    assert entry.runtime_data.overrides("kitchen") == {"show_weather": False}
-    assert resets() == [f"button.{K}_reset_all_to_default", f"button.{K}_weather_visible_reset"]
+    await _call(hass, "select", "select_option", f"select.{K}_weather_card", option="Off")
+    assert entry.runtime_data.overrides("kitchen") == {"weather_card": "Off"}
+    assert resets() == [f"button.{K}_reset_all_to_default", f"button.{K}_weather_card_reset"]
     await _call(hass, "select", "select_option", f"select.{D}_card_side", option="Right")
     assert st(hass, f"select.{K}_card_side").state == "Right"                   # everything else still follows
-    assert st(hass, f"switch.{D}_weather_visible").state == "on"
+    assert st(hass, f"select.{D}_weather_card").state == "Current and forecast"
     # setting it back to the Default's value just follows again
     await _call(hass, "number", "set_value", f"number.{K}_photo_interval", value=90)
     await _call(hass, "number", "set_value", f"number.{K}_photo_interval", value=60)
@@ -405,8 +407,8 @@ async def test_device_names_and_per_setting_following(hass, media, hass_client_n
     # reset one, then reset all
     await _call(hass, "number", "set_value", f"number.{K}_card_width", value=40)
     assert f"button.{K}_card_width_reset" in resets()
-    await _call(hass, "button", "press", f"button.{K}_weather_visible_reset")
-    assert st(hass, f"switch.{K}_weather_visible").state == "on"
+    await _call(hass, "button", "press", f"button.{K}_weather_card_reset")
+    assert st(hass, f"select.{K}_weather_card").state == "Current and forecast"
     assert resets() == [f"button.{K}_card_width_reset", f"button.{K}_reset_all_to_default"]
     await _call(hass, "button", "press", f"button.{K}_reset_all_to_default")
     assert resets() == [] and entry.runtime_data.overrides("kitchen") == {}
@@ -434,7 +436,7 @@ async def test_device_names_and_per_setting_following(hass, media, hass_client_n
     assert (await (await client.get("/api/ha_local_screensaver/config")).json())["next"] == 1
     # Configure: add / remove screensaver
     flow = await hass.config_entries.options.async_init(entry.entry_id)
-    assert flow["menu_options"][:5] == ["install_name", "calendars", "photos", "access", "add_screensaver"]
+    assert flow["menu_options"][:6] == ["install_name", "calendars", "photos", "photo_library", "access", "add_screensaver"]
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "add_screensaver"})
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"name": "Breakout 1"})
     await hass.async_block_till_done()
@@ -545,11 +547,17 @@ async def test_weather_picked_and_repair(hass, media):
     await mgr.async_check_weather()
     assert issues() == {"weather": "pick_weather"}
     assert st(hass, "select.default_screensaver_weather_entity").state == "Not picked"
-    # Weather visible off everywhere: no repair needed
-    await _call(hass, "switch", "turn_off", "switch.default_screensaver_weather_visible")
+    # Weather card off everywhere: no repair needed ...
+    await _call(hass, "select", "select_option", "select.default_screensaver_weather_card", option="Off")
     await mgr.async_check_weather()
     assert issues() == {}
-    await _call(hass, "switch", "turn_on", "switch.default_screensaver_weather_visible")
+    # ... unless clock weather is on (it needs the weather too)
+    await _call(hass, "switch", "turn_on", "switch.screensaver_lobby_clock_weather")
+    await mgr.async_check_weather()
+    assert issues() == {"weather": "pick_weather"}
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "weather").translation_placeholders["screensavers"] == "Screensaver Lobby"
+    await _call(hass, "switch", "turn_off", "switch.screensaver_lobby_clock_weather")
+    await _call(hass, "select", "select_option", "select.default_screensaver_weather_card", option="Current and forecast")
     await _call(hass, "select", "select_option", "select.default_screensaver_weather_entity", option="weather.accuweather")
     await mgr.async_check_weather()
     assert issues() == {}
@@ -751,20 +759,48 @@ def test_no_angle_brackets_in_translations():
 
 
 # ---------------------------------------------------------------- 0.4.1 ----------------------------------------------------------------
-async def test_weather_current_only(hass, media, hass_client_no_auth):
+async def test_weather_card_and_clock_weather(hass, media, hass_client_no_auth):
     entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}})
     client = await hass_client_no_auth()
     cfg = lambda q="": client.get(f"/api/ha_local_screensaver/config{q}")
-    assert st(hass, "switch.default_screensaver_weather_current_only").state == "off"     # forecast shown by default
-    assert (await (await cfg()).json())["settings"]["weather_current_only"] is False
-    await _call(hass, "switch", "turn_on", "switch.screensaver_lobby_weather_current_only")
-    assert (await (await cfg("?screensaver=lobby")).json())["settings"]["weather_current_only"] is True
-    assert (await (await cfg()).json())["settings"]["weather_current_only"] is False
-    assert st(hass, "button.screensaver_lobby_weather_current_only_reset") is not None
+    assert st(hass, "select.default_screensaver_weather_card").state == "Current and forecast"
+    assert st(hass, "switch.default_screensaver_clock_weather").state == "off"
+    assert st(hass, "switch.default_screensaver_weather_visible") is None             # replaced in 0.4.2
+    assert st(hass, "switch.default_screensaver_weather_current_only") is None
+    s = (await (await cfg()).json())["settings"]
+    assert (s["show_weather"], s["weather_mode"], s["clock_weather"]) == (True, "both", False)
+    await _call(hass, "select", "select_option", "select.screensaver_lobby_weather_card", option="Forecast")
+    await _call(hass, "switch", "turn_on", "switch.screensaver_lobby_clock_weather")
+    s = (await (await cfg("?screensaver=lobby")).json())["settings"]
+    assert (s["show_weather"], s["weather_mode"], s["clock_weather"]) == (True, "forecast", True)
+    await _call(hass, "select", "select_option", "select.screensaver_lobby_weather_card", option="Off")
+    s = (await (await cfg("?screensaver=lobby")).json())["settings"]
+    assert (s["show_weather"], s["clock_weather"]) == (False, True)
+    assert (await (await cfg()).json())["settings"]["weather_mode"] == "both"
+    assert st(hass, "button.screensaver_lobby_clock_weather_reset") is not None
     dev = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, "lobby")})
-    await hass.services.async_call(DOMAIN, "reset", {"device_id": dev.id, "setting": "weather_current_only"}, blocking=True)
+    await hass.services.async_call(DOMAIN, "reset", {"device_id": dev.id, "setting": "weather_card"}, blocking=True)
     await hass.async_block_till_done()
-    assert st(hass, "switch.screensaver_lobby_weather_current_only").state == "off"
+    assert st(hass, "select.screensaver_lobby_weather_card").state == "Current and forecast"
+    # Reset all to default sits under Controls, the single resets under Configuration
+    ent_reg = er.async_get(hass)
+    assert ent_reg.async_get("button.screensaver_lobby_reset_all_to_default").entity_category is None
+    assert ent_reg.async_get("button.screensaver_lobby_clock_weather_reset").entity_category == "config"
+
+
+async def test_weather_settings_upgrade_from_041(hass, media, hass_storage):
+    """Weather visible / Weather current only (0.4.1) become the Weather card select."""
+    hass_storage["ha_local_screensaver.settings"] = {"version": 1, "minor_version": 1, "key": "ha_local_screensaver.settings",
+        "data": {"schema": 2, "default": {"show_weather": True, "weather_current_only": True},
+                 "screens": {"a": {"show_weather": False}, "b": {"weather_current_only": False},
+                             "c": {"weather_current_only": True}, "d": {}},
+                 "known_calendars": []}}
+    entry = await _setup(hass, {"calendars": [], "screensavers": {"a": "A", "b": "B", "c": "C", "d": "D"}})
+    mgr = entry.runtime_data
+    assert mgr.default["weather_card"] == "Current" and "show_weather" not in mgr.default
+    assert mgr.overrides("a") == {"weather_card": "Off"}
+    assert mgr.overrides("b") == {"weather_card": "Current and forecast"}
+    assert mgr.overrides("c") == {} and mgr.overrides("d") == {}         # same as the Default: follows
 
 
 async def test_screensaver_address_sensor(hass, media):
@@ -780,3 +816,109 @@ async def test_screensaver_address_sensor(hass, media):
     await hass.config_entries.options.async_configure(flow["flow_id"], {"access": "pairing"})
     await hass.async_block_till_done()
     assert st(hass, "sensor.screensaver_gallery_1_screensaver_address").state == base
+
+
+# ---------------------------------------------------------------- 0.4.2 ----------------------------------------------------------------
+async def test_photo_library_and_folder_path(hass, media):
+    """The Photo folder list only offers the photo library and its subfolders; the path box takes any folder."""
+    (media / "NAS" / "Pictures" / "Screensavers" / "Gallery").mkdir(parents=True)
+    (media / "NAS" / "Pictures" / "Screensavers" / "Breakout 1").mkdir(parents=True)
+    (media / "NAS" / "Movies" / "Cars").mkdir(parents=True)
+    entry = await _setup(hass, {"calendars": [], "screensavers": {"gallery": "Gallery"}})
+    opts = lambda: st(hass, "select.default_screensaver_photo_folder").attributes["options"]
+    assert opts() == ["Screensaver"]                         # the default library; nothing else from /media
+    # Configure -> Photo library: open NAS, Pictures, Screensavers, then use it
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "photo_library"})
+    labels = [o["value"] for o in flow["data_schema"].schema["folder"].config["options"]]
+    assert labels[:2] == ["__use__", "__up__"]               # starts in the current library
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"folder": "__up__"})
+    labels = [o["value"] for o in flow["data_schema"].schema["folder"].config["options"]]
+    assert "NAS" in labels and ".screensaver_cache" not in labels and "__use__" not in labels   # /media itself can't be used
+    for name in ("NAS", "Pictures", "Screensavers"):
+        flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"folder": name})
+    assert flow["description_placeholders"]["current"] == "/media/NAS/Pictures/Screensavers"
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"folder": "__use__"})
+    assert flow["step_id"] == "photo_library_path"
+    assert flow["data_schema"]({})["path"] == "NAS/Pictures/Screensavers"   # filled in, ready to copy or change
+    bad = await hass.config_entries.options.async_configure(flow["flow_id"], {"path": "NAS/Nope"})
+    assert bad["errors"] == {"path": "folder_missing"}
+    await hass.config_entries.options.async_configure(flow["flow_id"], {"path": "/media/NAS/Pictures/Screensavers"})
+    await hass.async_block_till_done()
+    await _rescanned(hass, entry)
+    assert entry.options["photo_library"] == "NAS/Pictures/Screensavers"
+    assert opts() == ["NAS/Pictures/Screensavers", "NAS/Pictures/Screensavers/Breakout 1",
+                      "NAS/Pictures/Screensavers/Gallery", "Screensaver"]   # + the folder still picked, at the end
+    # picking in the list fills the path box; Photo folder and Photo folder path share one setting and one reset
+    await _call(hass, "select", "select_option", "select.screensaver_gallery_photo_folder",
+                option="NAS/Pictures/Screensavers/Gallery")
+    assert st(hass, "text.screensaver_gallery_photo_folder_path").state == "NAS/Pictures/Screensavers/Gallery"
+    await _call(hass, "text", "set_value", "text.screensaver_gallery_photo_folder_path", value="\\Wallpapers\\sub\\")
+    assert st(hass, "select.screensaver_gallery_photo_folder").state == "Wallpapers/sub"   # outside the library: still fine
+    assert st(hass, "button.screensaver_gallery_photo_folder_reset") is not None
+    assert st(hass, "button.screensaver_gallery_photo_folder_path_reset") is None
+    ent_reg = er.async_get(hass)
+    assert ent_reg.async_get("select.screensaver_gallery_photo_folder").entity_category is None      # Controls
+    assert ent_reg.async_get("text.screensaver_gallery_photo_folder_path").entity_category is None
+    with pytest.raises(Exception):
+        await _call(hass, "text", "set_value", "text.screensaver_gallery_photo_folder_path", value="../etc")
+
+
+async def test_missing_folder_repair(hass, media):
+    issues = lambda: {i.issue_id: i for i in ir.async_get(hass).issues.values() if i.domain == DOMAIN}
+    entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}})
+    assert "photo_folder" not in issues()
+    await _call(hass, "text", "set_value", "text.screensaver_lobby_photo_folder_path", value="Wallpaperz")
+    await _rescanned(hass, entry)
+    issue = issues()["photo_folder"]
+    assert issue.translation_key == "missing_folder"
+    assert issue.translation_placeholders["folders"] == "- Wallpaperz (Screensaver Lobby)"
+    await _call(hass, "text", "set_value", "text.screensaver_lobby_photo_folder_path", value="Wallpapers")
+    await _rescanned(hass, entry)
+    assert "photo_folder" not in issues()
+
+
+async def test_photo_share_sensor(hass, media):
+    await hass.config.async_update(internal_url="http://homeassistant.local:8123")
+    entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}})
+    s = st(hass, "sensor.default_screensaver_photo_share")
+    assert s.state == "\\\\homeassistant.local\\media\\Screensaver"
+    assert s.attributes["mac"] == "smb://homeassistant.local/media/Screensaver"
+    assert s.attributes["ha_path"] == "/media/Screensaver" and s.attributes["on_nas"] is False
+    # a folder on network storage: the NAS share instead
+    mgr = entry.runtime_data
+    mgr.mounts = [("NAS", "//192.168.1.5/Media", "cifs")]
+    await _call(hass, "text", "set_value", "text.screensaver_lobby_photo_folder_path", value="NAS/Pictures/Gallery")
+    s = st(hass, "sensor.screensaver_lobby_photo_share")
+    assert s.state == "\\\\192.168.1.5\\Media\\Pictures\\Gallery"
+    assert s.attributes["mac"] == "smb://192.168.1.5/Media/Pictures/Gallery" and s.attributes["on_nas"] is True
+    assert st(hass, "sensor.default_screensaver_photo_share").state == "\\\\homeassistant.local\\media\\Screensaver"
+
+
+async def test_nightly_rescan(hass, media):
+    entry = await _setup(hass)
+    mgr = entry.runtime_data
+    assert st(hass, "switch.default_screensaver_nightly_rescan").state == "on"
+    assert st(hass, "time.default_screensaver_nightly_rescan_time").state == "03:00:00"
+    ent_reg = er.async_get(hass)
+    assert ent_reg.async_get("switch.default_screensaver_nightly_rescan").entity_category is None   # Controls
+    calls = []
+
+    def at(hour, minute, days=0):
+        now = dt_util.now()
+        target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        return target + timedelta(days=days + (1 if target <= now else 0))
+
+    with patch.object(mgr, "start_rescan", lambda *a, **k: calls.append(a)):
+        await _call(hass, "time", "set_value", "time.default_screensaver_nightly_rescan_time", time="02:15:00")
+        assert mgr.install["nightly_rescan_time"] == "02:15"
+        async_fire_time_changed(hass, at(2, 15))
+        await hass.async_block_till_done()
+        assert len(calls) == 1
+        await _call(hass, "switch", "turn_off", "switch.default_screensaver_nightly_rescan")
+        async_fire_time_changed(hass, at(2, 15, days=1))
+        await hass.async_block_till_done()
+        assert len(calls) == 1
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.runtime_data.install == {"nightly_rescan": False, "nightly_rescan_time": "02:15"}   # kept

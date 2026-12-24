@@ -29,7 +29,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import CoreState, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
-from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.event import async_track_time_change, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -44,12 +44,15 @@ from .const import (
     DEFAULT_PHOTO_SIZE,
     DEFAULT_SETTINGS,
     DOMAIN,
+    INSTALL_SETTINGS,
     NOT_FOLLOWED,
+    OLD_WEATHER_SETTINGS,
     OPT_ACCESS,
     OPT_ALARM_ICONS,
     OPT_ALARM_PANEL,
     OPT_CALENDARS,
     OPT_INSTALL_NAME,
+    OPT_PHOTO_LIBRARY,
     OPT_PHOTO_SIZE,
     OPT_SCREENSAVERS,
     PAIR_CODE_GRACE,
@@ -68,6 +71,8 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 STORE_VERSION = 1
 WEATHER_ISSUE = "weather"
+FOLDER_ISSUE = "photo_folder"
+NETWORK_FS = ("cifs", "smb3", "smbfs", "nfs", "nfs4")
 
 
 def slugify(name: str) -> str:
@@ -76,6 +81,23 @@ def slugify(name: str) -> str:
 
 def tablet_key(tid: str) -> str:
     return TABLET_PREFIX + tid
+
+
+def clean_folder(value: str | None) -> str | None:
+    """A photo folder as typed or pasted (/media/Wallpapers, Wallpapers\\Christmas ...) -> 'Wallpapers/Christmas'.
+    Returns None for an empty path or one that tries to leave the media folder."""
+    path = (value or "").strip().replace("\\", "/")
+    for prefix in ("/media/", "media/"):
+        if path.lower().startswith(prefix):
+            path = path[len(prefix):]
+    parts = [p for p in path.split("/") if p and p != "."]
+    if not parts or ".." in parts:
+        return None
+    return "/".join(parts)
+
+
+def _unescape_mount(s: str) -> str:
+    return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), s)
 
 
 class ScreensaverManager:
@@ -115,6 +137,10 @@ class ScreensaverManager:
         self._legacy_alarm: str | None = None
         self.upgraded = False                        # True on the first start after updating to 0.4.0
         self.made: set[str] = set()                  # unique IDs of the entities made this run
+        self.install: dict = dict(INSTALL_SETTINGS)  # nightly rescan on/off and time (whole install)
+        self.unreadable: set[str] = set()            # photo folders the last rescan couldn't read
+        self.mounts: list[tuple[str, str, str]] = []  # network storage under /media: (folder, source, type)
+        self._nightly_unsub: Callable[[], None] | None = None
 
     # ---------------- setup ----------------
     @property
@@ -124,6 +150,10 @@ class ScreensaverManager:
     @property
     def calendars(self) -> list[str]:
         return list(self.entry.options.get(OPT_CALENDARS, []))
+
+    @property
+    def photo_library(self) -> str:
+        return clean_folder(self.entry.options.get(OPT_PHOTO_LIBRARY)) or DEFAULT_FOLDER
 
     @property
     def access(self) -> str:
@@ -159,6 +189,8 @@ class ScreensaverManager:
         for s in [self.default, *self.screens.values()]:      # 0.3.4 pickers: dropped, sliders start at 0
             for old in RETIRED_SETTINGS:
                 s.pop(old, None)
+        self._migrate_weather_card()
+        self.install.update({k: v for k, v in data.get("install", {}).items() if k in INSTALL_SETTINGS})
         self.migrated_alarm_panel = self._migrate_alarm_setting()
         self._sync_calendars()
         await self._load_tablets()
@@ -167,6 +199,7 @@ class ScreensaverManager:
         await self.hass.async_add_executor_job(self._prepare_media)
         self._unsubs.append(async_track_time_interval(self.hass, self._check_showing, timedelta(seconds=5)))
         self._unsubs.append(async_track_time_interval(self.hass, self._weather_tick, timedelta(seconds=60)))
+        self._schedule_nightly()
         if self.hass.state is CoreState.running:
             self.hass.async_create_task(self.async_check_weather())
         else:
@@ -192,9 +225,29 @@ class ScreensaverManager:
                 self._legacy_alarm = self._legacy_alarm or own["alarm_entity"]
                 own["show_alarm"] = bool(own.pop("alarm_entity"))
             self.screens[slug] = {k: v for k, v in own.items()
-                                  if k in DEFAULT_SETTINGS and k not in RETIRED_SETTINGS and default.get(k) != v}
+                                  if (k in DEFAULT_SETTINGS or k in OLD_WEATHER_SETTINGS)
+                                  and k not in RETIRED_SETTINGS and default.get(k) != v}
         self.default["calendars_on"] = self.calendars
         self.known_calendars = self.calendars
+
+    def _migrate_weather_card(self) -> None:
+        """0.4.2: Weather visible + Weather current only become one Weather card select. A screensaver keeps its own
+        value only if it differs from the Default's."""
+        def card(show, current_only) -> str:
+            return "Off" if not show else ("Current" if current_only else "Current and forecast")
+        d = self.default
+        d_show, d_cur = d.get("show_weather", True), d.get("weather_current_only", False)
+        if any(k in d for k in OLD_WEATHER_SETTINGS):
+            d["weather_card"] = card(d_show, d_cur)
+        for own in self.screens.values():
+            if any(k in own for k in OLD_WEATHER_SETTINGS):
+                own["weather_card"] = card(own.get("show_weather", d_show), own.get("weather_current_only", d_cur))
+            for k in OLD_WEATHER_SETTINGS:
+                own.pop(k, None)
+            if own.get("weather_card") == d.get("weather_card", DEFAULT_SETTINGS["weather_card"]):
+                own.pop("weather_card", None)
+        for k in OLD_WEATHER_SETTINGS:
+            d.pop(k, None)
 
     def _sync_calendars(self) -> None:
         """A calendar added in Configure starts on for the Default and off on screensavers with their own choice;
@@ -228,6 +281,9 @@ class ScreensaverManager:
 
     async def async_unload(self) -> None:
         self._stop.set()
+        if self._nightly_unsub:
+            self._nightly_unsub()
+            self._nightly_unsub = None
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()
@@ -250,8 +306,9 @@ class ScreensaverManager:
         self._load_index()
         if not root:
             return
+        self.mounts = self._read_mounts(root)
         default_dir = os.path.join(root, DEFAULT_FOLDER)
-        if not os.path.isdir(default_dir):
+        if self.photo_library == DEFAULT_FOLDER and not os.path.isdir(default_dir):
             try:
                 os.makedirs(default_dir, exist_ok=True)
                 demo = os.path.join(os.path.dirname(__file__), "demo", "welcome.jpg")
@@ -262,15 +319,64 @@ class ScreensaverManager:
         self.folders = self._scan_folders(root)
 
     def _scan_folders(self, root: str) -> list[str]:
-        found: list[str] = []
-        for cur, dirs, _files in os.walk(root):
-            depth = os.path.relpath(cur, root).count(os.sep)
-            dirs[:] = sorted(d for d in dirs if not d.startswith((".", "@", "#")))
-            if cur != root and os.path.basename(cur) != CACHE_FOLDER:
+        """The Photo folder choices: the photo library and its subfolders (2 levels), never the rest of /media."""
+        lib = self.photo_library
+        base = self._folder_path(lib)
+        found: list[str] = [lib]
+        if not base or not os.path.isdir(base):
+            return found
+        for cur, dirs, _files in os.walk(base):
+            depth = os.path.relpath(cur, base).count(os.sep) if cur != base else -1
+            dirs[:] = sorted((d for d in dirs if not d.startswith((".", "@", "#")) and d != CACHE_FOLDER),
+                             key=str.lower)
+            if cur != base:
                 found.append(os.path.relpath(cur, root).replace(os.sep, "/"))
-            if depth >= 2:
+            if depth >= 1:
                 dirs[:] = []
-        return found or [DEFAULT_FOLDER]
+        return found
+
+    @staticmethod
+    def _read_mounts(root: str) -> list[tuple[str, str, str]]:
+        """Network storage mounted inside the media folder (Settings > System > Storage), longest path first."""
+        out = []
+        real_root = os.path.realpath(root)
+        try:
+            with open("/proc/mounts", encoding="utf-8") as f:
+                lines = f.read().splitlines()
+        except OSError:
+            return out
+        for line in lines:
+            parts = line.split()
+            if len(parts) < 3 or parts[2] not in NETWORK_FS:
+                continue
+            src, mnt = _unescape_mount(parts[0]), _unescape_mount(parts[1])
+            rel = os.path.relpath(mnt, real_root)
+            if rel == "." or rel.startswith(".."):
+                continue
+            out.append((rel.replace(os.sep, "/"), src, parts[2]))
+        return sorted(out, key=lambda m: -len(m[0]))
+
+    def photo_share(self, folder: str, host: str | None) -> dict:
+        """Where to copy photos for a folder: the NAS share if the folder is on network storage, otherwise HA's
+        media share (Samba add-on)."""
+        folder = folder or ""
+        for mnt, src, fstype in self.mounts:
+            if folder == mnt or folder.startswith(mnt + "/"):
+                rest = folder[len(mnt):].strip("/")
+                if fstype.startswith("nfs"):
+                    server, _, export = src.partition(":")
+                    path = "/".join(p for p in (export.strip("/"), rest) if p)
+                    return {"windows": None, "mac": f"nfs://{server}/{path}", "ha_path": f"/media/{folder}",
+                            "nas": f"{server}:/{path}", "on_nas": True}
+                server_share = src.lstrip("/").strip("/")
+                path = "/".join(p for p in (server_share, rest) if p)
+                return {"windows": "\\\\" + path.replace("/", "\\"), "mac": f"smb://{path}",
+                        "ha_path": f"/media/{folder}", "nas": None, "on_nas": True}
+        if not host:
+            return {"windows": None, "mac": None, "ha_path": f"/media/{folder}", "nas": None, "on_nas": False}
+        path = "/".join(p for p in ("media", folder) if p)
+        return {"windows": "\\\\" + host + "\\" + path.replace("/", "\\"), "mac": f"smb://{host}/{path}",
+                "ha_path": f"/media/{folder}", "nas": None, "on_nas": False}
 
     def folders_in_use(self) -> list[str]:
         """Photo folders shown by the Default or any screensaver."""
@@ -359,8 +465,35 @@ class ScreensaverManager:
         self._notify_all()
         for cb in list(self._override_listeners):
             cb()
-        if field in (None, "weather_entity", "show_weather"):
+        if field in (None, "weather_entity", "weather_card", "clock_weather"):
             self.hass.async_create_task(self.async_check_weather())
+        if field in (None, "photo_folder"):
+            self.check_folders()
+
+    # ---------------- install-wide settings (nightly rescan) ----------------
+    @callback
+    def set_install(self, field: str, value) -> None:
+        self.install[field] = value
+        self._save()
+        self._schedule_nightly()
+        self._notify(DEFAULT_KEY)
+
+    @callback
+    def _schedule_nightly(self) -> None:
+        if self._nightly_unsub:
+            self._nightly_unsub()
+            self._nightly_unsub = None
+        if not self.install.get("nightly_rescan"):
+            return
+        try:
+            hour, minute = (int(x) for x in str(self.install.get("nightly_rescan_time", "03:00")).split(":")[:2])
+        except ValueError:
+            hour, minute = 3, 0
+        self._nightly_unsub = async_track_time_change(self.hass, self._nightly, hour=hour, minute=minute, second=0)
+
+    @callback
+    def _nightly(self, _now=None) -> None:
+        self.start_rescan()
 
     @callback
     def remove_screensaver_data(self, slug: str) -> None:
@@ -382,7 +515,7 @@ class ScreensaverManager:
 
     def _settings_data(self) -> dict:
         return {"schema": SCHEMA, "default": self.default, "screens": self.screens,
-                "known_calendars": self.known_calendars}
+                "known_calendars": self.known_calendars, "install": self.install}
 
     def _migrate_alarm_setting(self) -> str | None:
         """0.3.0 kept an 'alarm_entity' per device. 0.3.1 has one panel in Configure plus a Show alarm switch.
@@ -569,7 +702,9 @@ class ScreensaverManager:
         return {
             "card_side": "left" if s["card_side"] == "Left" else "right",
             "show_clock": bool(s["show_clock"]),
-            "show_weather": bool(s["show_weather"]),
+            "show_weather": s["weather_card"] != "Off",
+            "weather_mode": {"Current": "current", "Forecast": "forecast"}.get(s["weather_card"], "both"),
+            "clock_weather": bool(s.get("clock_weather")),
             "show_calendar": bool(s["show_calendar"]),
             "clock_over_photo": s["clock_position"] == "Over photo",
             "clock_style": (CLOCK_STYLE_INDEX.get(s["clock_style"], 3)),
@@ -586,7 +721,6 @@ class ScreensaverManager:
             "controls": bool(s.get("controls_visible")),
             "controls_corner": s.get("controls_position", "Bottom corner") != "Card stack",
             "controls_text": self.controls_label(key),
-            "weather_current_only": bool(s.get("weather_current_only")),
         }
 
     @property
@@ -646,7 +780,8 @@ class ScreensaverManager:
         for key in self.screen_keys():
             s = self.effective(key)
             ent = s.get("weather_entity")
-            if s.get("show_weather") and (not ent or not self._weather_exists(ent)):
+            needed = s.get("weather_card") != "Off" or s.get("clock_weather")
+            if needed and (not ent or not self._weather_exists(ent)):
                 missing.append(self.device_name(key))
         if not missing:
             ir.async_delete_issue(self.hass, DOMAIN, WEATHER_ISSUE)
@@ -659,6 +794,22 @@ class ScreensaverManager:
         )
 
     # ---------------- photos ----------------
+    @callback
+    def check_folders(self) -> None:
+        """Repair while a photo folder in use couldn't be read by the last rescan (typo, or the NAS is offline)."""
+        bad = {}
+        for key in self.screen_keys():
+            folder = self.get(key, "photo_folder")
+            if folder in self.unreadable:
+                bad.setdefault(folder, []).append(self.device_name(key))
+        if not bad:
+            ir.async_delete_issue(self.hass, DOMAIN, FOLDER_ISSUE)
+            return
+        lines = "\n".join(f"- {f} ({', '.join(names)})" for f, names in sorted(bad.items()))
+        ir.async_create_issue(
+            self.hass, DOMAIN, FOLDER_ISSUE, is_fixable=False, severity=ir.IssueSeverity.WARNING,
+            translation_key="missing_folder", translation_placeholders={"folders": lines})
+
     def _folder_path(self, folder: str) -> str | None:
         root = self._media_root()
         if not root:
@@ -720,6 +871,7 @@ class ScreensaverManager:
             root = self._media_root()
             if root:
                 self.folders = await self.hass.async_add_executor_job(self._scan_folders, root)
+                self.mounts = await self.hass.async_add_executor_job(self._read_mounts, root)
             full = folders is None
             todo = self.folders_in_use() if full else folders
             for delay in (0, *(STARTUP_RETRIES if retries else ())):
@@ -732,6 +884,7 @@ class ScreensaverManager:
                 if ok:
                     break
             self.rescan.update(state="Idle", last=dt_util.utcnow())
+            self.check_folders()
             self._notify_all()
 
     @callback
@@ -757,7 +910,9 @@ class ScreensaverManager:
             rels = self._list_photos(folder)
             if rels is None:
                 all_ok = False                                  # unreadable: keep serving what we have
+                self.unreadable.add(folder)
                 continue
+            self.unreadable.discard(folder)
             base = self._folder_path(folder)
             old = self.index.get(folder, {})
             keep: dict[str, dict] = {}

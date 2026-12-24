@@ -1,9 +1,9 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.4.1"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.4.2"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
-PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text"]
+PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text", "time"]
 
 DEFAULT_KEY = "default"      # settings key for the "Default Screensaver" device
 TABLET_PREFIX = "tablet:"    # device key of a paired tablet = "tablet:<id>"
@@ -14,6 +14,7 @@ OPT_CALENDARS = "calendars"          # calendars the screensavers may use (each 
 OPT_SCREENSAVERS = "screensavers"    # {slug: display name}
 OPT_TABLETS_OLD = "tablets"          # before 0.4.0: the screensavers were called tablets
 OPT_INSTALL_NAME = "install_name"    # "Default Screensaver <install name>"
+OPT_PHOTO_LIBRARY = "photo_library"  # folder (under /media) whose subfolders the Photo folder select offers
 OPT_ACCESS = "access"        # ACCESS_OPEN or ACCESS_PAIRING
 ACCESS_OPEN = "open"         # any device on the home network can open a screensaver's address
 ACCESS_PAIRING = "pairing"   # each tablet must be paired once (code on screen, approved in Configure)
@@ -29,6 +30,8 @@ PHOTO_LOOK_MAX = 15          # Photo edge fade / corner radius: 0-15 % of the ph
 RETIRED_SETTINGS = ("photo_edges", "edge_medium", "edge_soft", "photo_corners")   # replaced by the sliders in 0.3.5
 CONTROLS_TEXT_MAX = 40
 NO_WEATHER = "Not picked"    # Weather entity option when none is picked
+WEATHER_CARD = ["Off", "Current", "Forecast", "Current and forecast"]
+PHOTO_FOLDER_MAX = 255
 OPT_ALARM_PANEL = "alarm_panel"   # the alarm panel for the whole install ("" or missing = none)
 OPT_ALARM_ICONS = "alarm_icons"   # {alarm entity: {mode: icon}}; modes not listed use the automatic icon
 # Alarm modes in the order shown, with the supported_features bit HA uses for each (None = always there)
@@ -40,7 +43,7 @@ ALARM_ICONS = ["shield_home", "shield_lock", "shield_moon", "shield_star", "shie
 DEFAULT_SETTINGS = {
     "card_side": "Right",
     "show_clock": True,
-    "show_weather": True,
+    "weather_card": "Current and forecast",   # replaces Weather visible + Weather current only (0.4.2)
     "show_calendar": True,
     "clock_position": "Over photo",
     "clock_style": "Glow",
@@ -58,8 +61,9 @@ DEFAULT_SETTINGS = {
     "controls_visible": False,
     "controls_position": "Bottom corner",
     "controls_text": "",       # empty = "<Screensaver name> Controls" (or "Room Controls" on the Default)
-    "weather_current_only": False,   # on = current weather and today's High/Low, no forecast row
+    "clock_weather": False,    # weather icon + current temperature next to the time
 }
+OLD_WEATHER_SETTINGS = ("show_weather", "weather_current_only")   # replaced by weather_card in 0.4.2
 NOT_FOLLOWED = ("controls_text",)   # each screensaver has its own; the Default's only labels the Default
 
 # Setting -> the name of its entity, for the "<name> reset" buttons and the reset action
@@ -74,6 +78,7 @@ SETTING_NAMES = {
     "card_width": "Card width",
     "clock_position": "Clock position",
     "clock_style": "Clock style",
+    "clock_weather": "Clock weather",
     "show_clock": "Clock visible",
     "controls_position": "Controls position",
     "controls_text": "Controls text",
@@ -82,10 +87,12 @@ SETTING_NAMES = {
     "photo_edge_fade": "Photo edge fade",
     "photo_folder": "Photo folder",
     "photo_interval": "Photo interval",
+    "weather_card": "Weather card",
     "weather_entity": "Weather entity",
-    "show_weather": "Weather visible",
-    "weather_current_only": "Weather current only",
 }
+
+# Install-wide settings on the Default device (no following, no reset)
+INSTALL_SETTINGS = {"nightly_rescan": True, "nightly_rescan_time": "03:00"}
 
 PHOTO_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp")
 PHOTO_ORIGINAL_MAX_BYTES = 5 * 1024 * 1024   # if a photo can't be resized, copy the original only below this size

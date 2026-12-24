@@ -9,7 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import (ALARM_POSITION, CARD_ORDER, CARD_SIDE, CLOCK_POSITION, CLOCK_STYLE, CORNER_OR_CARDS,
-                    DEFAULT_KEY, NO_WEATHER, TABLET_PREFIX)
+                    DEFAULT_KEY, NO_WEATHER, TABLET_PREFIX, WEATHER_CARD)
 from .entity import ScreensaverEntity, screen_keys, tablet_keys
 
 FIXED = [
@@ -17,6 +17,7 @@ FIXED = [
     ("clock_position", "Clock position", CLOCK_POSITION, "mdi:clock-outline"),
     ("clock_style", "Clock style", CLOCK_STYLE, "mdi:format-color-highlight"),
     ("card_order", "Card order", CARD_ORDER, "mdi:sort"),
+    ("weather_card", "Weather card", WEATHER_CARD, "mdi:card-text-outline"),
     ("controls_position", "Controls position", CORNER_OR_CARDS, "mdi:gesture-tap-button"),
 ]
 ALARM_POS = ("alarm_position", "Alarm position", ALARM_POSITION, "mdi:shield-home-outline")
@@ -73,7 +74,7 @@ class WeatherSelect(ScreensaverEntity, SelectEntity):
 
 
 class FolderSelect(ScreensaverEntity, SelectEntity):
-    _attr_entity_category = EntityCategory.CONFIG
+    """The photo library and its subfolders (Configure -> Photo library). Shown under Controls."""
     _attr_icon = "mdi:folder-image"
 
     @property

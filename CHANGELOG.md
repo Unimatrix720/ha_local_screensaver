@@ -2,6 +2,17 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.4.2
+- **Clock weather** switch (off by default): the weather icon, in color, and the current temperature next to the time, in the clock's font. The icon gets a shadow matching each clock style so it reads over bright photos. Works in every clock style, over the photo or in the card stack, and with the weather card off.
+- **Weather card** select: Current and forecast (default), Current, Forecast, or Off. Forecast is one row starting with Today. Replaces the **Weather visible** and **Weather current only** switches; your settings carry over (Weather visible off → Off, Weather current only on → Current).
+- The weather repair also appears when Clock weather is on and a screensaver has no weather.
+- **Photo library** (Configure → Photo library): browse `/media` one folder at a time, then confirm the path. The **Photo folder** list only shows the library and its subfolders, and the folder scan no longer walks the whole NAS. Starts as `Screensaver`; folders already picked outside it keep working.
+- **Photo folder path** text box on the Default and every screensaver: shows the picked folder to copy, or type any folder under `/media`. Shares the Photo folder's reset button. A folder in use that can't be read shows in **Settings → Repairs**.
+- **Photo share** sensor (diagnostic): where to copy photos for that screensaver's folder, e.g. `\\homeassistant.local\media\Screensaver` (Samba share add-on), or the NAS share when the folder is on network storage.
+- **Nightly rescan** switch and **Nightly rescan time** on the Default device (on, 3:00 AM by default) for the whole install.
+- Moved to the device page's **Controls** section: Photo folder, Photo folder path, Nightly rescan and its time, and **Reset all to default**.
+- New sleet icon (rain and snow together).
+
 ## 0.4.1
 - **Weather current only** switch (Default and every screensaver, off by default): shows just the current weather and today's High/Low, without the 5-day forecast, so the weather card is shorter. Follows the Default, with a reset button when changed.
 - **Screensaver address** sensor on the Default and every screensaver: the exact address to copy into Fully's screensaver URL, built from HA's local network address (so the real port is used). Open mode shows each screensaver's own `?screensaver=` address; Pairing mode shows the plain address.
