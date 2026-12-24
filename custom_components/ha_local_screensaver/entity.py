@@ -4,7 +4,7 @@ from __future__ import annotations
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 
-from .const import DEFAULT_KEY, DOMAIN, TABLET_PREFIX, VERSION
+from .const import DEFAULT_KEY, DOMAIN, TABLET_PREFIX, TEMPLATES_KEY, VERSION
 from .manager import ScreensaverManager, tablet_key
 
 
@@ -21,6 +21,8 @@ def tablet_keys(mgr: ScreensaverManager) -> list[str]:
 def device_info(mgr: ScreensaverManager, key: str) -> DeviceInfo:
     if key == DEFAULT_KEY:
         model = "Default settings"
+    elif key == TEMPLATES_KEY:
+        model = "Message templates"
     elif key.startswith(TABLET_PREFIX):
         model = "Tablet"
     else:
@@ -41,6 +43,8 @@ class ScreensaverEntity(Entity):
         self._attr_unique_id = f"{key}_{field}"
         mgr.made.add(self._attr_unique_id)          # anything not made this run is removed at startup
         self._attr_device_info = device_info(mgr, key)
+        if key == TEMPLATES_KEY:
+            self._attr_entity_category = None       # the editor's entities all sit under Controls (for dashboards)
 
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(self.mgr.async_add_listener(self.key, self.async_write_ha_state))

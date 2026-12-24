@@ -120,15 +120,18 @@ class ConfigView(_Base):
             return err
         key, viewer = who
         mgr.seen(viewer, request.remote)
+        settings, messages = mgr.page_settings(key), await mgr.async_messages(key)
+        if mgr.previewing(key):                          # Template preview on: the editor's draft, for 2 minutes
+            settings, messages = mgr.preview_config(key, settings)
         return web.json_response({
             "version": VERSION,
             "screensaver": key,
-            "settings": mgr.page_settings(key),
+            "settings": settings,
             "reload": mgr.counter(key, viewer, "reload"),
             "next": mgr.counter(key, viewer, "next"),
             "alarm": (alarm := mgr.alarm_state(key)),
             "alarm_icon": mgr.alarm_icon(key, alarm),
-            "messages": await mgr.async_messages(key),
+            "messages": messages,
             "now": int(time.time() * 1000),                  # HA's clock, for Photo sync
         }, headers=NO_STORE)
 
@@ -206,7 +209,8 @@ class LogoView(_Base):
 
 
 class ImageView(_Base):
-    """The Message board's header or footer image (?which=header or footer)."""
+    """A Message board header or footer image, by the version the page was given (?v=...): the screensaver's own,
+    a template's (a calendar event can pick one) or a preview's. Only images already in the cache."""
     url = "/api/ha_local_screensaver/image"
     name = "api:ha_local_screensaver:image"
 
@@ -214,7 +218,7 @@ class ImageView(_Base):
         _hass, mgr, who, err = self._guard(request)
         if err:
             return err
-        path = mgr.image_path(who[0], request.query.get("which", ""))
+        path = mgr.image_path(request.query.get("v", ""))
         if not path:
             return web.Response(status=404)
         ctype = _LOGO_TYPES.get(os.path.splitext(path)[1].lower(), "application/octet-stream")
@@ -302,5 +306,22 @@ class PairStatusView(_Base):
         return resp
 
 
+class PreviewView(_Base):
+    """A template preview link (?preview=<token> on the page): the editor's draft (follows it live) or a Configure
+    test. Home network only; no pairing needed (the token is the key), so a manager's computer can open it."""
+    url = "/api/ha_local_screensaver/preview"
+    name = "api:ha_local_screensaver:preview"
+
+    async def get(self, request: web.Request) -> web.Response:
+        if not _local_only(self.hass, request):
+            return web.Response(status=404)
+        mgr = _manager(self.hass)
+        found = mgr.preview_for_token(request.query.get("token", "")) if mgr else None
+        if not found:
+            return web.json_response({"error": "expired"}, status=404, headers=NO_STORE)
+        return web.json_response({"version": VERSION, **found, "messages": [mgr.preview_message(found["name"])]},
+                                 headers=NO_STORE)
+
+
 ALL_VIEWS = [PageView, ConfigView, ByeView, PhotosView, PhotoView, SyncView, LogoView, ImageView, FontView, AgendaView,
-             WeatherView, PairStartView, PairStatusView]
+             WeatherView, PairStartView, PairStatusView, PreviewView]

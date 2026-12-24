@@ -9,9 +9,11 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import (BACKGROUND, BOARD_EMPTY, BOARD_STYLE, CALENDAR_STYLE, CARD_LOOK, CARD_SIDE, CLOCK_STYLE, DEFAULT_KEY,
+from .const import (NEW_TEMPLATE, NO_TEMPLATE, PREVIEW_OFF, TEMPLATES_KEY, BACKGROUND, BOARD_EMPTY, BOARD_STYLE, CALENDAR_STYLE, CARD_LOOK, CARD_SIDE, CLOCK_STYLE, DEFAULT_KEY,
                     IMAGES_FOLDER, LOGO_BACKING, MESSAGE_ALIGN, MESSAGE_FONTS, MESSAGE_SIZE, NO_CALENDAR, NO_WEATHER,
                     NOT_SHOWN, PHOTO_ORDER, POSITIONS, SAME_AS_TITLE, STACK_NUMBERS, TABLET_PREFIX, WEATHER_CARD)
+import os
+
 from .manager import IMG_PREFIX
 from .entity import ScreensaverEntity, screen_keys, tablet_keys
 
@@ -52,8 +54,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
                  ImageSelect(mgr, key, "header_file", "Message header"),
                  ImageSelect(mgr, key, "footer_file", "Message footer"),
                  MessageCalendarSelect(mgr, key, "message_calendar", "Message calendar")]
+        ents.append(TemplateSelect(mgr, key, "message_template", "Message template"))
     ents += [TabletScreensaverSelect(mgr, key, "screensaver", "Screensaver") for key in tablet_keys(mgr)]
+    # The Message templates device (dashboard editor for managers): the template being edited, its look, preview
+    t = TEMPLATES_KEY
+    ents += [DraftSelect(mgr, t, "template", "Template"), PreviewOnSelect(mgr, t, "template_preview_on",
+                                                                            "Template preview on")]
+    ents += [FixedSelect(mgr, t, f, n, o, i) for f, n, o, i in FIXED if f in LOOK_SELECTS]
+    ents += [ImageSelect(mgr, t, "header_file", "Message header"), ImageSelect(mgr, t, "footer_file", "Message footer")]
     add(ents)
+
+LOOK_SELECTS = ("board_style", "message_font", "message_content_font", "message_size", "message_align")
 
 
 class FixedSelect(ScreensaverEntity, SelectEntity):
@@ -108,23 +119,34 @@ class LogoSelect(ScreensaverEntity, SelectEntity):
         self.mgr.set(self.key, "logo_file", "" if option == NO_CALENDAR else option)
 
 
+def image_labels(files: list[str]) -> dict[str, str]:
+    """Pick list label -> file: "Holiday - Christmas trees" (the file type only shown when two files share a name)."""
+    stems = [os.path.splitext(f)[0] for f in files]
+    return {(stem if stems.count(stem) == 1 else f): f for stem, f in zip(stems, files)}
+
+
 class ImageSelect(ScreensaverEntity, SelectEntity):
     """Message header / footer: None or an image in /media/Screensaver Images (shown on the Message board above /
-    below the message; a new file shows after the next photo rescan)."""
+    below the message; a new file shows after the next photo rescan). The starter images are named
+    "Category - Name", so the list groups itself."""
     _attr_entity_category = EntityCategory.CONFIG
     _attr_icon = "mdi:image-area"
 
+    def _labels(self) -> dict[str, str]:
+        files = list(self.mgr.image_files)
+        cur = self.mgr.get(self.key, self.field)
+        if cur and cur not in files:
+            files.append(cur)                     # removed from the folder: still shown, image hidden
+        return image_labels(files)
+
     @property
     def options(self) -> list[str]:
-        opts = [NO_CALENDAR] + list(self.mgr.image_files)
-        cur = self.mgr.get(self.key, self.field)
-        if cur and cur not in opts:
-            opts.append(cur)
-        return opts
+        return [NO_CALENDAR] + list(self._labels())
 
     @property
     def current_option(self) -> str | None:
-        return self.mgr.get(self.key, self.field) or NO_CALENDAR
+        cur = self.mgr.get(self.key, self.field)
+        return next((lbl for lbl, f in self._labels().items() if f == cur), NO_CALENDAR) if cur else NO_CALENDAR
 
     @property
     def extra_state_attributes(self) -> dict:
@@ -136,7 +158,69 @@ class ImageSelect(ScreensaverEntity, SelectEntity):
         return {"found": found and not err, "error": err}
 
     async def async_select_option(self, option: str) -> None:
-        self.mgr.set(self.key, self.field, "" if option == NO_CALENDAR else option)
+        self.mgr.set(self.key, self.field, "" if option == NO_CALENDAR else self._labels().get(option, option))
+
+
+class TemplateSelect(ScreensaverEntity, SelectEntity):
+    """Message template: None (this screensaver's own Message board look) or a template made in Configure or on the
+    Message Templates device. Follows the Default like the other settings. Shown under Controls."""
+    _attr_icon = "mdi:palette-swatch-variant"
+
+    @property
+    def options(self) -> list[str]:
+        return [NO_TEMPLATE] + self.mgr.template_names()
+
+    @property
+    def current_option(self) -> str | None:
+        t = self.mgr.templates.get(self.mgr.get(self.key, self.field))
+        return t["name"] if t else NO_TEMPLATE
+
+    async def async_select_option(self, option: str) -> None:
+        self.mgr.set(self.key, self.field, self.mgr.template_id(option) or "")
+
+
+class DraftSelect(ScreensaverEntity, SelectEntity):
+    """Template (Message Templates device): the template to edit, or New. Its look loads into the entities below;
+    nothing shows on any screen until Template save."""
+    _attr_icon = "mdi:palette-swatch-variant"
+
+    @property
+    def options(self) -> list[str]:
+        return [NEW_TEMPLATE] + self.mgr.template_names()
+
+    @property
+    def current_option(self) -> str | None:
+        t = self.mgr.templates.get(self.mgr.draft.get("id") or "")
+        return t["name"] if t else NEW_TEMPLATE
+
+    async def async_select_option(self, option: str) -> None:
+        self.mgr.pick_draft(option)
+
+
+class PreviewOnSelect(ScreensaverEntity, SelectEntity):
+    """Template preview on: a screensaver whose tablets show the template being edited for 2 minutes (then this goes
+    back to Off by itself). Changes to the template show on them within 5 seconds."""
+    _attr_icon = "mdi:eye-outline"
+
+    def _labels(self) -> dict[str, str]:
+        return {self.mgr.screen_label(k): k for k in self.mgr.screen_keys()}
+
+    @property
+    def options(self) -> list[str]:
+        return [PREVIEW_OFF] + list(self._labels())
+
+    @property
+    def current_option(self) -> str | None:
+        p = self.mgr.preview_on
+        return self.mgr.screen_label(p["key"]) if p and self.mgr.previewing(p["key"]) else PREVIEW_OFF
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        p = self.mgr.preview_on
+        return {"until": p["until"].isoformat() if p else None}
+
+    async def async_select_option(self, option: str) -> None:
+        self.mgr.set_preview_on(self._labels().get(option))
 
 
 class WeatherSelect(ScreensaverEntity, SelectEntity):

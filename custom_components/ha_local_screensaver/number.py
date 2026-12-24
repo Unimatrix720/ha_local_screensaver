@@ -9,7 +9,7 @@ from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import PHOTO_LOOK_MAX
+from .const import PHOTO_LOOK_MAX, TEMPLATES_KEY
 from .entity import ScreensaverEntity, screen_keys
 
 NUMBERS = [
@@ -30,6 +30,7 @@ NUMBERS = [
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
     mgr = entry.runtime_data
     add([SettingNumber(mgr, key, *n) for key in screen_keys(mgr) for n in NUMBERS]
+        + [SettingNumber(mgr, TEMPLATES_KEY, *n) for n in NUMBERS if n[0] in ("header_size", "footer_size")]
         + [OfflineAfter(mgr, key, "offline_after", "Offline repair after") for key in mgr.viewer_keys()])
 
 

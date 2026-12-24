@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 
-from .const import ACCESS_PAIRING, DEFAULT_KEY, IMAGES_FOLDER, LOGO_FOLDER, TABLET_PREFIX
+from .const import ACCESS_PAIRING, DEFAULT_KEY, IMAGES_FOLDER, LOGO_FOLDER, TABLET_PREFIX, TEMPLATES_KEY
 from .entity import ScreensaverEntity, screen_keys, tablet_keys
 
 NO_LOCAL_URL = "Set Home Assistant's local network address in Settings > System > Network"
@@ -39,6 +39,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     ents += [PhotoShare(mgr, key, "photo_share", "Photo share") for key in screen_keys(mgr)]
     ents.append(CacheSize(mgr, DEFAULT_KEY, "cache_size", "Photo cache size"))
     ents.append(RescanStatus(mgr, DEFAULT_KEY, "rescan_status", "Photo rescan status"))
+    ents.append(TemplatePreviewLink(mgr, TEMPLATES_KEY, "template_preview_link", "Template preview link"))
     add(ents)
 
 
@@ -187,3 +188,21 @@ class CacheSize(ScreensaverEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict:
         return {"cached_photos": self.mgr.cache_files}
+
+
+class TemplatePreviewLink(ScreensaverEntity, SensorEntity):
+    """Template preview link: open it in any browser on the home network (a manager's computer) to see the template
+    being edited with a sample message. It follows the editor live. It changes when Home Assistant restarts."""
+    _attr_icon = "mdi:open-in-new"
+
+    def _link(self) -> str | None:
+        base = local_url(self.hass)
+        return f"{base.rstrip('/')}/ha_local_screensaver/?preview={self.mgr.draft_token}" if base else None
+
+    @property
+    def native_value(self) -> str:
+        return self._link() or NO_LOCAL_URL
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return {"url": self._link()}

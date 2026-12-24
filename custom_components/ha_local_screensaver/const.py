@@ -1,7 +1,7 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.4.10"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.5.0"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
 PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text", "time", "datetime", "light"]
 
@@ -40,7 +40,8 @@ POSITIONS = {   # setting: (entity name, special place or None, icon)
     "controls_position": ("Controls position", BOTTOM_CORNER, "mdi:gesture-tap-button"),
 }
 TIE_ORDER = ["clock", "logo", "weather", "calendar", "message", "alarm", "controls"]   # same number: this order
-LAYOUT = 4                   # stored settings layout: 3 = card positions (0.4.5), 4 = 0.4.10 names and IDs
+LAYOUT = 5                   # stored settings layout: 3 = card positions (0.4.5), 4 = 0.4.10 names and IDs,
+                             # 5 = 0.5.0 header/footer colors (images already picked keep their own colors)
 OLD_LAYOUT_SETTINGS = ("show_clock", "show_calendar", "card_order", "show_alarm", "controls_visible")
 CALENDAR_STYLE = ["Agenda", "Now and next"]
 LOGO_BACKING = ["None", "Shadow", "Darker shadow", "Glow", "Dark card", "Light card"]   # Logo style
@@ -137,6 +138,9 @@ DEFAULT_SETTINGS = {
     "footer_file": "",         # image below the message
     "footer_size": 6,
     "card_look": "Dark",       # Dark (as before) or Light glass cards
+    "header_color": "#d9b76a", # Message header color: one-color images drawn in it ("" = off: the image's own colors)
+    "footer_color": "#d9b76a",
+    "message_template": "",    # id of the Message template the board uses ("" = None: this screensaver's own look)
 }
 OLD_WEATHER_SETTINGS = ("show_weather", "weather_current_only")   # replaced by weather_card in 0.4.2
 # Each screensaver has its own (the Default's Controls text only labels the Default; the Default's messages show on
@@ -154,6 +158,9 @@ SETTING_NAMES = {
     "board_default": "Message default 1 title",
     "board_default_content": "Message default 2 content",
     "board_empty": "Background when no message",
+    "header_color": "Message header color",
+    "footer_color": "Message footer color",
+    "message_template": "Message template",
     "card_look": "Card look",
     "footer_file": "Message footer",
     "footer_size": "Message footer size",
@@ -219,3 +226,17 @@ RENAMED_0410 = {"message_text": "Message text 1 title", "message_content": "Mess
                 "board_default": "Message default 1 title", "board_default_content": "Message default 2 content",
                 "message_font": "Message font 1 title", "message_content_font": "Message font 2 content",
                 "message_color": "Message color 1 title", "board_empty": "Background when no message"}
+
+# 0.5.0 Message templates: named looks for the whole install, picked per screensaver or per calendar event
+TEMPLATES_KEY = "templates"    # device key of the Message templates device (the dashboard editor)
+LOOK_FIELDS = ("board_color", "board_color2", "board_style", "message_font", "message_content_font", "message_color",
+               "message_color2", "message_size", "message_align", "header_file", "header_size", "header_color",
+               "footer_file", "footer_size", "footer_color")
+TINT_GOLD = "#d9b76a"          # Message header / footer color when turned on
+NO_TEMPLATE = "None"           # Message template: this screensaver's own look
+NEW_TEMPLATE = "New"           # Template (editor): start a new one
+PREVIEW_OFF = "Off"            # Template preview on: no tablet shows the draft
+PREVIEW_SECONDS = 120          # how long tablets show the draft
+TEMPLATE_NAME_MAX = 40
+WIZARD_PREVIEW_SECONDS = 3600  # a Configure test link works this long
+STARTER_IMAGES = "images"      # folder in the integration with the starter headers/footers ("Category - Name.svg")

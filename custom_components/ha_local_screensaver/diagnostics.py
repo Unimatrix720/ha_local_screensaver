@@ -35,5 +35,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
                         "rescan": {**mgr.rescan, "last": mgr.rescan["last"].isoformat() if mgr.rescan["last"] else None}},
         "network_storage": [{"folder": m[0], "type": m[2]} for m in mgr.mounts],
         "logos": {p: {"cached": bool(v.get("file"))} for p, v in mgr.logos.items()},
+        "templates": {tid: dict(t) for tid, t in mgr.templates.items()},
+        "starter_images_copied": len(mgr.starter_copied),
         "repairs": sorted(i.issue_id for i in ir.async_get(hass).issues.values() if i.domain == DOMAIN),
     }

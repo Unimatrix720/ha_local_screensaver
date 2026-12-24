@@ -31,8 +31,16 @@ from .const import (
     OPT_PHOTO_SIZE,
     OPT_SCREENSAVERS,
     PHOTO_SIZES,
+    BOARD_STYLE,
+    DEFAULT_SETTINGS,
+    LOOK_FIELDS,
+    MESSAGE_ALIGN,
+    MESSAGE_FONTS,
+    MESSAGE_SIZE,
+    SAME_AS_TITLE,
+    TINT_GOLD,
 )
-from .manager import clean_folder
+from .manager import clean_color, clean_folder
 
 ACCESS_OPTIONS = [
     selector.SelectOptionDict(value=ACCESS_OPEN, label="Open: any device on the home network; the address picks the screensaver"),
@@ -110,7 +118,7 @@ class ScreensaverOptionsFlow(OptionsFlow):
         return self.hass.data.get(DOMAIN, {}).get("manager")
 
     async def async_step_init(self, user_input=None) -> ConfigFlowResult:
-        menu = ["install_name", "calendars", "photos", "photo_library", "access", "add_screensaver"]
+        menu = ["install_name", "calendars", "photos", "photo_library", "access", "add_screensaver", "templates"]
         if self.config_entry.options.get(OPT_SCREENSAVERS):
             menu.append("remove_screensaver")
         if self.config_entry.options.get(OPT_ACCESS) == ACCESS_PAIRING:
@@ -334,3 +342,148 @@ class ScreensaverOptionsFlow(OptionsFlow):
                          for s, n in opts[OPT_SCREENSAVERS].items()],
                 mode=selector.SelectSelectorMode.LIST)),
         }))
+
+    # ---------------- Message templates (0.5.0) ----------------
+    _tid: str | None = None
+    _tname = ""
+    _look: dict | None = None
+    _token: str | None = None
+
+    async def async_step_templates(self, user_input=None) -> ConfigFlowResult:
+        mgr = self._mgr()
+        menu = ["template_add"] + (["template_pick", "template_remove"] if mgr and mgr.templates else [])
+        return self.async_show_menu(step_id="templates", menu_options=menu)
+
+    async def async_step_template_add(self, user_input=None) -> ConfigFlowResult:
+        mgr = self._mgr()
+        base = mgr.effective(DEFAULT_KEY) if mgr else DEFAULT_SETTINGS
+        self._tid, self._tname, self._look = None, "", {f: base[f] for f in LOOK_FIELDS}
+        return await self.async_step_template_look()
+
+    async def async_step_template_pick(self, user_input=None) -> ConfigFlowResult:
+        mgr = self._mgr()
+        if user_input is not None and mgr and user_input["template"] in mgr.templates:
+            self._tid = user_input["template"]
+            self._tname = mgr.templates[self._tid]["name"]
+            self._look = mgr.template_look(self._tid)
+            return await self.async_step_template_look()
+        return self.async_show_form(step_id="template_pick", data_schema=vol.Schema({
+            vol.Required("template"): self._template_selector(False)}))
+
+    def _template_selector(self, multiple: bool):
+        mgr = self._mgr()
+        items = sorted(mgr.templates.items(), key=lambda kv: kv[1]["name"].lower()) if mgr else []
+        return selector.SelectSelector(selector.SelectSelectorConfig(
+            options=[selector.SelectOptionDict(value=tid, label=t["name"]) for tid, t in items],
+            multiple=multiple, mode=selector.SelectSelectorMode.LIST))
+
+    async def async_step_template_look(self, user_input=None) -> ConfigFlowResult:
+        mgr = self._mgr()
+        errors = {}
+        if user_input is not None and mgr:
+            look = _look_from_form(user_input)
+            try:
+                self._tname = mgr.check_template_name(user_input.get("name", ""), self._tid)
+            except ValueError as err:
+                self._tname = (user_input.get("name") or "").strip()
+                errors["name"] = "template_name_taken" if "already" in str(err) else "template_name_missing"
+            self._look = look
+            if not errors:
+                self._token = mgr.add_wizard_preview(self._tname, look, self._token)
+                return await self.async_step_template_test()
+        return self.async_show_form(step_id="template_look", errors=errors,
+                                    data_schema=_look_schema(self._tname, self._look or {}, mgr.image_files if mgr else []))
+
+    async def async_step_template_test(self, user_input=None) -> ConfigFlowResult:
+        mgr = self._mgr()
+        if user_input is not None and mgr:
+            if user_input.get("next") == "change":
+                return await self.async_step_template_look()
+            try:
+                mgr.save_template(self._tname, self._look or {}, self._tid)
+            except ValueError:
+                return await self.async_step_template_look()
+            return self.async_create_entry(data=dict(self.config_entry.options))   # unchanged: no reload
+        from .sensor import local_url
+        base = local_url(self.hass) or ""
+        link = f"{base.rstrip('/')}/ha_local_screensaver/?preview={self._token}"
+        return self.async_show_form(
+            step_id="template_test", description_placeholders={"link": link, "name": self._tname},
+            data_schema=vol.Schema({vol.Required("next", default="save"): selector.SelectSelector(
+                selector.SelectSelectorConfig(options=[
+                    selector.SelectOptionDict(value="save", label="Save the template"),
+                    selector.SelectOptionDict(value="change", label="Go back and change it")],
+                    mode=selector.SelectSelectorMode.LIST))}))
+
+    async def async_step_template_remove(self, user_input=None) -> ConfigFlowResult:
+        mgr = self._mgr()
+        if user_input is not None and mgr:
+            for tid in user_input.get("templates", []):
+                mgr.remove_template(tid)
+            return self.async_create_entry(data=dict(self.config_entry.options))
+        return self.async_show_form(step_id="template_remove", data_schema=vol.Schema({
+            vol.Required("templates", default=[]): self._template_selector(True)}))
+
+
+def _rgb(color: str | None, fallback: str) -> list[int]:
+    c = clean_color(color) or fallback
+    return [int(c[i:i + 2], 16) for i in (1, 3, 5)]
+
+
+def _hex(rgb) -> str:
+    return "#" + "".join(f"{max(0, min(255, int(v))):02x}" for v in (rgb or [0, 0, 0])[:3])
+
+
+NONE_IMAGE = "None"
+# The template form: (field, on/off field or None, fallback color when off)
+_COLORS = [("board_color", None, "#1f3350"), ("board_color2", "board_color2_on", "#6b2d5c"),
+           ("message_color", None, "#ffffff"), ("message_color2", "message_color2_on", "#d9e2ee"),
+           ("header_color", "header_color_on", TINT_GOLD), ("footer_color", "footer_color_on", TINT_GOLD)]
+
+
+def _list(options) -> selector.SelectSelector:
+    return selector.SelectSelector(selector.SelectSelectorConfig(options=list(options),
+                                                                 mode=selector.SelectSelectorMode.DROPDOWN))
+
+
+def _look_schema(name: str, look: dict, images: list[str]) -> vol.Schema:
+    get = lambda f: look.get(f, DEFAULT_SETTINGS[f])     # noqa: E731
+    imgs = [selector.SelectOptionDict(value=NONE_IMAGE, label=NONE_IMAGE)] + [
+        selector.SelectOptionDict(value=f, label=os.path.splitext(f)[0]) for f in images]
+    for which in ("header_file", "footer_file"):
+        if get(which) and get(which) not in images:
+            imgs.append(selector.SelectOptionDict(value=get(which), label=get(which)))
+    pct = lambda lo, hi: selector.NumberSelector(selector.NumberSelectorConfig(   # noqa: E731
+        min=lo, max=hi, step=0.5, unit_of_measurement="%", mode=selector.NumberSelectorMode.SLIDER))
+    fields: dict = {vol.Required("name", default=name): selector.TextSelector(selector.TextSelectorConfig())}
+    fields[vol.Required("board_style", default=get("board_style"))] = _list(BOARD_STYLE)
+    for f, on, fb in _COLORS[:4]:
+        if on:
+            fields[vol.Required(on, default=bool(clean_color(get(f))))] = selector.BooleanSelector()
+        fields[vol.Required(f, default=_rgb(get(f), fb))] = selector.ColorRGBSelector()
+    fields[vol.Required("message_font", default=get("message_font"))] = _list(MESSAGE_FONTS)
+    fields[vol.Required("message_content_font", default=get("message_content_font"))] = _list(
+        [SAME_AS_TITLE] + list(MESSAGE_FONTS))
+    fields[vol.Required("message_size", default=get("message_size"))] = _list(MESSAGE_SIZE)
+    fields[vol.Required("message_align", default=get("message_align"))] = _list(MESSAGE_ALIGN)
+    for which, hi in (("header", 40), ("footer", 30)):
+        fields[vol.Required(f"{which}_file", default=get(f"{which}_file") or NONE_IMAGE)] = selector.SelectSelector(
+            selector.SelectSelectorConfig(options=imgs, mode=selector.SelectSelectorMode.DROPDOWN))
+        fields[vol.Required(f"{which}_size", default=float(get(f"{which}_size")))] = pct(3, hi)
+        f, on, fb = next(c for c in _COLORS if c[0] == f"{which}_color")
+        fields[vol.Required(on, default=bool(clean_color(get(f))))] = selector.BooleanSelector()
+        fields[vol.Required(f, default=_rgb(get(f), fb))] = selector.ColorRGBSelector()
+    return vol.Schema(fields)
+
+
+def _look_from_form(data: dict) -> dict:
+    look = {f: data.get(f, DEFAULT_SETTINGS[f]) for f in ("board_style", "message_font", "message_content_font",
+                                                          "message_size", "message_align")}
+    for f, on, _fb in _COLORS:
+        look[f] = _hex(data.get(f)) if (on is None or data.get(on)) else ""
+    for which in ("header", "footer"):
+        pick = data.get(f"{which}_file") or NONE_IMAGE
+        look[f"{which}_file"] = "" if pick == NONE_IMAGE else pick
+        size = float(data.get(f"{which}_size", DEFAULT_SETTINGS[f"{which}_size"]))
+        look[f"{which}_size"] = int(size) if size.is_integer() else size
+    return look

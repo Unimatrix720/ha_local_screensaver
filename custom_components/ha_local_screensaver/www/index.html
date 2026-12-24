@@ -176,7 +176,10 @@
   #board.al-left { align-items: flex-start; text-align: left; } #board.al-right { align-items: flex-end; text-align: right; }
   #bmain { flex: 1 1 auto; min-height: 0; width: 100%; display: flex; flex-direction: column; justify-content: safe center;
     align-items: inherit; overflow: hidden; }
-  #bhdr, #bftr { flex: 0 0 auto; display: block; max-width: 100%; object-fit: contain; }
+  /* Header / footer: drawn in the Message header / footer color through the image's shape (a mask), or the image as
+     it is when that color is off */
+  #bhdr, #bftr { flex: 0 0 auto; display: block; max-width: 100%; aspect-ratio: 4 / 1;
+    background: center / contain no-repeat; -webkit-mask: center / contain no-repeat; mask: center / contain no-repeat; }
   #bhdr { margin-bottom: 2.4vh; } #bftr { margin-top: 2vh; }
   #bmsg { width: 100%; transition: opacity .8s ease; }
   #bmsg.out { opacity: 0; }
@@ -192,6 +195,7 @@
   .ink #clockzone #clock { color: var(--btext); text-shadow: none; background: none; backdrop-filter: none;
     -webkit-backdrop-filter: none; }
   .ink #clockzone #date { color: inherit; opacity: .8; }
+  .ink #status { color: rgba(0,0,0,.5); }
   .ink #clockzone #clock .cw svg { filter: none; }
   /* Card look: Light (light glass, dark text) */
   .lightcards .card:not(#ctl):not(#logo) { background: rgba(255,255,255,.74); border-color: rgba(0,0,0,.08); color: #1d2a44; }
@@ -216,8 +220,8 @@
 <body>
 <div class="bg" id="bg0"></div><div class="bg" id="bg1"></div>
 <div class="zone" id="photos"><img id="img0" alt=""><img id="img1" alt=""></div>
-<div class="zone hidden" id="board"><div id="bmain"><img id="bhdr" alt="" class="hidden"><div id="bmsg"></div>
-  <div id="bdots"></div></div><img id="bftr" alt="" class="hidden"></div>
+<div class="zone hidden" id="board"><div id="bmain"><div id="bhdr" class="hidden"></div><div id="bmsg"></div>
+  <div id="bdots"></div></div><div id="bftr" class="hidden"></div></div>
 <div class="zone" id="clockzone"></div>
 <div id="side">
   <div class="card" id="clock"><div id="time"></div><div id="date"></div></div>
@@ -233,10 +237,11 @@
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.4.10";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.5.0";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const SCREEN = (P.get("screensaver") || P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
+const PREVIEW = P.get("preview") || "";   // a Message template preview link: the template with a sample message
 const API = "/api/ha_local_screensaver/";
 const q = extra => "?" + new URLSearchParams(Object.assign(SCREEN ? { screensaver: SCREEN } : {}, extra || {})).toString();
 const CAL_COLORS = ["#4f8df7", "#f2b33d", "#58c98a", "#e2679b", "#a98bf5"];
@@ -336,10 +341,15 @@ const DEMO_S = { card_side: P.get("side") === "left" ? "left" : "right", show_cl
     rotate: +(P.get("rotate") || 10), empty: P.get("empty") || "frame",
     default: P.get("default") ? (([text, sub]) => ({ text, sub: sub || "" }))(P.get("default").split("~")) : null,
     header: P.get("hdr") ? { src: P.get("hdr"), size: +(P.get("hdr_size") || 12) } : null,
-    footer: P.get("ftr") ? { src: P.get("ftr"), size: +(P.get("ftr_size") || 6) } : null },
+    footer: P.get("ftr") ? { src: P.get("ftr"), size: +(P.get("ftr_size") || 6) } : null,
+    header_color: P.get("hcolor") === "off" ? null : "#" + (P.get("hcolor") || "d9b76a"),
+    footer_color: P.get("fcolor") === "off" ? null : "#" + (P.get("fcolor") || "d9b76a"),
+    font: P.get("font") || "", cfont: P.get("cfont") === null ? null : P.get("cfont") },
   logo: P.get("logo") ? { show: true, card: P.get("logo") === "card", v: "demo", size: +(P.get("logo_size") || 7),
     backing: P.get("logo_backing") || "dark" } : { show: false } };
 let MESSAGES = DEMO ? (P.get("msg") || "").split("|").filter(Boolean).map(m => { const [text, sub] = m.split("~"); return { text, sub: sub || "" }; }) : [];
+/* Demo: looks=[{...}, null, ...] gives messages their own template look (as a calendar event's template line does) */
+if (DEMO && P.get("looks")) JSON.parse(P.get("looks")).forEach((L, i) => { if (L && MESSAGES[i]) MESSAGES[i].look = Object.assign({}, DEMO_S.board, L); });
 let ALARM = DEMO ? (P.get("alarm") || null) : null;   // alarm panel state, e.g. "armed_away"
 let ALARM_ICON = DEMO ? (P.get("alarm_icon") || null) : null;   // icon picked in Configure -> Alarm icons
 
@@ -349,8 +359,26 @@ async function pollSettings() {
   polling = true;
   try { await pollSettingsOnce(); } finally { polling = false; }
 }
+/* Preview link: no screensaver, no pairing; just the template (and the clock) with a sample message */
+const PREVIEW_S = { card_side: "right", show_clock: true, clock_over_photo: true, clock_style: 3, show_weather: false,
+  show_calendar: false, show_message: false, order: {}, card_width: 32, interval: 60, days: 7, folder: "", weather: "",
+  alarm: false, controls: false, logo: { show: false }, photo_sync: false, background: "board", card_look: "dark",
+  clock_24h: false, clock_weather: false, edge_fade: 0, corner_radius: 0, photo_order: "random", screen_label: "" };
+async function pollPreview() {
+  try {
+    const r = await fetch(API + "preview?" + new URLSearchParams({ token: PREVIEW }), { cache: "no-store" });
+    if (!r.ok) { status.set("pv", r.status === 404 ? "This preview link has expired. Open a new one from Home Assistant." : "Can't reach Home Assistant - retrying"); return; }
+    const d = await r.json();
+    if (d.version && d.version !== PAGE_VERSION) { safeReload(); return; }
+    S = Object.assign({}, PREVIEW_S, { board: d.board, message_font: d.board.font, content_font: d.board.cfont });
+    MESSAGES = d.messages || [];
+    status.set("pv", "Preview" + (d.name ? ": " + d.name : ""));
+    applyLayout();
+  } catch (e) { status.set("pv", "Can't reach Home Assistant - retrying"); }
+}
 async function pollSettingsOnce() {
   let n, c;
+  if (PREVIEW) { await pollPreview(); return; }
   if (DEMO) { n = DEMO_S; c = { reload: 0, next: 0 }; }
   else {
     try {
@@ -482,20 +510,26 @@ function boardFill(B) {
 const boardLight = B => isLight(B.color) && (!B.color2 || isLight(B.color2) || B.style === "solid");
 let wasFilled = false;
 function renderBackground() {
-  const b = document.body.classList, B = S.board || {}, mode = Board.mode();
+  const mode = Board.mode();
+  document.body.classList.toggle("lightcards", S.card_look === "light");
+  Board.render(mode);
+  const fill = S.background === "solid" || (S.background === "board" && mode !== "photos");
+  if (wasFilled && !fill) safe(() => Photos.show())();          // back to photos: show one right away
+  wasFilled = fill;
+}
+/* The look on screen now: the message's own (a calendar event that named a template), else the screensaver's
+   (its Message template's, or its own settings) */
+function applyLook(B, mode) {
+  const b = document.body.classList, root = document.documentElement.style;
   const fill = S.background === "solid" || (S.background === "board" && mode !== "photos");
   b.toggle("bgfill", fill);
   document.body.style.background = fill ? boardFill(B) : "";
   b.toggle("ink", fill && boardLight(B));
-  b.toggle("lightcards", S.card_look === "light");
-  document.documentElement.style.setProperty("--btext", B.text_color || "#fff");
-  if (B.content_color) document.documentElement.style.setProperty("--ctext", B.content_color);
-  else document.documentElement.style.removeProperty("--ctext");
-  useFont(S.message_font || "", "--mfont");
-  useFont(S.content_font === undefined ? null : S.content_font, "--cfont");
-  Board.render(mode);
-  if (wasFilled && !fill) safe(() => Photos.show())();          // back to photos: show one right away
-  wasFilled = fill;
+  root.setProperty("--btext", B.text_color || "#fff");
+  if (B.content_color) root.setProperty("--ctext", B.content_color); else root.removeProperty("--ctext");
+  useFont(B.font !== undefined ? B.font : (S.message_font || ""), "--mfont");
+  const cf = B.font !== undefined ? B.cfont : S.content_font;
+  useFont(cf === undefined ? null : cf, "--cfont");
 }
 const Board = {
   items: [], idx: 0, timer: null, key: "",
@@ -507,40 +541,60 @@ const Board = {
     if (B.empty === "default" && B.default) return "default";
     return B.empty === "photos" ? "photos" : "frame";
   },
+  look() { const m = this.items[this.idx]; return (m && m.look) || S.board || {}; },
   render(mode) {
-    const el = $("board"), B = S.board || {};
+    const el = $("board"), B0 = S.board || {};
     const on = ["msgs", "default", "frame"].includes(mode);
+    this.mode_ = mode;
     el.classList.toggle("hidden", !on);
-    if (!on) { clearInterval(this.timer); this.timer = null; this.key = ""; return; }
-    ["left", "center", "right"].forEach(a => el.classList.toggle("al-" + a, B.align === a));
+    if (!on) { clearInterval(this.timer); this.timer = null; this.key = ""; this.items = []; applyLook(B0, mode); return; }
     // Keep clear of the clock over the photo (top) and the alarm / controls in the corner (bottom)
     const clockTop = S.show_clock && $("clock").parentElement === $("clockzone") && !$("clock").classList.contains("hidden");
     el.style.setProperty("--btop", clockTop ? "14vh" : "1vh");
     el.style.setProperty("--bbot", $("clockzone").querySelector("#alarm.on, #ctl.on") ? "8vh" : "1vh");
-    this.img("bhdr", B.header, "header", mode === "frame" ? 2 : 1);   // alone in the middle: twice the size
-    this.img("bftr", B.footer, "footer", 1);
-    const items = mode === "msgs" ? MESSAGES : mode === "default" ? [B.default] : [];
-    const key = JSON.stringify([items, B.size, B.rotate, S.message_font, S.content_font]);
-    if (key === this.key) { this.fit(); return; }
+    const items = mode === "msgs" ? MESSAGES : mode === "default" ? [B0.default] : [];
+    const key = JSON.stringify([items, B0, mode]);
+    if (key === this.key) { this.dress(); this.fit(); return; }
     this.key = key; this.items = items;
     if (this.idx >= items.length) this.idx = 0;
     this.show(false);
     clearInterval(this.timer); this.timer = null;
     if (items.length > 1) this.timer = setInterval(() => { this.idx = (this.idx + 1) % this.items.length; this.show(true); },
-      Math.max(3, B.rotate || 10) * 1000);
+      Math.max(3, B0.rotate || 10) * 1000);
   },
-  img(id, info, which, k) {
-    const im = $(id);
-    im.classList.toggle("hidden", !info);
-    if (!info) { im.removeAttribute("src"); return; }
-    im.style.height = Math.min(45, info.size * k) + "vh";
-    const src = DEMO ? info.src : API + "image" + q({ which, v: info.v });
-    if (im.getAttribute("src") !== src) { im.onload = () => this.fit(); im.src = src; }
+  /* the current look: background, colors, fonts, alignment, header and footer */
+  dress() {
+    const B = this.look(), el = $("board");
+    applyLook(B, this.mode_);
+    ["left", "center", "right"].forEach(a => el.classList.toggle("al-" + a, B.align === a));
+    this.img("bhdr", B.header, B.header_color, this.mode_ === "frame" ? 2 : 1);   // alone in the middle: twice the size
+    this.img("bftr", B.footer, B.footer_color, 1);
+  },
+  img(id, info, color, k) {
+    const el = $(id);
+    el.classList.toggle("hidden", !info);
+    if (!info) { el.dataset.src = ""; return; }
+    el.style.height = Math.min(45, info.size * k) + "vh";
+    const src = DEMO ? info.src : API + "image" + q({ v: info.v });
+    if (el.dataset.src !== src) {                     // its shape: width = height x the image's own width / height
+      el.dataset.src = src;
+      const im = new Image();
+      im.onload = () => { if (el.dataset.src === src && im.naturalWidth && im.naturalHeight) {
+        el.style.aspectRatio = im.naturalWidth + " / " + im.naturalHeight; this.fit(); } };
+      im.src = src;
+    }
+    const url = `url("${src}")`;
+    el.style.backgroundColor = color || "transparent";
+    el.style.backgroundImage = color ? "none" : url;
+    el.style.webkitMaskImage = el.style.maskImage = color ? url : "none";
   },
   show(fade) {
-    const el = $("bmsg"), m = this.items[this.idx], B = S.board || {};
+    const el = $("bmsg");
     const put = () => {
-      const fs = [6.5, 8.5, 11, 14][B.size] || 11, stem = S.message_font;
+      const m = this.items[this.idx];
+      this.dress();
+      const B = this.look();
+      const fs = [6.5, 8.5, 11, 14][B.size] || 11, stem = B.font !== undefined ? B.font : S.message_font;
       const w = !stem ? 500 : NO_BOLD[stem] ? 400 : 700;
       // Content alone (no title) shows a little bigger than under a title
       el.innerHTML = m ? (m.text ? `<div class="bt" data-fs="${fs}" style="font-weight:${w}">${esc(m.text)}</div>` : "") +
@@ -1013,6 +1067,10 @@ function pixelShift() {
 async function start() {
   tickClock(); setInterval(tickClock, 1000);
   pixelShift(); setInterval(pixelShift, 60 * 1000);
+  if (PREVIEW) {                                         // preview link: follows the template every 3 s
+    await pollPreview(); setInterval(safe(pollPreview), 3000);
+    return;
+  }
   while (!S) { await pollSettings(); if (!S) await new Promise(r => setTimeout(r, 5000)); }
   setInterval(safe(pollSettings), 5000);
   await safe(() => Photos.refreshList())();

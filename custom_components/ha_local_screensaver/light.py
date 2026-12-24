@@ -13,20 +13,25 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DEFAULT_SETTINGS
+from .const import DEFAULT_SETTINGS, TEMPLATES_KEY, TINT_GOLD
 from .entity import ScreensaverEntity, screen_keys
 from .manager import clean_color
 
 COLORS = [("board_color", "Background color 1", "mdi:palette"),
           ("board_color2", "Background color 2", "mdi:palette-outline"),
           ("message_color", "Message color 1 title", "mdi:format-color-text"),
-          ("message_color2", "Message color 2 content", "mdi:format-color-text")]
-CAN_TURN_OFF = {"board_color2": "#6b2d5c", "message_color2": "#d9e2ee"}   # first color when turned on
+          ("message_color2", "Message color 2 content", "mdi:format-color-text"),
+          ("header_color", "Message header color", "mdi:format-color-fill"),
+          ("footer_color", "Message footer color", "mdi:format-color-fill")]
+# These can be turned off (the color used when turned on again first). Header/footer color off = the image's own
+# colors (full-color logos and photos); on = one-color images drawn in that color.
+CAN_TURN_OFF = {"board_color2": "#6b2d5c", "message_color2": "#d9e2ee", "header_color": TINT_GOLD,
+                "footer_color": TINT_GOLD}
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
     mgr = entry.runtime_data
-    add([ColorLight(mgr, key, f, n, i) for key in screen_keys(mgr) for f, n, i in COLORS])
+    add([ColorLight(mgr, key, f, n, i) for key in screen_keys(mgr) + [TEMPLATES_KEY] for f, n, i in COLORS])
 
 
 def _hex(rgb) -> str:

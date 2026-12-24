@@ -74,10 +74,14 @@ reset:
               value: message_content_font
             - label: Message footer
               value: footer_file
+            - label: Message footer color
+              value: footer_color
             - label: Message footer size
               value: footer_size
             - label: Message header
               value: header_file
+            - label: Message header color
+              value: header_color
             - label: Message header size
               value: header_size
             - label: Message position
@@ -86,6 +90,8 @@ reset:
               value: message_rotate
             - label: Message size
               value: message_size
+            - label: Message template
+              value: message_template
             - label: Photo corner radius
               value: photo_corner_radius
             - label: Photo edge fade

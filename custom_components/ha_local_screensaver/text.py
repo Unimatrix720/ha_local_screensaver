@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import CONTROLS_TEXT_MAX, MESSAGE_MAX, PHOTO_FOLDER_MAX
+from .const import CONTROLS_TEXT_MAX, MESSAGE_MAX, PHOTO_FOLDER_MAX, TEMPLATE_NAME_MAX, TEMPLATES_KEY
 from .entity import ScreensaverEntity, screen_keys
 from .manager import clean_folder
 
@@ -23,7 +23,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
            for f, n in (("message_text", "Message text 1 title"), ("message_content", "Message text 2 content"))]
         + [DefaultMessage(mgr, key, f, n) for key in screen_keys(mgr)
            for f, n in (("board_default", "Message default 1 title"),
-                            ("board_default_content", "Message default 2 content"))])
+                            ("board_default_content", "Message default 2 content"))]
+        + [TemplateName(mgr, TEMPLATES_KEY, "name", "Template name")])
+
+
+class TemplateName(ScreensaverEntity, TextEntity):
+    """Template name (Message Templates device): the name screensavers and calendar events pick it by."""
+    _attr_icon = "mdi:rename-outline"
+    _attr_native_min = 0
+    _attr_native_max = TEMPLATE_NAME_MAX
+    _attr_mode = TextMode.TEXT
+
+    @property
+    def native_value(self) -> str:
+        return self.mgr.draft.get("name", "")
+
+    async def async_set_value(self, value: str) -> None:
+        self.mgr.set(self.key, "name", (value or "").strip()[:TEMPLATE_NAME_MAX])
 
 
 class ControlsText(ScreensaverEntity, TextEntity):
