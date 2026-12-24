@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 
-from .const import ACCESS_PAIRING, DEFAULT_KEY, TABLET_PREFIX
+from .const import ACCESS_PAIRING, DEFAULT_KEY, LOGO_FOLDER, TABLET_PREFIX
 from .entity import ScreensaverEntity, screen_keys, tablet_keys
 
 NO_LOCAL_URL = "Set Home Assistant's local network address in Settings > System > Network"
@@ -162,7 +162,12 @@ class PhotoShare(ScreensaverEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict:
         s = self._share()
-        return {"mac": s["mac"], "ha_path": s["ha_path"], "on_nas": s["on_nas"]}
+        out = {"mac": s["mac"], "ha_path": s["ha_path"], "on_nas": s["on_nas"]}
+        if self.key == DEFAULT_KEY:                     # where logos go (the Logo source list)
+            base = local_url(self.hass)
+            lg = self.mgr.photo_share(LOGO_FOLDER, urlparse(base).hostname if base else None)
+            out.update(logos_share=lg["windows"] or lg["nas"], logos_mac=lg["mac"])
+        return out
 
 
 class CacheSize(ScreensaverEntity, SensorEntity):

@@ -134,11 +134,11 @@
   "issues": {
     "pick_weather": {
       "title": "Pick a weather entity for the screensaver",
-      "description": "Home Assistant has more than one weather entity, so the screensaver didn't pick one. Open the device {default} and choose one under Weather entity, or set Weather position to Not shown and turn off Clock weather.\n\nScreensavers without weather: {screensavers}"
+      "description": "Home Assistant has more than one weather entity, so the screensaver didn't pick one. Open the device {default} and choose one under Weather source, or set Weather position to Not shown and turn off Clock weather.\n\nScreensavers without weather: {screensavers}"
     },
     "no_weather": {
       "title": "The screensaver has no weather to show",
-      "description": "The weather card or clock weather is on, but there's no weather entity (none in Home Assistant, or the picked one was removed). Add a weather integration (Home Assistant's default is Meteorologisk institutt, Met.no) and pick it under Weather entity, or set Weather position to Not shown and turn off Clock weather.\n\nScreensavers without weather: {screensavers}"
+      "description": "The weather card or clock weather is on, but there's no weather entity (none in Home Assistant, or the picked one was removed). Add a weather integration (Home Assistant's default is Meteorologisk institutt, Met.no) and pick it under Weather source, or set Weather position to Not shown and turn off Clock weather.\n\nScreensavers without weather: {screensavers}"
     },
     "missing_folder": {
       "title": "A screensaver photo folder can't be read",

@@ -15,6 +15,7 @@ from .const import (
     ACCESS_PAIRING,
     CACHE_FOLDER,
     DEFAULT_FOLDER,
+    LOGO_FOLDER,
     DEFAULT_KEY,
     DEFAULT_PHOTO_SIZE,
     DOMAIN,
@@ -51,7 +52,7 @@ def _subfolders(root: str, rel: str) -> list[str]:
     try:
         with os.scandir(os.path.join(root, rel)) as it:
             names = [e.name for e in it if e.is_dir() and not e.name.startswith((".", "@", "#"))
-                     and e.name != CACHE_FOLDER]
+                     and e.name not in (CACHE_FOLDER, LOGO_FOLDER)]
     except OSError:
         return []
     return sorted(names, key=str.lower)[:MAX_BROWSE]

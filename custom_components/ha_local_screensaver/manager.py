@@ -49,6 +49,7 @@ from .const import (
     DOMAIN,
     INSTALL_SETTINGS,
     LAYOUT,
+    LOGO_FOLDER,
     LOGO_EXTENSIONS,
     NO_RESET_BUTTON,
     NOT_SHOWN,
@@ -160,7 +161,8 @@ class ScreensaverManager:
         self.seen_once: set[str] = set()             # Open mode: screensavers that have had a screen at least once
         self.started = dt_util.utcnow()
         self._offline_issue_text: str | None = ""
-        self.logos: dict[str, dict] = {}             # {logo path: {"file": cached copy, "sig": source stamp}}
+        self.logos: dict[str, dict] = {}             # {logo file name: {"file": cached copy, "sig": source stamp}}
+        self.logo_files: list[str] = []              # images in /media/Screensaver Logos (the Logo source list)
         self.sync_anchor: dict[str, int] = {}        # Photo sync: {screensaver key: ms when its slot 0 began}
         self.install: dict = dict(INSTALL_SETTINGS)  # nightly rescan on/off and time (whole install)
         self.unreadable: set[str] = set()            # photo folders the last rescan couldn't read
@@ -375,6 +377,12 @@ class ScreensaverManager:
         if not root:
             return
         self.mounts = self._read_mounts(root)
+        try:
+            os.makedirs(os.path.join(root, LOGO_FOLDER), exist_ok=True)
+        except OSError as err:
+            _LOGGER.warning("Could not create %s: %s", LOGO_FOLDER, err)
+        self._migrate_logo_paths(root)
+        self.logo_files = self._scan_logos(root)
         default_dir = os.path.join(root, DEFAULT_FOLDER)
         if self.photo_library == DEFAULT_FOLDER and not os.path.isdir(default_dir):
             try:
@@ -386,6 +394,33 @@ class ScreensaverManager:
                 _LOGGER.warning("Could not create %s: %s", default_dir, err)
         self.folders = self._scan_folders(root)
 
+    @staticmethod
+    def _scan_logos(root: str) -> list[str]:
+        try:
+            with os.scandir(os.path.join(root, LOGO_FOLDER)) as it:
+                names = [e.name for e in it if e.is_file() and not e.name.startswith(".")
+                         and e.name.lower().endswith(LOGO_EXTENSIONS)]
+        except OSError:
+            return []
+        return sorted(names, key=str.lower)
+
+    def _migrate_logo_paths(self, root: str) -> None:
+        """0.4.5 kept a path under /media; 0.4.6 picks a file in the Logos folder. Copy it there (a file already
+        there with that name is kept) and keep just the file name."""
+        for own in [self.default, *self.screens.values()]:
+            old = own.get("logo_file") or ""
+            if "/" not in old:
+                continue
+            name = os.path.basename(old)
+            dest = os.path.join(root, LOGO_FOLDER, name)
+            src = self._folder_path(old)
+            try:
+                if src and os.path.isfile(src) and not os.path.exists(dest):
+                    shutil.copyfile(src, dest)
+            except OSError as err:
+                _LOGGER.warning("Could not copy the logo %s into %s: %s", old, LOGO_FOLDER, err)
+            own["logo_file"] = name
+
     def _scan_folders(self, root: str) -> list[str]:
         """The Photo folder choices: the photo library and its subfolders (2 levels), never the rest of /media."""
         lib = self.photo_library
@@ -395,7 +430,7 @@ class ScreensaverManager:
             return found
         for cur, dirs, _files in os.walk(base):
             depth = os.path.relpath(cur, base).count(os.sep) if cur != base else -1
-            dirs[:] = sorted((d for d in dirs if not d.startswith((".", "@", "#")) and d != CACHE_FOLDER),
+            dirs[:] = sorted((d for d in dirs if not d.startswith((".", "@", "#")) and d not in (CACHE_FOLDER, LOGO_FOLDER)),
                              key=str.lower)
             if cur != base:
                 found.append(os.path.relpath(cur, root).replace(os.sep, "/"))
@@ -940,8 +975,9 @@ class ScreensaverManager:
                        and self.get(k, "logo_position") != NOT_SHOWN})
 
     def _make_logo(self, path: str) -> str | None:
-        """Executor: a cached copy of the logo (big bitmaps shrunk to 1200 px tall). None if it can't be read."""
-        src = self._folder_path(path)
+        """Executor: a cached copy of the logo (big bitmaps shrunk to 1200 px tall). None if it can't be read.
+        path = the file name in the Logos folder."""
+        src = self._folder_path(f"{LOGO_FOLDER}/{path}") if path and "/" not in path else None
         ext = os.path.splitext(path)[1].lower()
         if not src or ext not in LOGO_EXTENSIONS or not os.path.isfile(src):
             return None
@@ -1309,6 +1345,7 @@ class ScreensaverManager:
             if root:
                 self.folders = await self.hass.async_add_executor_job(self._scan_folders, root)
                 self.mounts = await self.hass.async_add_executor_job(self._read_mounts, root)
+                self.logo_files = await self.hass.async_add_executor_job(self._scan_logos, root)
             full = folders is None
             todo = self.folders_in_use() if full else folders
             for delay in (0, *(STARTUP_RETRIES if retries else ())):

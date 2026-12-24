@@ -13,12 +13,11 @@ from .const import (CALENDAR_STYLE, CARD_SIDE, CLOCK_STYLE, DEFAULT_KEY, LOGO_BA
 from .entity import ScreensaverEntity, screen_keys, tablet_keys
 
 FIXED = [
-    ("card_side", "Card side", CARD_SIDE, "mdi:view-split-vertical"),
     ("clock_style", "Clock style", CLOCK_STYLE, "mdi:format-color-highlight"),
-    ("weather_card", "Weather card", WEATHER_CARD, "mdi:card-text-outline"),
+    ("weather_card", "Weather style", WEATHER_CARD, "mdi:card-text-outline"),
     ("calendar_style", "Calendar style", CALENDAR_STYLE, "mdi:calendar-clock"),
     ("photo_order", "Photo order", PHOTO_ORDER, "mdi:sort-alphabetical-ascending"),
-    ("logo_backing", "Logo backing", LOGO_BACKING, "mdi:image-filter-black-white"),
+    ("logo_backing", "Logo style", LOGO_BACKING, "mdi:image-filter-black-white"),
 ]
 
 
@@ -27,13 +26,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     ents: list[SelectEntity] = []
     for key in screen_keys(mgr):
         ents += [FixedSelect(mgr, key, f, n, o, i) for f, n, o, i in FIXED]
+        ents.append(CardSideSelect(mgr, key, "card_side", "Card side", CARD_SIDE, "mdi:view-split-vertical"))
         for field, (name, special, icon) in POSITIONS.items():
             if field == "alarm_position" and not mgr.alarm_panel:
                 continue                                   # only once an alarm panel is set in Configure -> Alarm
             options = [NOT_SHOWN] + ([special] if special else []) + STACK_NUMBERS
             ents.append(FixedSelect(mgr, key, field, name, options, icon))
-        ents += [WeatherSelect(mgr, key, "weather_entity", "Weather entity"),
+        ents += [WeatherSelect(mgr, key, "weather_entity", "Weather source"),
                  FolderSelect(mgr, key, "photo_folder", "Photo folder"),
+                 LogoSelect(mgr, key, "logo_source", "Logo source"),
                  MessageCalendarSelect(mgr, key, "message_calendar", "Message calendar")]
     ents += [TabletScreensaverSelect(mgr, key, "screensaver", "Screensaver") for key in tablet_keys(mgr)]
     add(ents)
@@ -53,6 +54,38 @@ class FixedSelect(ScreensaverEntity, SelectEntity):
 
     async def async_select_option(self, option: str) -> None:
         self.mgr.set(self.key, self.field, option)
+
+
+class CardSideSelect(FixedSelect):
+    """Card side sits under Controls (with Card width)."""
+    _attr_entity_category = None
+
+
+class LogoSelect(ScreensaverEntity, SelectEntity):
+    """The logo: None or an image in /media/Screensaver Logos (add files over the Samba share; a new file shows after
+    the next photo rescan). Follows the Default until a screensaver picks its own."""
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_icon = "mdi:image-outline"
+
+    @property
+    def options(self) -> list[str]:
+        opts = [NO_CALENDAR] + list(self.mgr.logo_files)
+        cur = self.mgr.get(self.key, "logo_file")
+        if cur and cur not in opts:
+            opts.append(cur)                      # removed from the folder: still shown, logo hidden
+        return opts
+
+    @property
+    def current_option(self) -> str | None:
+        return self.mgr.get(self.key, "logo_file") or NO_CALENDAR
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        cur = self.mgr.get(self.key, "logo_file")
+        return {"found": bool(cur and cur in self.mgr.logo_files)}
+
+    async def async_select_option(self, option: str) -> None:
+        self.mgr.set(self.key, "logo_file", "" if option == NO_CALENDAR else option)
 
 
 class WeatherSelect(ScreensaverEntity, SelectEntity):
