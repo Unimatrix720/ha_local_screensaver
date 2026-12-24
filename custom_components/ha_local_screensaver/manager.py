@@ -51,6 +51,14 @@ from .const import (
     LAYOUT,
     LOGO_FOLDER,
     LOGO_EXTENSIONS,
+    IMAGES_FOLDER,
+    BOARD_EMPTY,
+    COLOR_NAMES,
+    MESSAGE_ALIGN,
+    MESSAGE_BOARD,
+    MESSAGE_FONTS,
+    MESSAGE_SIZE,
+    SOLID_COLOR,
     NO_RESET_BUTTON,
     NOT_SHOWN,
     OFFLINE_DEFAULT,
@@ -116,6 +124,28 @@ def clean_folder(value: str | None) -> str | None:
     return "/".join(parts)
 
 
+IMG_PREFIX = "img:"     # message header/footer images in self.logos (logos use the bare file name)
+_HEX = re.compile(r"^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+
+
+def clean_color(value: str | None) -> str | None:
+    """A color box's text as #rrggbb: a #hex code (#abc or #aabbcc, # optional) or a name from COLOR_NAMES."""
+    v = (value or "").strip().lower()
+    if v in COLOR_NAMES:
+        return COLOR_NAMES[v]
+    m = _HEX.match(v)
+    if not m:
+        return None
+    h = m.group(1)
+    return "#" + (h if len(h) == 6 else "".join(c * 2 for c in h))
+
+
+def split_message(text: str) -> dict:
+    """ "Big line | small line" -> {"text": big line, "sub": small line} (no | = all big)."""
+    head, _, tail = (text or "").partition("|")
+    return {"text": head.strip(), "sub": tail.strip()}
+
+
 def _unescape_mount(s: str) -> str:
     return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), s)
 
@@ -164,6 +194,7 @@ class ScreensaverManager:
         self.logos: dict[str, dict] = {}             # {logo file name: {"file": cached copy, "sig": source stamp}}
         self.logo_files: list[str] = []              # images in /media/Screensaver Logos (the Logo source list)
         self.logo_errors: dict[str, str] = {}        # {logo file name: why it couldn't be used}
+        self.image_files: list[str] = []             # images in /media/Screensaver Images (Message header/footer)
         self.sync_anchor: dict[str, int] = {}        # Photo sync: {screensaver key: ms when its slot 0 began}
         self.install: dict = dict(INSTALL_SETTINGS)  # nightly rescan on/off and time (whole install)
         self.unreadable: set[str] = set()            # photo folders the last rescan couldn't read
@@ -382,8 +413,13 @@ class ScreensaverManager:
             os.makedirs(os.path.join(root, LOGO_FOLDER), exist_ok=True)
         except OSError as err:
             _LOGGER.warning("Could not create %s: %s", LOGO_FOLDER, err)
+        try:
+            os.makedirs(os.path.join(root, IMAGES_FOLDER), exist_ok=True)
+        except OSError as err:
+            _LOGGER.warning("Could not create %s: %s", IMAGES_FOLDER, err)
         self._migrate_logo_paths(root)
         self.logo_files = self._scan_logos(root)
+        self.image_files = self._scan_logos(root, IMAGES_FOLDER)
         default_dir = os.path.join(root, DEFAULT_FOLDER)
         if self.photo_library == DEFAULT_FOLDER and not os.path.isdir(default_dir):
             try:
@@ -396,9 +432,10 @@ class ScreensaverManager:
         self.folders = self._scan_folders(root)
 
     @staticmethod
-    def _scan_logos(root: str) -> list[str]:
+    def _scan_logos(root: str, folder: str = LOGO_FOLDER) -> list[str]:
+        """The images in the Logos folder (or the Images folder for the message header and footer)."""
         try:
-            with os.scandir(os.path.join(root, LOGO_FOLDER)) as it:
+            with os.scandir(os.path.join(root, folder)) as it:
                 names = [e.name for e in it if e.is_file() and not e.name.startswith(".")
                          and e.name.lower().endswith(LOGO_EXTENSIONS)]
         except OSError:
@@ -547,6 +584,9 @@ class ScreensaverManager:
         self._changed(field)
         if field in ("logo_file", "logo_position") and self.get(key, "logo_file"):
             self.hass.async_create_task(self.async_update_logo(self.get(key, "logo_file")))
+        if field in ("background", "header_file", "footer_file"):
+            for name in self.images_in_use():
+                self.hass.async_create_task(self.async_update_logo(name, IMAGES_FOLDER))
         if field == "photo_folder" and value and value not in self.index:
             self.start_rescan([value])           # a folder no screensaver used before: make its copies now
 
@@ -975,26 +1015,28 @@ class ScreensaverManager:
         return sorted({p for k in self.screen_keys() if (p := self.get(k, "logo_file"))
                        and self.get(k, "logo_position") != NOT_SHOWN})
 
-    def _make_logo(self, path: str) -> str | None:
+    def _make_logo(self, path: str, folder: str = LOGO_FOLDER) -> str | None:
         """Executor: a cached copy of the logo, bitmaps shrunk to fit 2400 x 800 px (shape and transparency kept).
-        path = the file name in the Logos folder. None if it can't be read; the reason goes in logo_errors."""
-        src = self._folder_path(f"{LOGO_FOLDER}/{path}") if path and "/" not in path else None
+        path = the file name in the Logos folder (or, with folder=IMAGES_FOLDER, a message header/footer image in the
+        Images folder; those are kept under "img:<name>"). None if it can't be read; the reason goes in logo_errors."""
+        key = path if folder == LOGO_FOLDER else IMG_PREFIX + path
+        src = self._folder_path(f"{folder}/{path}") if path and "/" not in path else None
         ext = os.path.splitext(path)[1].lower()
         if not src or ext not in LOGO_EXTENSIONS or not os.path.isfile(src):
-            self.logo_errors[path] = "file not found in Screensaver Logos"
+            self.logo_errors[key] = f"file not found in {folder}"
             return None
         try:
             st = os.stat(src)
         except OSError:
-            self.logo_errors[path] = "file can't be read"
+            self.logo_errors[key] = "file can't be read"
             return None
         sig = f"{st.st_mtime_ns}|{st.st_size}|{LOGO_BOX}"
-        prev = self.logos.get(path)
+        prev = self.logos.get(key)
         if prev and prev["sig"] == sig and os.path.isfile(os.path.join(self.cache_dir, prev["file"])):
             return prev["file"]
         os.makedirs(self.cache_dir, exist_ok=True)
         vector = ext == ".svg"
-        name = "logo_" + hashlib.sha1(f"{path}|{sig}".encode()).hexdigest() + (".svg" if vector else ".png")
+        name = "logo_" + hashlib.sha1(f"{key}|{sig}".encode()).hexdigest() + (".svg" if vector else ".png")
         dest = os.path.join(self.cache_dir, name)
         try:
             if vector:
@@ -1006,18 +1048,52 @@ class ScreensaverManager:
                 _shrink_logo(src, dest)
         except Exception as err:  # noqa: BLE001 - a bad logo must never stop anything else
             _LOGGER.warning("Could not read the logo %s: %s", path, err)
-            self.logo_errors[path] = f"couldn't read the image ({err.__class__.__name__})"
+            self.logo_errors[key] = f"couldn't read the image ({err.__class__.__name__})"
             return None
         if prev and prev["file"] != name:
             self._remove(prev["file"])
-        self.logos[path] = {"file": name, "sig": sig}
-        self.logo_errors.pop(path, None)
+        self.logos[key] = {"file": name, "sig": sig}
+        self.logo_errors.pop(key, None)
         return name
 
-    async def async_update_logo(self, path: str) -> None:
+    async def async_update_logo(self, path: str, folder: str = LOGO_FOLDER) -> None:
         if path:
-            await self.hass.async_add_executor_job(self._make_logo, path)
+            await self.hass.async_add_executor_job(self._make_logo, path, folder)
         self._notify_all()
+
+    def images_in_use(self) -> list[str]:
+        """Message header/footer images of the screensavers that show the Message board."""
+        return sorted({n for k in self.screen_keys() if self.get(k, "background") == MESSAGE_BOARD
+                       for n in (self.get(k, "header_file"), self.get(k, "footer_file")) if n})
+
+    def image_path(self, key: str, which: str) -> str | None:
+        name = self.get(key, f"{which}_file") if which in ("header", "footer") else ""
+        ent = self.logos.get(IMG_PREFIX + name) if name else None
+        if not ent:
+            return None
+        path = os.path.join(self.cache_dir, ent["file"])
+        return path if os.path.isfile(path) else None
+
+    def _page_image(self, s: dict, which: str) -> dict | None:
+        ent = self.logos.get(IMG_PREFIX + (s.get(f"{which}_file") or ""))
+        return {"v": ent["file"][5:17], "size": float(s.get(f"{which}_size", 10))} if ent else None
+
+    def page_board(self, s: dict) -> dict:
+        """What the page needs for the Message board / Solid color background."""
+        empty = s.get("board_empty")
+        default = split_message(s.get("board_default") or "")
+        return {
+            "fill": "solid" if s.get("board_fill") == "Solid" else "gradient",
+            "color": clean_color(s.get("board_color")) or DEFAULT_SETTINGS["board_color"],
+            "text_color": clean_color(s.get("message_color")) or DEFAULT_SETTINGS["message_color"],
+            "size": MESSAGE_SIZE.index(s["message_size"]) if s.get("message_size") in MESSAGE_SIZE else 2,
+            "align": (s.get("message_align") if s.get("message_align") in MESSAGE_ALIGN else "Center").lower(),
+            "rotate": max(3, float(s.get("message_rotate") or 10)),
+            "empty": {BOARD_EMPTY[1]: "photos", BOARD_EMPTY[2]: "default"}.get(empty, "frame"),
+            "default": default if default["text"] else None,
+            "header": self._page_image(s, "header"),
+            "footer": self._page_image(s, "footer"),
+        }
 
     def logo_path(self, key: str) -> str | None:
         ent = self.logos.get(self.get(key, "logo_file") or "")
@@ -1089,7 +1165,7 @@ class ScreensaverManager:
 
     async def async_messages(self, key: str) -> list[dict]:
         """Messages showing right now: the screensaver's own (text, then calendar), then the Default's."""
-        if self.get(key, "message_position") == NOT_SHOWN:
+        if self.get(key, "message_position") == NOT_SHOWN and self.get(key, "background") != MESSAGE_BOARD:
             return []
         now = dt_util.utcnow()
         out: list[dict] = []
@@ -1098,7 +1174,7 @@ class ScreensaverManager:
             text = (own.get("message_text") or "").strip()
             ends = dt_util.parse_datetime(own.get("message_ends") or "")
             if text and (not ends or ends > now):
-                out.append({"text": text, "sub": ""})
+                out.append(split_message(text))
             if cal := own.get("message_calendar"):
                 out += await self._calendar_messages(cal)
         return out
@@ -1172,7 +1248,11 @@ class ScreensaverManager:
             "order": self.stack_order(s),
             "calendar_style": "nownext" if s.get("calendar_style") == "Now and next" else "agenda",
             "screen_label": "" if key == DEFAULT_KEY else self.screen_label(key),
-            "show_message": s["message_position"] != NOT_SHOWN,
+            "show_message": s["message_position"] != NOT_SHOWN and s.get("background") != MESSAGE_BOARD,
+            "background": {MESSAGE_BOARD: "board", SOLID_COLOR: "solid"}.get(s.get("background"), "photos"),
+            "board": self.page_board(s),
+            "card_look": "light" if s.get("card_look") == "Light" else "dark",
+            "message_font": MESSAGE_FONTS.get(s.get("message_font"), ""),
             "logo": self.page_logo(key, s),
             "photo_sync": bool(s.get("photo_sync")),
             "card_width": float(s["card_width"]),
@@ -1351,6 +1431,7 @@ class ScreensaverManager:
                 self.folders = await self.hass.async_add_executor_job(self._scan_folders, root)
                 self.mounts = await self.hass.async_add_executor_job(self._read_mounts, root)
                 self.logo_files = await self.hass.async_add_executor_job(self._scan_logos, root)
+                self.image_files = await self.hass.async_add_executor_job(self._scan_logos, root, IMAGES_FOLDER)
             full = folders is None
             todo = self.folders_in_use() if full else folders
             for delay in (0, *(STARTUP_RETRIES if retries else ())):
@@ -1438,6 +1519,8 @@ class ScreensaverManager:
             self.index = {f: v for f, v in self.index.items() if f in folders}
             for path in self.logos_in_use():
                 self._make_logo(path)
+            for name in self.images_in_use():
+                self._make_logo(name, IMAGES_FOLDER)
             self._collect_garbage()
         self._save_index()
         self._count_cache()

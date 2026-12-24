@@ -1,7 +1,7 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.4.7"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.4.8"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
 PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text", "time", "datetime"]
 
@@ -9,6 +9,7 @@ DEFAULT_KEY = "default"      # settings key for the "Default Screensaver" device
 TABLET_PREFIX = "tablet:"    # device key of a paired tablet = "tablet:<id>"
 DEFAULT_FOLDER = "Screensaver"
 LOGO_FOLDER = "Screensaver Logos"   # in /media; the Logo source list shows the images in it
+IMAGES_FOLDER = "Screensaver Images"   # in /media; the Message header / Message footer lists show the images in it
 
 # Options stored on the config entry (set in Configure)
 OPT_CALENDARS = "calendars"          # calendars the screensavers may use (each gets a switch)
@@ -45,6 +46,27 @@ CALENDAR_STYLE = ["Agenda", "Now and next"]
 LOGO_BACKING = ["None", "Shadow", "Darker shadow", "Glow", "Dark card", "Light card"]   # Logo style
 LOGO_EXTENSIONS = (".png", ".svg", ".webp", ".jpg", ".jpeg", ".gif")
 NO_CALENDAR = "None"
+# Message board (0.4.8): the photo area shows the messages instead (or a plain color)
+BACKGROUND = ["Photos", "Message board", "Solid color"]
+MESSAGE_BOARD = "Message board"
+SOLID_COLOR = "Solid color"
+BOARD_FILL = ["Gradient", "Solid"]
+BOARD_EMPTY = ["Header and footer only", "Photos", "Default message"]   # Message when none
+# Message font: shown name -> font file stem in www/fonts ("" = the tablet's own font, as before 0.4.8)
+MESSAGE_FONTS = {"Standard": "", "Great Vibes": "great-vibes", "Dancing Script": "dancing-script",
+                 "Playfair Display": "playfair-display", "Tinos": "tinos", "Lora": "lora", "Montserrat": "montserrat",
+                 "Inter": "inter", "Comic Neue": "comic-neue", "Bebas Neue": "bebas-neue", "Caveat": "caveat"}
+MESSAGE_SIZE = ["Small", "Medium", "Large", "Extra large"]
+MESSAGE_ALIGN = ["Center", "Left", "Right"]
+CARD_LOOK = ["Dark", "Light"]
+COLOR_MAX = 30
+# Color names the color boxes take besides #hex codes
+COLOR_NAMES = {"white": "#ffffff", "black": "#000000", "navy": "#1f3350", "midnight": "#0e1a2e", "charcoal": "#2b2b2b",
+               "gray": "#808080", "grey": "#808080", "silver": "#c0c0c0", "cream": "#f4efe6", "ivory": "#fffff0",
+               "beige": "#f5f5dc", "gold": "#c9a25a", "yellow": "#ffe3b3", "orange": "#f2a541", "red": "#8c1c2c",
+               "maroon": "#5c1020", "burgundy": "#6d1a2a", "pink": "#f6c6d0", "purple": "#4b2a6b",
+               "lavender": "#d9cdef", "blue": "#1e4f8c", "sky": "#bfe0f5", "teal": "#1d5c5a", "green": "#1f5130",
+               "sage": "#c8d5b9", "forest": "#173d26", "brown": "#5a3d1e", "tan": "#d2b48c"}
 MESSAGE_MAX = 255
 PHOTO_ORDER = ["Random", "Sequential, continue", "Sequential, from start"]
 CORNER_OR_CARDS = ["Bottom corner", "Card stack"]       # Alarm position and Controls position
@@ -94,6 +116,21 @@ DEFAULT_SETTINGS = {
     "message_text": "",        # the quick message (each screensaver its own; the Default's shows everywhere)
     "message_ends": "",        # ISO time the quick message clears itself ("" = stays until cleared)
     "message_calendar": "",    # calendar whose current events are shown as messages
+    "background": "Photos",    # Photos, Message board (messages big in the photo area) or Solid color
+    "board_fill": "Gradient",
+    "board_color": "#1f3350",  # Background color (#hex)
+    "board_empty": "Header and footer only",   # Message when none: what the board shows with no active message
+    "board_default": "",       # Message default: shown when none ("big line | small line")
+    "message_font": "Standard",
+    "message_size": "Large",
+    "message_align": "Center",
+    "message_color": "#ffffff",
+    "message_rotate": 10,      # seconds each message shows when several are active
+    "header_file": "",         # image in /media/Screensaver Images above the message
+    "header_size": 12,         # % of screen height
+    "footer_file": "",         # image below the message
+    "footer_size": 6,
+    "card_look": "Dark",       # Dark (as before) or Light glass cards
 }
 OLD_WEATHER_SETTINGS = ("show_weather", "weather_current_only")   # replaced by weather_card in 0.4.2
 # Each screensaver has its own (the Default's Controls text only labels the Default; the Default's messages show on
@@ -104,6 +141,21 @@ NO_RESET_BUTTON = ("message_text", "message_ends", "message_calendar")   # clear
 # Setting -> the name of its entity, for the "<name> reset" buttons and the reset action
 SETTING_NAMES = {
     "alarm_position": "Alarm position",
+    "background": "Background",
+    "board_color": "Background color",
+    "board_fill": "Background fill",
+    "board_default": "Message default",
+    "board_empty": "Message when none",
+    "card_look": "Card look",
+    "footer_file": "Message footer",
+    "footer_size": "Message footer size",
+    "header_file": "Message header",
+    "header_size": "Message header size",
+    "message_align": "Message align",
+    "message_color": "Message color",
+    "message_font": "Message font",
+    "message_rotate": "Message rotate",
+    "message_size": "Message size",
     "agenda_days": "Calendar range",
     "calendars_on": "Calendar show",
     "calendar_position": "Calendar position",

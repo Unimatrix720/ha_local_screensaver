@@ -168,11 +168,49 @@
   #side #ctl svg:first-child { width: 5vh; height: 5vh; }
   #side #ctl .t { flex: 1; }
   #status { position: absolute; left: var(--pad); bottom: 1vh; font-size: 1.5vh; color: rgba(255,255,255,.45); z-index: 3; }
+
+  /* Background: Message board (messages big in the photo area) or Solid color (no photos) */
+  .bgfill #photos, .bgfill .bg { visibility: hidden; }
+  #board { z-index: 1; display: flex; flex-direction: column; align-items: center; text-align: center;
+    padding: var(--btop, 2vh) 0 var(--bbot, 2vh); color: var(--btext, #fff); font-family: var(--mfont, inherit); }
+  #board.al-left { align-items: flex-start; text-align: left; } #board.al-right { align-items: flex-end; text-align: right; }
+  #bmain { flex: 1 1 auto; min-height: 0; width: 100%; display: flex; flex-direction: column; justify-content: safe center;
+    align-items: inherit; overflow: hidden; }
+  #bhdr, #bftr { flex: 0 0 auto; display: block; max-width: 100%; object-fit: contain; }
+  #bhdr { margin-bottom: 2.4vh; } #bftr { margin-top: 2vh; }
+  #bmsg { width: 100%; transition: opacity .8s ease; }
+  #bmsg.out { opacity: 0; }
+  #bmsg .bt { line-height: 1.08; text-wrap: balance; } #bmsg .bs { text-wrap: balance; } #bmsg .bs { opacity: .85; margin-top: 1.6vh; line-height: 1.25; }
+  #bdots { display: flex; gap: .8vh; justify-content: center; margin-top: 2.4vh; }
+  #bdots i { width: 1.1vh; height: 1.1vh; border-radius: 50%; background: currentColor; opacity: .35; }
+  #bdots i.on { opacity: 1; }
+  #msg .mt, #msg .ms { font-family: var(--mfont, inherit); }
+  /* On a light board the clock over the photo takes the message color, without its dark shadow */
+  .ink #clockzone #clock { color: var(--btext); text-shadow: none; background: none; backdrop-filter: none;
+    -webkit-backdrop-filter: none; }
+  .ink #clockzone #date { color: inherit; opacity: .8; }
+  .ink #clockzone #clock .cw svg { filter: none; }
+  /* Card look: Light (light glass, dark text). The Controls button stays dark so it's easy to spot. */
+  .lightcards .card:not(#ctl):not(#logo) { background: rgba(255,255,255,.74); border-color: rgba(0,0,0,.08); color: #1d2a44; }
+  .lightcards #side .h { color: #3a6f8f; }
+  .lightcards #side .dname { color: #1d2a44; border-bottom-color: rgba(0,0,0,.12); }
+  .lightcards #side .dname span, .lightcards #side .ev .t, .lightcards #side .hilo, .lightcards #side .fc div,
+  .lightcards #side .nn .w, .lightcards #side .nn .later, .lightcards #side .none, .lightcards #msg .ms,
+  .lightcards #side #date { color: #5b6575; }
+  .lightcards #side .fc b, .lightcards #side .fc.fo div:first-child, .lightcards #side .day.today .dname { color: #1d2a44; }
+  .lightcards #side .day.today .dname { color: #3a6f8f; }
+  .lightcards #side .nn .row { border-bottom-color: rgba(0,0,0,.1); }
+  .lightcards #side .nn .tag { color: #3a6f8f; } .lightcards #side .nn .tag.now, .lightcards #side .nn .free { color: #2f8f5b; }
+  .lightcards #side #alarm .lbl { color: #1d2a44; }
+  .lightcards #agenda.fade::after { background: linear-gradient(transparent, rgba(246,246,246,.95)); }
+  .lightcards #msg .m + .m { border-top-color: rgba(0,0,0,.12); }
 </style>
 </head>
 <body>
 <div class="bg" id="bg0"></div><div class="bg" id="bg1"></div>
 <div class="zone" id="photos"><img id="img0" alt=""><img id="img1" alt=""></div>
+<div class="zone hidden" id="board"><div id="bmain"><img id="bhdr" alt="" class="hidden"><div id="bmsg"></div>
+  <div id="bdots"></div></div><img id="bftr" alt="" class="hidden"></div>
 <div class="zone" id="clockzone"></div>
 <div id="side">
   <div class="card" id="clock"><div id="time"></div><div id="date"></div></div>
@@ -188,7 +226,7 @@
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.4.7";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.4.8";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const SCREEN = (P.get("screensaver") || P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
@@ -282,7 +320,14 @@ const DEMO_S = { card_side: P.get("side") === "left" ? "left" : "right", show_cl
   photo_order: P.get("photo_order") || "random",
   weather_mode: P.get("wx_current") === "1" ? "current" : (P.get("wx_card") || "both"), clock_weather: P.get("cw") === "1",
   order: demoOrder(), calendar_style: P.get("cal_style") || "agenda", screen_label: P.get("room") || "",
-  clock_24h: P.get("h24") === "1", photo_sync: false, show_message: true,
+  clock_24h: P.get("h24") === "1", photo_sync: false, show_message: P.get("bg") !== "board",
+  background: P.get("bg") || "photos", card_look: P.get("look") || "dark", message_font: P.get("font") || "",
+  board: { fill: P.get("fill") || "gradient", color: "#" + (P.get("bcolor") || "1f3350"),
+    text_color: "#" + (P.get("tcolor") || "ffffff"), size: +(P.get("msize") || 2), align: P.get("malign") || "center",
+    rotate: +(P.get("rotate") || 10), empty: P.get("empty") || "frame",
+    default: P.get("default") ? (([text, sub]) => ({ text, sub: sub || "" }))(P.get("default").split("~")) : null,
+    header: P.get("hdr") ? { src: P.get("hdr"), size: +(P.get("hdr_size") || 12) } : null,
+    footer: P.get("ftr") ? { src: P.get("ftr"), size: +(P.get("ftr_size") || 6) } : null },
   logo: P.get("logo") ? { show: true, card: P.get("logo") === "card", v: "demo", size: +(P.get("logo_size") || 7),
     backing: P.get("logo_backing") || "dark" } : { show: false } };
 let MESSAGES = DEMO ? (P.get("msg") || "").split("|").filter(Boolean).map(m => { const [text, sub] = m.split("~"); return { text, sub: sub || "" }; }) : [];
@@ -354,6 +399,7 @@ function applyLayout() {
   $("clock").classList.toggle("card", !overPhoto);
   renderAlarm(cardsShown);
   renderControls(cardsShown);
+  renderBackground();
   fitPhotos();                                          // card side/width or edge settings may have changed
   alignClock();
   fitAgenda();
@@ -386,6 +432,113 @@ function renderLogo(cardsShown) {
   const img = el.querySelector("img");
   if (src && img.getAttribute("src") !== src) img.src = src;
 }
+
+/* ---------------- Background: Message board (messages big in the photo area) or Solid color ---------------- */
+const NO_BOLD = { "great-vibes": 1, "bebas-neue": 1 };          // fonts that only come in one weight
+const fontsAdded = {};
+function useFont(stem) {
+  const root = document.documentElement.style;
+  if (!stem) { root.removeProperty("--mfont"); return; }
+  const fam = "msg-" + stem;
+  if (!fontsAdded[stem]) {                            // fetched once from HA, then kept by the tablet
+    fontsAdded[stem] = true;
+    const base = DEMO ? "fonts/" : "/ha_local_screensaver/fonts/";
+    const st = document.createElement("style");
+    st.textContent = [["", 400]].concat(NO_BOLD[stem] ? [] : [["-700", 700]]).map(([sfx, w]) =>
+      `@font-face{font-family:"${fam}";font-weight:${w};font-display:swap;src:url("${base}${stem}${sfx}.woff2") format("woff2")}`).join("");
+    document.head.appendChild(st);
+    if (document.fonts) Promise.all([400].concat(NO_BOLD[stem] ? [] : [700]).map(w => document.fonts.load(`${w} 1em "${fam}"`)))
+      .then(() => Board.fit()).catch(() => {});
+  }
+  root.setProperty("--mfont", `"${fam}", Roboto, "Segoe UI", sans-serif`);
+}
+const luminance = c => [1, 3, 5].reduce((a, i, k) => a + [.2126, .7152, .0722][k] * parseInt(c.substr(i, 2), 16) / 255, 0);
+const isLight = c => /^#[0-9a-f]{6}$/i.test(c || "") && luminance(c) > .6;
+function boardFill(B) {
+  if (B.fill === "solid") return B.color;
+  return isLight(B.color) ? `radial-gradient(ellipse at 50% 42%, ${lighten(B.color, .35)}, ${darken(B.color, .1)})`
+    : `radial-gradient(ellipse at 50% 42%, ${lighten(B.color, .1)}, ${darken(B.color, .45)})`;
+}
+let wasFilled = false;
+function renderBackground() {
+  const b = document.body.classList, B = S.board || {}, mode = Board.mode();
+  const fill = S.background === "solid" || (S.background === "board" && mode !== "photos");
+  b.toggle("bgfill", fill);
+  document.body.style.background = fill ? boardFill(B) : "";
+  b.toggle("ink", fill && isLight(B.color));
+  b.toggle("lightcards", S.card_look === "light");
+  document.documentElement.style.setProperty("--btext", B.text_color || "#fff");
+  useFont(S.message_font);
+  Board.render(mode);
+  if (wasFilled && !fill) safe(() => Photos.show())();          // back to photos: show one right away
+  wasFilled = fill;
+}
+const Board = {
+  items: [], idx: 0, timer: null, key: "",
+  /* what the board shows: its messages, the default message, just the header and footer, or the photos */
+  mode() {
+    if (!S || S.background !== "board") return "off";
+    const B = S.board || {};
+    if (MESSAGES.length) return "msgs";
+    if (B.empty === "default" && B.default) return "default";
+    return B.empty === "photos" ? "photos" : "frame";
+  },
+  render(mode) {
+    const el = $("board"), B = S.board || {};
+    const on = ["msgs", "default", "frame"].includes(mode);
+    el.classList.toggle("hidden", !on);
+    if (!on) { clearInterval(this.timer); this.timer = null; this.key = ""; return; }
+    ["left", "center", "right"].forEach(a => el.classList.toggle("al-" + a, B.align === a));
+    // Keep clear of the clock over the photo (top) and the alarm / controls in the corner (bottom)
+    const clockTop = S.show_clock && $("clock").parentElement === $("clockzone") && !$("clock").classList.contains("hidden");
+    el.style.setProperty("--btop", clockTop ? "14vh" : "1vh");
+    el.style.setProperty("--bbot", $("clockzone").querySelector("#alarm.on, #ctl.on") ? "8vh" : "1vh");
+    this.img("bhdr", B.header, "header", mode === "frame" ? 2 : 1);   // alone in the middle: twice the size
+    this.img("bftr", B.footer, "footer", 1);
+    const items = mode === "msgs" ? MESSAGES : mode === "default" ? [B.default] : [];
+    const key = JSON.stringify([items, B.size, B.rotate, S.message_font]);
+    if (key === this.key) { this.fit(); return; }
+    this.key = key; this.items = items;
+    if (this.idx >= items.length) this.idx = 0;
+    this.show(false);
+    clearInterval(this.timer); this.timer = null;
+    if (items.length > 1) this.timer = setInterval(() => { this.idx = (this.idx + 1) % this.items.length; this.show(true); },
+      Math.max(3, B.rotate || 10) * 1000);
+  },
+  img(id, info, which, k) {
+    const im = $(id);
+    im.classList.toggle("hidden", !info);
+    if (!info) { im.removeAttribute("src"); return; }
+    im.style.height = Math.min(45, info.size * k) + "vh";
+    const src = DEMO ? info.src : API + "image" + q({ which, v: info.v });
+    if (im.getAttribute("src") !== src) { im.onload = () => this.fit(); im.src = src; }
+  },
+  show(fade) {
+    const el = $("bmsg"), m = this.items[this.idx], B = S.board || {};
+    const put = () => {
+      const fs = [6.5, 8.5, 11, 14][B.size] || 11, stem = S.message_font;
+      const w = !stem ? 500 : NO_BOLD[stem] ? 400 : 700;
+      el.innerHTML = m ? `<div class="bt" data-fs="${fs}" style="font-weight:${w}">${esc(m.text)}</div>` +
+        (m.sub ? `<div class="bs" data-fs="${Math.max(2.4, fs * .42)}">${esc(m.sub)}</div>` : "") : "";
+      $("bdots").innerHTML = this.items.length > 1
+        ? this.items.map((_, i) => `<i class="${i === this.idx ? "on" : ""}"></i>`).join("") : "";
+      this.fit();
+      el.classList.remove("out");
+    };
+    if (!fade) { put(); return; }
+    el.classList.add("out");
+    setTimeout(put, 800);
+  },
+  fit() {                                             // shrink a long message until it fits its space
+    const main = $("bmain"), el = $("bmsg"), parts = [...el.querySelectorAll("[data-fs]")];
+    if (!parts.length || $("board").classList.contains("hidden")) return;
+    for (let k = 1; k > .25; k *= .92) {
+      parts.forEach(p => { p.style.fontSize = (+p.dataset.fs * k) + "vh"; });
+      if (main.scrollHeight <= main.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1) break;
+    }
+  },
+};
+window.addEventListener("resize", () => Board.fit());
 
 /* ---------------- Alarm icon (shield icons, drawn as vectors so they stay sharp on any screen) ---------------- */
 const SHIELD = "M12 1.5L3.5 5v6c0 5.3 3.6 10.2 8.5 11.5 4.9-1.3 8.5-6.2 8.5-11.5V5z";
@@ -543,7 +696,7 @@ const Photos = {
   },
   busy: false,
   async show() {
-    if (!this.list.length || this.busy) return;
+    if (!this.list.length || this.busy || document.body.classList.contains("bgfill")) return;   // board / solid color
     this.busy = true;
     try { await this._show(); } finally { this.busy = false; }
   },
