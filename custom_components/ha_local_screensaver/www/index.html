@@ -89,7 +89,13 @@
   #logo.bare { background: none; border-color: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; padding: 0; }
   #logo.foot { margin-top: auto; align-self: flex-end; padding: 1vh 1.2vw; }
   .side-left #logo.foot { align-self: flex-start; }
-  #logo.foot.bare { padding: 0; filter: drop-shadow(0 2px 6px rgba(0,0,0,.7)); }
+  #logo.foot.bare { padding: 0; }
+  /* Logo style Shadow / Darker shadow / Glow: the clock's looks, on the logo itself (no card) */
+  #logo.shadow img { filter: drop-shadow(0 2px 7px rgba(0,0,0,.85)) drop-shadow(0 0 2px rgba(0,0,0,.6)); }
+  #logo.shadow2 img { filter: drop-shadow(0 1px 2px rgba(0,0,0,1)) drop-shadow(0 0 5px rgba(0,0,0,.9))
+    drop-shadow(0 0 13px rgba(0,0,0,.75)); }
+  #logo.glow img { filter: drop-shadow(0 0 2px rgba(0,0,0,.7)) drop-shadow(0 0 5px rgba(0,0,0,.65))
+    drop-shadow(0 0 9px rgba(0,0,0,.6)) drop-shadow(0 0 14px rgba(0,0,0,.55)); }
   /* Calendar style: Now and next */
   .nn .row { display: flex; align-items: baseline; gap: 1vw; padding: .9vh 0; border-bottom: 1px solid rgba(255,255,255,.1); }
   .nn .row:last-child { border-bottom: 0; }
@@ -182,7 +188,7 @@
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.4.6";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.4.7";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const SCREEN = (P.get("screensaver") || P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
@@ -370,9 +376,11 @@ function renderLogo(cardsShown) {
   if (!on) return;
   el.classList.toggle("foot", !L.card);
   el.style.order = L.card ? S.order.logo : 999;
+  const bare = !["dark", "light"].includes(L.backing);           // None, Shadow, Darker shadow, Glow: no card
   el.classList.toggle("light", L.backing === "light");
-  el.classList.toggle("bare", L.backing === "none");
-  el.classList.toggle("card", L.backing !== "none");
+  el.classList.toggle("bare", bare);
+  el.classList.toggle("card", !bare);
+  ["shadow", "shadow2", "glow"].forEach(c => el.classList.toggle(c, L.backing === c));
   el.style.setProperty("--logo", Math.min(20, Math.max(3, L.size || 7)) + "vh");
   const src = DEMO ? (P.get("logo_src") || "") : API + "logo" + q({ v: L.v });
   const img = el.querySelector("img");

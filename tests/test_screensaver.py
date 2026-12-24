@@ -1136,7 +1136,7 @@ async def test_logo(hass, media, hass_client_no_auth):
     assert s["show"] is True and s["card"] is False and s["backing"] == "dark" and s["size"] == 7
     r = await client.get("/api/ha_local_screensaver/logo")
     assert r.status == 200 and r.headers["Content-Type"] == "image/png"
-    assert Image.open(io.BytesIO(await r.read())).size == (1500, 1200)              # big logos shrink to 1200 px tall
+    assert Image.open(io.BytesIO(await r.read())).size == (1000, 800)               # big logos shrink to fit 2400 x 800
     assert sel().attributes["found"] is True
     assert st(hass, "text.default_screensaver_logo_file") is None                  # the text box is gone
     share = st(hass, "sensor.default_screensaver_photo_share").attributes
@@ -1220,7 +1220,7 @@ async def test_diagnostics_have_no_secrets(hass, media, hass_client_no_auth):
     text = str(diag)
     rec = entry.runtime_data.tablets["lobby_door"]
     assert rec["hash"] not in text and rec["cookie"] not in text
-    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.4.6"
+    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.4.7"
 
 
 # ---------------------------------------------------------------- 0.4.6 ----------------------------------------------------------------
@@ -1236,3 +1236,32 @@ async def test_settings_order_names(hass, media):
                      "Weather position", "Weather source", "Weather style"]
     for eid in ("select.default_screensaver_card_side", "number.default_screensaver_card_width"):
         assert ent_reg.async_get(eid).entity_category is None
+
+
+
+# ---------------------------------------------------------------- 0.4.7 ----------------------------------------------------------------
+async def test_logo_big_odd_files_and_styles(hass, media, hass_client_no_auth):
+    logos = media / "Screensaver Logos"
+    entry = await _setup(hass, {"calendars": [], "screensavers": {}})
+    client = await hass_client_no_auth()
+    Image.new("CMYK", (6000, 2000), (0, 50, 100, 0)).save(logos / "print.jpg")      # print artwork: CMYK, huge
+    (logos / "broken.png").write_bytes(b"not an image")
+    await _call(hass, "button", "press", "button.default_screensaver_photo_rescan"); await _rescanned(hass, entry)
+    await _call(hass, "select", "select_option", "select.default_screensaver_logo_position", option="1")
+    await _call(hass, "select", "select_option", "select.default_screensaver_logo_source", option="print.jpg")
+    await hass.async_block_till_done()
+    r = await client.get("/api/ha_local_screensaver/logo")
+    assert r.status == 200 and Image.open(io.BytesIO(await r.read())).size == (2400, 800)
+    sel = lambda: st(hass, "select.default_screensaver_logo_source")
+    assert sel().attributes["found"] is True and sel().attributes["error"] is None
+    await _call(hass, "select", "select_option", "select.default_screensaver_logo_source", option="broken.png")
+    await hass.async_block_till_done()
+    assert sel().attributes["found"] is False and "couldn't read the image" in sel().attributes["error"]
+    # Logo style: Shadow, Darker shadow, Glow (no card)
+    style = st(hass, "select.default_screensaver_logo_style")
+    assert style.attributes["options"] == ["None", "Shadow", "Darker shadow", "Glow", "Dark card", "Light card"]
+    await _call(hass, "select", "select_option", "select.default_screensaver_logo_source", option="print.jpg")
+    await _call(hass, "select", "select_option", "select.default_screensaver_logo_style", option="Glow")
+    await hass.async_block_till_done()
+    s = (await (await client.get("/api/ha_local_screensaver/config")).json())["settings"]["logo"]
+    assert s["backing"] == "glow" and s["show"] is True
