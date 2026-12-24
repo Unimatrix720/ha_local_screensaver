@@ -922,3 +922,22 @@ async def test_nightly_rescan(hass, media):
     await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     assert entry.runtime_data.install == {"nightly_rescan": False, "nightly_rescan_time": "02:15"}   # kept
+
+
+# ---------------------------------------------------------------- 0.4.3 ----------------------------------------------------------------
+async def test_photo_order(hass, media, hass_client_no_auth):
+    entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}})
+    client = await hass_client_no_auth()
+    order = lambda q="": client.get(f"/api/ha_local_screensaver/config{q}")
+    sel = st(hass, "select.default_screensaver_photo_order")
+    assert sel.state == "Random"
+    assert sel.attributes["options"] == ["Random", "Sequential, continue", "Sequential, from start"]
+    assert (await (await order()).json())["settings"]["photo_order"] == "random"
+    await _call(hass, "select", "select_option", "select.default_screensaver_photo_order", option="Sequential, continue")
+    await _call(hass, "select", "select_option", "select.screensaver_lobby_photo_order", option="Sequential, from start")
+    assert (await (await order()).json())["settings"]["photo_order"] == "continue"
+    assert (await (await order("?screensaver=lobby")).json())["settings"]["photo_order"] == "start"
+    dev = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, "lobby")})
+    await hass.services.async_call(DOMAIN, "reset", {"device_id": dev.id, "setting": "photo_order"}, blocking=True)
+    await hass.async_block_till_done()
+    assert st(hass, "select.screensaver_lobby_photo_order").state == "Sequential, continue"

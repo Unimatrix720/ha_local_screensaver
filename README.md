@@ -1,6 +1,6 @@
 # HA Local Screensaver
 
-**Version 0.4.2**
+**Version 0.4.3**
 
 A free, local screensaver for wall tablets running Fully Kiosk Browser. It shows rotating photos, a clock, the weather and a calendar agenda. Every setting is a Home Assistant entity, so you can change it from a dashboard or an automation.
 
@@ -103,6 +103,7 @@ Any touch on the screensaver ends it, and Fully shows its start URL, so the cont
 
 ## Photos
 
+- **Photo order:** Random shows every photo once, shuffled, before any repeats. The two Sequential choices go A to Z by folder path, then name (case doesn't matter; `IMG_2` comes before `IMG_10`), and wrap back to A. *Continue* picks up after the last photo that tablet showed (kept in the tablet's browser, so each tablet has its own place); *from start* begins at the first photo each time the screensaver opens.
 - **Photo size** (Configure → Photo size): 1080p (1920 × 1080), 1440p (2560 × 1440) or **4K** (3840 × 2160, default). Bigger photos shrink to fit, keeping their shape; smaller ones are copied as they are. Changing it rebuilds the copies in the background.
 - **Photo library** (Configure → Photo library): open folders one level at a time, pick **Use this folder**, then check or change the path and save. Every screensaver's **Photo folder** list shows the library and its subfolders (2 levels), so a NAS with thousands of folders stays easy to pick from. For a venue, make one library (e.g. `Screensavers`) with a subfolder per room.
 - **Photo folder path**: the same setting as the Photo folder list, as text. Picking in the list fills it in (easy to copy); typing a path uses any folder under `/media`, also outside the library. `/media/` in front and backslashes are fine. If a folder in use can't be read (typo, or the NAS is offline), **Settings → Repairs** lists it.
@@ -148,6 +149,7 @@ Change it under **Configure → Access**.
 | Photo corner radius | Default, screensavers | Rounds the photo's corners, 0–15 % of its shorter side in 0.5 steps (default 3.5 %, about the same as the cards) |
 | Photo edge fade | Default, screensavers | Fades the photo's edges into the blurred background, 0–15 % of its shorter side in 0.5 steps (default 2 %; 10 % is a soft fade) |
 | Photo interval | Default, screensavers | Seconds per photo (10–600, default 60) |
+| Photo order | Default, screensavers | Random (default), Sequential, continue (A to Z, each tablet picks up where it left off), or Sequential, from start (A to Z from the first photo every time the screensaver opens) |
 | *Setting* reset | screensavers | Appears when a setting is changed; makes it follow the Default again |
 | Screensaver | tablets | Which screensaver the tablet shows |
 | Weather entity | Default, screensavers | Which weather entity to use (filled in when HA has exactly one) |

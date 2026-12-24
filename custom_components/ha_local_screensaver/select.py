@@ -9,6 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import (ALARM_POSITION, CARD_ORDER, CARD_SIDE, CLOCK_POSITION, CLOCK_STYLE, CORNER_OR_CARDS,
+                    PHOTO_ORDER,
                     DEFAULT_KEY, NO_WEATHER, TABLET_PREFIX, WEATHER_CARD)
 from .entity import ScreensaverEntity, screen_keys, tablet_keys
 
@@ -19,6 +20,7 @@ FIXED = [
     ("card_order", "Card order", CARD_ORDER, "mdi:sort"),
     ("weather_card", "Weather card", WEATHER_CARD, "mdi:card-text-outline"),
     ("controls_position", "Controls position", CORNER_OR_CARDS, "mdi:gesture-tap-button"),
+    ("photo_order", "Photo order", PHOTO_ORDER, "mdi:sort-alphabetical-ascending"),
 ]
 ALARM_POS = ("alarm_position", "Alarm position", ALARM_POSITION, "mdi:shield-home-outline")
 

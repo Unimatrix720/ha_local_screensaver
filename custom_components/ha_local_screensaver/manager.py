@@ -711,6 +711,8 @@ class ScreensaverManager:
             "weather_first": s["card_order"] == "Weather on top",
             "card_width": float(s["card_width"]),
             "interval": float(s["photo_interval"]),
+            "photo_order": {"Sequential, continue": "continue", "Sequential, from start": "start"}.get(
+                s.get("photo_order"), "random"),
             "days": int(s["agenda_days"]),
             "folder": s["photo_folder"],
             "weather": self.weather_entity(key),
