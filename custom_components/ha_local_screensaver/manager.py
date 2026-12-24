@@ -200,6 +200,7 @@ class ScreensaverManager:
         self.migrated_alarm_panel: str | None = None
         self._legacy_alarm: str | None = None
         self.upgraded = False                        # True on the first start after updating to 0.4.0
+        self.rename_ids = False                      # True on the first start after updating to 0.4.10
         self.made: set[str] = set()                  # unique IDs of the entities made this run
         self.offline: dict[str, int] = {}            # {viewer key: minutes without a check-in before the repair}
         self.seen_once: set[str] = set()             # Open mode: screensavers that have had a screen at least once
@@ -268,8 +269,9 @@ class ScreensaverManager:
         self._migrate_message_board()
         self.install.update({k: v for k, v in data.get("install", {}).items() if k in INSTALL_SETTINGS})
         self.migrated_alarm_panel = self._migrate_alarm_setting()
-        if data.get("layout", 1) < LAYOUT:
+        if data.get("layout", 1) < 3:
             self._migrate_layout()
+        self.rename_ids = data.get("layout", 1) < LAYOUT      # 0.4.10: new names, new entity IDs (once)
         self.offline = {k: v for k, v in data.get("offline", {}).items()}
         self.seen_once = set(data.get("seen_once", []))
         self._sync_calendars()
@@ -319,6 +321,10 @@ class ScreensaverManager:
                 if "|" in (own.get(title) or "") and not own.get(content):
                     parts = split_message(own[title])
                     own[title], own[content] = parts["text"], parts["sub"]
+            if own.get("background") == "Solid color":           # 0.4.10 names
+                own["background"] = "Color"
+            if own.get("board_empty") == "Header and footer only":
+                own["board_empty"] = "Color"
             fill = own.pop("board_fill", None)
             if fill is not None and "board_style" not in own:
                 own["board_style"] = "Solid" if fill == "Solid" else "Radial"
@@ -1119,10 +1125,11 @@ class ScreensaverManager:
             "color": clean_color(s.get("board_color")) or DEFAULT_SETTINGS["board_color"],
             "color2": clean_color(s.get("board_color2")),     # None = off: one color
             "text_color": clean_color(s.get("message_color")) or DEFAULT_SETTINGS["message_color"],
+            "content_color": clean_color(s.get("message_color2")),    # None = same as the title
             "size": MESSAGE_SIZE.index(s["message_size"]) if s.get("message_size") in MESSAGE_SIZE else 2,
             "align": (s.get("message_align") if s.get("message_align") in MESSAGE_ALIGN else "Center").lower(),
             "rotate": max(3, float(s.get("message_rotate") or 10)),
-            "empty": {BOARD_EMPTY[1]: "photos", BOARD_EMPTY[2]: "default"}.get(empty, "frame"),
+            "empty": {BOARD_EMPTY[0]: "photos", BOARD_EMPTY[2]: "default"}.get(empty, "frame"),
             "default": default if (default["text"] or default["sub"]) else None,
             "header": self._page_image(s, "header"),
             "footer": self._page_image(s, "footer"),

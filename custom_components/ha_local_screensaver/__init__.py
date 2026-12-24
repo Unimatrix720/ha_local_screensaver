@@ -11,7 +11,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv, device_registry as dr, entity_registry as er
 
 from .const import (DEFAULT_KEY, DOMAIN, OPT_ALARM_PANEL, OPT_INSTALL_NAME, OPT_SCREENSAVERS, OPT_TABLETS_OLD,
-                    PLATFORMS, SETTING_NAMES)
+                    PLATFORMS, RENAMED_0410, SETTING_NAMES)
 from .entity import screen_keys, tablet_keys
 from .manager import ScreensaverManager, slugify
 from .views import ALL_VIEWS
@@ -62,6 +62,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             ent_reg.async_remove(ent.entity_id)
     if mgr.upgraded:
         _rename_entity_ids(dev_reg, ent_reg, entry, before)
+    if mgr.rename_ids:
+        _rename_0410(dev_reg, ent_reg, entry)
 
     mgr.start_fully_link()                  # tablet devices exist now: link them to their Fully Kiosk devices
     entry.async_on_unload(entry.add_update_listener(_options_updated))
@@ -96,6 +98,26 @@ def _rename_entity_ids(dev_reg, ent_reg, entry: ConfigEntry, before: set[str]) -
         new_id = f"{domain}.{slugify(device.name)}_{slugify(ent.original_name)}"
         if new_id != ent.entity_id and not ent_reg.async_get(new_id):
             ent_reg.async_update_entity(ent.entity_id, new_entity_id=new_id)
+
+
+def _rename_0410(dev_reg, ent_reg, entry: ConfigEntry) -> None:
+    """0.4.10 renamed the message settings so title and content sit side by side; their entity IDs (and their reset
+    buttons') follow the new names, e.g. text.screensaver_lobby_message_text_1_title."""
+    for ent in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
+        device = dev_reg.async_get(ent.device_id) if ent.device_id else None
+        if not device or not device.name:
+            continue
+        uid = ent.unique_id
+        for field, name in RENAMED_0410.items():
+            if uid.endswith(f"_reset_{field}"):
+                name += " reset"
+            elif not (uid.endswith(f"_{field}") or uid.endswith(f"_{field}_light")):
+                continue
+            domain = ent.entity_id.split(".", 1)[0]
+            new_id = f"{domain}.{slugify(device.name)}_{slugify(name)}"
+            if new_id != ent.entity_id and not ent_reg.async_get(new_id):
+                ent_reg.async_update_entity(ent.entity_id, new_entity_id=new_id)
+            break
 
 
 def _reset_service(hass: HomeAssistant):

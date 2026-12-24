@@ -22,9 +22,8 @@ FIXED = [
     ("photo_order", "Photo order", PHOTO_ORDER, "mdi:sort-alphabetical-ascending"),
     ("logo_backing", "Logo style", LOGO_BACKING, "mdi:image-filter-black-white"),
     ("board_style", "Background style", BOARD_STYLE, "mdi:gradient-horizontal"),
-    ("board_empty", "Message when none", BOARD_EMPTY, "mdi:message-off-outline"),
-    ("message_font", "Message title font", list(MESSAGE_FONTS), "mdi:format-font"),
-    ("message_content_font", "Message content font", [SAME_AS_TITLE] + list(MESSAGE_FONTS), "mdi:format-font"),
+    ("message_font", "Message font 1 title", list(MESSAGE_FONTS), "mdi:format-font"),
+    ("message_content_font", "Message font 2 content", [SAME_AS_TITLE] + list(MESSAGE_FONTS), "mdi:format-font"),
     ("message_size", "Message size", MESSAGE_SIZE, "mdi:format-size"),
     ("message_align", "Message align", MESSAGE_ALIGN, "mdi:format-align-center"),
 ]
@@ -32,6 +31,7 @@ CONTROLS = [   # under Controls (no category): what staff change most
     ("card_side", "Card side", CARD_SIDE, "mdi:view-split-vertical"),
     ("card_look", "Card look", CARD_LOOK, "mdi:invert-colors"),
     ("background", "Background", BACKGROUND, "mdi:image-text"),
+    ("board_empty", "Background when no message", BOARD_EMPTY, "mdi:message-off-outline"),
 ]
 
 

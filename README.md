@@ -1,6 +1,6 @@
 # HA Local Screensaver
 
-**Version 0.4.9**
+**Version 0.4.10**
 
 A free, local screensaver for wall tablets running Fully Kiosk Browser. It shows rotating photos, a clock, the weather and a calendar agenda. Every setting is a Home Assistant entity, so you can change it from a dashboard or an automation.
 
@@ -131,7 +131,7 @@ Every item on the screen has one **position** pick list: **Not shown**, its spec
 
 ## Messages
 
-- **Message title** and **Message content**: a quick message, shown within 5 seconds. The title is the big line and the content a smaller line under it; either one alone works. **Message ends** (optional) clears both at that time; clearing both clears the end time too.
+- **Message text 1 title** and **Message text 2 content**: a quick message, shown within 5 seconds. The title is the big line and the content a smaller line under it; either one alone works. **Message ends** (optional) clears both at that time; clearing both clears the end time too.
 - **Message calendar**: pick any calendar in HA, e.g. a Google Calendar the venue edits in Google. Events showing right now are the messages: the event name is the title, the description the content (formatting from Google is removed, line breaks are kept, up to 500 characters). All-day events show all day. Google edits can take about 15 minutes to reach HA.
 - A screensaver shows its own messages (text, then its calendar) first, then the Default's, so the Default holds the venue-wide messages.
 - No message active = no message card.
@@ -143,17 +143,17 @@ For a screen that shows a message instead of photos (a venue's welcome sign, a r
 
 ![Message board](docs/message_board.png)
 
-- **Background**: **Photos** (default), **Message board**, or **Solid color**.
+- **Background**: **Photos** (default), **Message board**, or **Color**.
   - **Message board**: the photo area shows the active messages large and centered, in the space next to the cards. Several messages take turns (**Message rotate**, default 10 s), with dots showing which one. The message card is left out, since the board shows them, and Message position doesn't matter.
-  - **Solid color**: no photos, just the background color behind the cards. Messages stay in the card.
-- **Colors are color wheels.** **Background color 1**, **Background color 2** and **Message color** show up as lights in the Configuration section: tap one for HA's color wheel (automations: `light.turn_on` with `rgb_color`). Turn **Background color 2** off for one color; the other two stay on. Being in Configuration keeps them out of "turn off the lights in this area" automations and voice commands.
+  - **Color**: no photos, just the background color (with its Background style) behind the cards. Messages stay in the card.
+- **Colors are color wheels.** **Background color 1**, **Background color 2**, **Message color 1 title** and **Message color 2 content** show up as lights in the Configuration section: tap one for HA's color wheel. The wheel picks the color, the **brightness slider** how dark it is: for black, pick white and slide brightness to the bottom. Automations: `light.turn_on` with `rgb_color` sets an exact color (`[0, 0, 0]` is black). Turn **Background color 2** off for one color, and **Message color 2 content** off for content in the title's color; the other two stay on. Being in Configuration keeps them out of "turn off the lights in this area" automations and voice commands.
 - **Background style**: **Radial** (default), **Top to bottom**, **Diagonal** or **Solid**. With color 2 off, the gradients shade color 1 from lighter to darker (Radial is the soft light in the middle); with color 2 on, they go from color 1 to color 2 (Radial: color 1 in the middle, color 2 at the edges). Solid uses color 1 only.
-- **Message title font** and **Message content font**: Standard (the tablet's own font) or one of 10 fonts that come with the integration: Great Vibes, Dancing Script, Playfair Display, Tinos (Times look), Lora, Montserrat, Inter, Comic Neue (Comic Sans look), Bebas Neue, Caveat. The content font can be **Same as title** (default), e.g. a Great Vibes title over easy-to-read Lora. Nothing to install on the tablet; it fetches the fonts in use from HA and keeps them. The fonts are also used in the message card.
+- **Message font 1 title** and **Message font 2 content**: Standard (the tablet's own font) or one of 10 fonts that come with the integration: Great Vibes, Dancing Script, Playfair Display, Tinos (Times look), Lora, Montserrat, Inter, Comic Neue (Comic Sans look), Bebas Neue, Caveat. The content font can be **Same as title** (default), e.g. a Great Vibes title over easy-to-read Lora. Nothing to install on the tablet; it fetches the fonts in use from HA and keeps them. The fonts are also used in the message card.
 - **Message size** (Small, Medium, Large, Extra large) and **Message align** (Center, Left, Right). A long message shrinks to fit.
 - **Message header** and **Message footer**: images from **`/media/Screensaver Images`** (made at setup; `images_share` on the Default's Photo share sensor), shown above and below the message, each with its own size. Resized and cached like logos.
-- **Message when none**: what the board shows with no active message: **Header and footer only** (the header twice as big in the middle), **Photos** (back to the photos until a message comes in), or **Default message** (**Message default title** and **Message default content**).
+- **Background when no message** (next to Background): what the board shows with no active message: **Photos** (default: the slideshow comes back until the next message or calendar event), **Color** (the color background with the header and footer; the header twice as big in the middle), or **Default message** (**Message default 1 title** and **Message default 2 content**). One style for both: the colors, Background style and fonts you set are used while messages show and when there's no message.
 - On a light background color, the clock over the photo takes the message color, without its dark shadow.
-- **Card look**: **Dark** (default) or **Light** (light glass with dark text), for every card on the screensaver. The Controls button stays dark.
+- **Card look**: **Dark** (default) or **Light** (light glass with dark text), for every card and the Controls button.
 
 ## Logo
 
@@ -217,16 +217,16 @@ Change it under **Configure → Access**.
 | Logo source | Default, screensavers | None, or an image in `/media/Screensaver Logos`. Attributes `found` and `error` (why a logo can't be shown) |
 | Logo style | Default, screensavers | None, Shadow, Darker shadow, Glow (the clock's looks, no card), Dark card (default), or Light card (for dark logos) |
 | Message align | Default, screensavers | Center (default), Left or Right (Message board) |
-| Message color | Default, screensavers | Color wheel (a light). Text color on the Message board, default white. Always on |
-| Message content font | Default, screensavers | Same as title (default), Standard, or one of the 10 bundled fonts |
-| Message default title / Message default content | Default, screensavers | What the board shows when Message when none is Default message |
+| Message color 1 title | Default, screensavers | Color wheel (a light). Text color on the Message board, default white. Always on |
+| Message color 2 content | Default, screensavers | Color wheel (a light). On: the content's own color; off (default): the title's color |
+| Message default 1 title / Message default 2 content | Default, screensavers | What the board shows when Background when no message is Default message |
+| Message font 1 title | Default, screensavers | Standard (default) or one of the 10 bundled fonts; used on the board and in the message card |
+| Message font 2 content | Default, screensavers | Same as title (default), Standard, or one of the 10 bundled fonts |
 | Message footer / Message header | Default, screensavers | None, or an image in `/media/Screensaver Images`, below / above the message. Attributes `found`, `error` |
 | Message footer size / Message header size | Default, screensavers | Height, % of the screen (footer 6 %, header 12 % by default) |
 | Message position | Default, screensavers | Not shown or 1–7 (default 3). The card only shows while a message is active |
 | Message rotate | Default, screensavers | Seconds each message shows when several are active (3–120, default 10) |
-| Message title font | Default, screensavers | Standard (default) or one of the 10 bundled fonts; used on the board and in the message card |
 | Message size | Default, screensavers | Small, Medium, Large (default) or Extra large; long messages shrink to fit |
-| Message when none | Default, screensavers | Header and footer only (default), Photos, or Default message |
 | Offline repair after | tablets (Open mode: screensavers) | Minutes without a check-in before Settings → Repairs lists the screen (default 30, 0 = never) |
 | Pairing clear requests | Default (Pairing only) | Throws away every waiting pairing request |
 | Pairing unpair | tablets | Revokes the tablet's pairing right away |
@@ -242,13 +242,14 @@ Change it under **Configure → Access**.
 | Weather source | Default, screensavers | Which weather entity to use (filled in when HA has exactly one) |
 | Weather style | Default, screensavers | Current and forecast (default), Current, or Forecast |
 | **Controls** | | |
-| Background | Default, screensavers | Photos (default), Message board (messages big instead of photos), or Solid color |
-| Card look | Default, screensavers | Dark (default) or Light glass cards |
+| Background | Default, screensavers | Photos (default), Message board (messages big instead of photos), or Color |
+| Background when no message | Default, screensavers | Photos (default), Color (with header and footer), or Default message |
+| Card look | Default, screensavers | Dark (default) or Light glass cards and Controls button |
 | Card side | Default, screensavers | Right or Left |
 | Card width | Default, screensavers | Width of the card column (20–50 %) |
 | Message calendar | Default, screensavers | A calendar (Google, Outlook, Local Calendar…) whose current events show as messages |
 | Message ends | Default, screensavers | When the quick message clears itself (optional) |
-| Message title / Message content | Default, screensavers | The quick message (big line / smaller line); shows within 5 seconds |
+| Message text 1 title / Message text 2 content | Default, screensavers | The quick message (big line / smaller line); shows within 5 seconds |
 | Nightly rescan / Nightly rescan time | Default | Rescan every folder in use once a night (on, 3:00 AM by default). Whole install |
 | Photo folder | Default, screensavers | The photo library or one of its subfolders |
 | Photo folder path | Default, screensavers | The same setting as text: copy it, or type any folder under `/media` |

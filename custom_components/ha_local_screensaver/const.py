@@ -1,7 +1,7 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.4.9"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.4.10"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
 PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text", "time", "datetime", "light"]
 
@@ -40,19 +40,19 @@ POSITIONS = {   # setting: (entity name, special place or None, icon)
     "controls_position": ("Controls position", BOTTOM_CORNER, "mdi:gesture-tap-button"),
 }
 TIE_ORDER = ["clock", "logo", "weather", "calendar", "message", "alarm", "controls"]   # same number: this order
-LAYOUT = 3                   # stored settings layout: 3 = card positions (0.4.5)
+LAYOUT = 4                   # stored settings layout: 3 = card positions (0.4.5), 4 = 0.4.10 names and IDs
 OLD_LAYOUT_SETTINGS = ("show_clock", "show_calendar", "card_order", "show_alarm", "controls_visible")
 CALENDAR_STYLE = ["Agenda", "Now and next"]
 LOGO_BACKING = ["None", "Shadow", "Darker shadow", "Glow", "Dark card", "Light card"]   # Logo style
 LOGO_EXTENSIONS = (".png", ".svg", ".webp", ".jpg", ".jpeg", ".gif")
 NO_CALENDAR = "None"
 # Message board (0.4.8): the photo area shows the messages instead (or a plain color)
-BACKGROUND = ["Photos", "Message board", "Solid color"]
+BACKGROUND = ["Photos", "Message board", "Color"]
 MESSAGE_BOARD = "Message board"
-SOLID_COLOR = "Solid color"
+SOLID_COLOR = "Color"        # was "Solid color" (0.4.8-0.4.9): it can be a gradient
 BOARD_STYLE = ["Solid", "Radial", "Top to bottom", "Diagonal"]   # Background style (0.4.9; was Background fill)
 SAME_AS_TITLE = "Same as title"         # Message content font: use the title's font
-BOARD_EMPTY = ["Header and footer only", "Photos", "Default message"]   # Message when none
+BOARD_EMPTY = ["Photos", "Color", "Default message"]   # Background when no message (Color: with header and footer)
 # Message font: shown name -> font file stem in www/fonts ("" = the tablet's own font, as before 0.4.8)
 MESSAGE_FONTS = {"Standard": "", "Great Vibes": "great-vibes", "Dancing Script": "dancing-script",
                  "Playfair Display": "playfair-display", "Tinos": "tinos", "Lora": "lora", "Montserrat": "montserrat",
@@ -122,14 +122,15 @@ DEFAULT_SETTINGS = {
     "board_style": "Radial",   # Solid, Radial, Top to bottom, Diagonal
     "board_color": "#1f3350",  # Background color 1 (#hex)
     "board_color2": "",        # Background color 2 (#hex; "" = off: one color)
-    "board_empty": "Header and footer only",   # Message when none: what the board shows with no active message
+    "board_empty": "Photos",   # Background when no message: Photos, Color (with header and footer), Default message
     "board_default": "",       # Message default title: shown when none
     "board_default_content": "",   # Message default content
     "message_font": "Standard",    # Message title font
     "message_content_font": SAME_AS_TITLE,
     "message_size": "Large",
     "message_align": "Center",
-    "message_color": "#ffffff",
+    "message_color": "#ffffff",    # Message color 1 title
+    "message_color2": "",          # Message color 2 content ("" = off: same as the title)
     "message_rotate": 10,      # seconds each message shows when several are active
     "header_file": "",         # image in /media/Screensaver Images above the message
     "header_size": 12,         # % of screen height
@@ -150,18 +151,19 @@ SETTING_NAMES = {
     "board_color": "Background color 1",
     "board_color2": "Background color 2",
     "board_style": "Background style",
-    "board_default": "Message default title",
-    "board_default_content": "Message default content",
-    "board_empty": "Message when none",
+    "board_default": "Message default 1 title",
+    "board_default_content": "Message default 2 content",
+    "board_empty": "Background when no message",
     "card_look": "Card look",
     "footer_file": "Message footer",
     "footer_size": "Message footer size",
     "header_file": "Message header",
     "header_size": "Message header size",
     "message_align": "Message align",
-    "message_color": "Message color",
-    "message_content_font": "Message content font",
-    "message_font": "Message title font",
+    "message_color": "Message color 1 title",
+    "message_color2": "Message color 2 content",
+    "message_content_font": "Message font 2 content",
+    "message_font": "Message font 1 title",
     "message_rotate": "Message rotate",
     "message_size": "Message size",
     "agenda_days": "Calendar range",
@@ -211,3 +213,9 @@ COOKIE_PREFIX = "hals_"                       # pairing cookie: hals_t_<tablet> 
 COOKIE_MAX_AGE = 10 * 365 * 24 * 3600         # pairing lasts until you unpair the tablet
 SHOWING_TIMEOUT = 20            # seconds without a check-in before "Page showing" turns off
 SCHEMA = 2                      # stored settings layout (2 = 0.4.0: screensavers, tablets, per-setting following)
+
+# 0.4.10: renamed so title and content sit side by side; their entity IDs are renamed once on upgrade
+RENAMED_0410 = {"message_text": "Message text 1 title", "message_content": "Message text 2 content",
+                "board_default": "Message default 1 title", "board_default_content": "Message default 2 content",
+                "message_font": "Message font 1 title", "message_content_font": "Message font 2 content",
+                "message_color": "Message color 1 title", "board_empty": "Background when no message"}
