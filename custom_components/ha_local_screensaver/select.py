@@ -9,7 +9,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import (FOOTER_POSITION, MESSAGE_CARD, LOGO_HEADER, SCREENSAVER_LOGO, NEW_TEMPLATE, NO_TEMPLATE, PREVIEW_OFF, TEMPLATES_KEY, BACKGROUND, BOARD_EMPTY, BOARD_STYLE, CALENDAR_STYLE, CARD_LOOK, CARD_SIDE, CLOCK_STYLE, DEFAULT_KEY,
+from .const import (EDITOR_KEY, FOOTER_POSITION, MESSAGE_CARD, LOGO_HEADER, SCREENSAVER_LOGO, NEW_TEMPLATE, NO_TEMPLATE, PREVIEW_OFF, TEMPLATES_KEY, BACKGROUND, BOARD_EMPTY, BOARD_STYLE, CALENDAR_STYLE, CARD_LOOK, CARD_SIDE, CLOCK_STYLE, DEFAULT_KEY,
                     IMAGES_FOLDER, LOGO_BACKING, MESSAGE_ALIGN, MESSAGE_FONTS, MESSAGE_SIZE, NO_CALENDAR, NO_WEATHER,
                     NOT_SHOWN, PHOTO_ORDER, POSITIONS, SAME_AS_TITLE, STACK_NUMBERS, TABLET_PREFIX, WEATHER_CARD)
 import os
@@ -42,7 +42,7 @@ CONTROLS = [   # under Controls (no category): what staff change most
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
     mgr = entry.runtime_data
     ents: list[SelectEntity] = []
-    for key in screen_keys(mgr):
+    for key in screen_keys(mgr) + [EDITOR_KEY]:
         ents += [FixedSelect(mgr, key, f, n, o, i) for f, n, o, i in FIXED]
         ents += [CardSideSelect(mgr, key, f, n, o, i) for f, n, o, i in CONTROLS]
         for field, (name, special, icon) in POSITIONS.items():
@@ -57,6 +57,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
                  ImageSelect(mgr, key, "footer_file", "Message image 2 footer"),
                  MessageCalendarSelect(mgr, key, "message_calendar", "Message calendar")]
         ents.append(TemplateSelect(mgr, key, "message_template", "Message template"))
+    ents += [EditorPickSelect(mgr, EDITOR_KEY, "editor_screensaver", "Screensaver"),
+             EditorPreviewOnSelect(mgr, EDITOR_KEY, "editor_preview_on", "Preview on")]
     ents += [TabletScreensaverSelect(mgr, key, "screensaver", "Screensaver") for key in tablet_keys(mgr)]
     # The Message templates device (dashboard editor for managers): the template being edited, its look, preview
     t = TEMPLATES_KEY
@@ -315,3 +317,46 @@ class TabletScreensaverSelect(ScreensaverEntity, SelectEntity):
 
     async def async_select_option(self, option: str) -> None:
         self.mgr.set_tablet_screensaver(self._tid, self._labels().get(option, DEFAULT_KEY))
+
+
+class EditorPickSelect(ScreensaverEntity, SelectEntity):
+    """Screensaver (Screensaver Editor): the screensaver to edit, or Default. Its settings load into the editor's
+    entities; nothing changes on the tablets until Editor save (the message text excepted)."""
+    _attr_icon = "mdi:tablet-dashboard"
+
+    def _labels(self) -> dict[str, str]:
+        return {self.mgr.screen_label(k): k for k in self.mgr.screen_keys()}
+
+    @property
+    def options(self) -> list[str]:
+        return list(self._labels())
+
+    @property
+    def current_option(self) -> str | None:
+        return self.mgr.screen_label(self.mgr.ed_key)
+
+    async def async_select_option(self, option: str) -> None:
+        self.mgr.pick_editor(self._labels().get(option, DEFAULT_KEY))
+
+
+class EditorPreviewOnSelect(EditorPickSelect):
+    """Preview on (Screensaver Editor): a screensaver whose tablets show the editor's draft for 2 minutes (then this
+    goes back to Off by itself)."""
+    _attr_icon = "mdi:eye-outline"
+
+    @property
+    def options(self) -> list[str]:
+        return [PREVIEW_OFF] + list(self._labels())
+
+    @property
+    def current_option(self) -> str | None:
+        p = self.mgr.ed_show
+        return self.mgr.screen_label(p["key"]) if p and self.mgr.editor_showing(p["key"]) else PREVIEW_OFF
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        p = self.mgr.ed_show
+        return {"until": p["until"].isoformat() if p else None}
+
+    async def async_select_option(self, option: str) -> None:
+        self.mgr.set_editor_show(self._labels().get(option))

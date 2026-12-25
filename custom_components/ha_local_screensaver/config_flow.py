@@ -123,7 +123,8 @@ class ScreensaverOptionsFlow(OptionsFlow):
         return self.hass.data.get(DOMAIN, {}).get("manager")
 
     async def async_step_init(self, user_input=None) -> ConfigFlowResult:
-        menu = ["install_name", "calendars", "photos", "photo_library", "access", "add_screensaver", "templates"]
+        menu = ["install_name", "calendars", "photos", "photo_library", "access", "add_screensaver", "templates",
+                "screensaver_export", "screensaver_import"]
         if self.config_entry.options.get(OPT_SCREENSAVERS):
             menu.append("remove_screensaver")
         if self.config_entry.options.get(OPT_ACCESS) == ACCESS_PAIRING:
@@ -569,10 +570,75 @@ def _look_from_form(data: dict) -> dict:
     return look
 
 
+# ---------------- screensaver export / import (0.5.6) ----------------
+def _screen_selector(self) -> selector.SelectSelector:
+    mgr = self._mgr()
+    return selector.SelectSelector(selector.SelectSelectorConfig(
+        options=[selector.SelectOptionDict(value=k, label=mgr.screen_label(k)) for k in mgr.screen_keys()],
+        mode=selector.SelectSelectorMode.DROPDOWN))
+
+
+async def _step_screensaver_export(self, user_input=None) -> ConfigFlowResult:
+    from .sensor import local_url
+    mgr = self._mgr()
+    if user_input is not None and mgr and user_input.get("screensaver") in mgr.screen_keys():
+        data = await mgr.async_export_screensaver(user_input["screensaver"])
+        self._code = transfer.to_code(data)
+        base = (local_url(self.hass) or "").rstrip("/")
+        self._export_link = f"{base}/api/ha_local_screensaver/screensaver_export?token={mgr.add_export(data)}"
+        self._export_names = data["name"]
+        return await self.async_step_screensaver_code()
+    return self.async_show_form(step_id="screensaver_export", data_schema=vol.Schema({
+        vol.Required("screensaver", default="default"): self._screen_selector()}))
+
+
+async def _step_screensaver_code(self, user_input=None) -> ConfigFlowResult:
+    if user_input is not None:
+        return self.async_create_entry(data=dict(self.config_entry.options))
+    return self.async_show_form(
+        step_id="screensaver_code",
+        description_placeholders={"link": self._export_link, "names": self._export_names},
+        data_schema=vol.Schema({vol.Optional("code", default=self._code): selector.TextSelector(
+            selector.TextSelectorConfig(multiline=True))}))
+
+
+async def _step_screensaver_import(self, user_input=None) -> ConfigFlowResult:
+    mgr = self._mgr()
+    errors, reason = {}, ""
+    if user_input is not None and mgr:
+        try:
+            parsed = transfer.parse_screensaver(user_input.get("code", ""))
+        except transfer.TransferError as err:
+            errors["code"], reason = "ss_import_invalid", str(err)
+        else:
+            key = user_input.get("screensaver") if user_input.get("screensaver") in mgr.screen_keys() else "default"
+            notes = await mgr.async_import_screensaver(parsed, key, into_editor=False)
+            self._import_done = (mgr.screen_label(key), "\n".join(f"- {n}" for n in notes) or "Everything was used.")
+            return await self.async_step_screensaver_import_done()
+    return self.async_show_form(step_id="screensaver_import", errors=errors,
+                                description_placeholders={"reason": reason}, data_schema=vol.Schema({
+                                    vol.Required("code", default=""): selector.TextSelector(
+                                        selector.TextSelectorConfig(multiline=True)),
+                                    vol.Required("screensaver", default="default"): self._screen_selector()}))
+
+
+async def _step_screensaver_import_done(self, user_input=None) -> ConfigFlowResult:
+    if user_input is not None:
+        return self.async_create_entry(data=dict(self.config_entry.options))
+    name, notes = self._import_done
+    return self.async_show_form(step_id="screensaver_import_done", data_schema=vol.Schema({}),
+                                description_placeholders={"screensaver": name, "notes": notes})
+
+
 # attach the export / import steps to the options flow
 for _n, _f in (("async_step_template_export", _step_template_export),
                ("async_step_template_export_all", _step_template_export_all),
                ("_show_code", _show_code), ("async_step_template_code", _step_template_code),
                ("async_step_template_import", _step_template_import),
-               ("async_step_template_import_pick", _step_template_import_pick)):
+               ("async_step_template_import_pick", _step_template_import_pick),
+               ("_screen_selector", _screen_selector),
+               ("async_step_screensaver_export", _step_screensaver_export),
+               ("async_step_screensaver_code", _step_screensaver_code),
+               ("async_step_screensaver_import", _step_screensaver_import),
+               ("async_step_screensaver_import_done", _step_screensaver_import_done)):
     setattr(ScreensaverOptionsFlow, _n, _f)

@@ -13,7 +13,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DEFAULT_SETTINGS, TEMPLATES_KEY, TINT_GOLD
+from .const import DEFAULT_SETTINGS, EDITOR_KEY, TEMPLATES_KEY, TINT_GOLD
 from .entity import ScreensaverEntity, screen_keys
 from .manager import clean_color
 
@@ -31,7 +31,7 @@ CAN_TURN_OFF = {"board_color2": "#6b2d5c", "message_color2": "#d9e2ee", "header_
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
     mgr = entry.runtime_data
-    add([ColorLight(mgr, key, f, n, i) for key in screen_keys(mgr) + [TEMPLATES_KEY] for f, n, i in COLORS])
+    add([ColorLight(mgr, key, f, n, i) for key in screen_keys(mgr) + [TEMPLATES_KEY, EDITOR_KEY] for f, n, i in COLORS])
 
 
 def _hex(rgb) -> str:

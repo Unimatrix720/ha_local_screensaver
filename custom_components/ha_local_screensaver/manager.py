@@ -96,6 +96,9 @@ from .const import (
     STARTER_IMAGES,
     TEMPLATE_NAME_MAX,
     TEMPLATES_KEY,
+    EDITOR_KEY,
+    LIVE_FIELDS,
+    EXPORT_SKIP,
     WIZARD_PREVIEW_SECONDS,
     LOGO_HEADER,
     STARTER_TEMPLATES,
@@ -255,6 +258,13 @@ class ScreensaverManager:
         self.starter_image_names: set[str] = set()   # the starter images that come with the integration
         self.exports: dict[str, dict] = {}           # Configure export download links: {token: {"data", "until"}}
         self.rename_ids_051 = False
+        # Screensaver Editor (0.5.6): the screensaver it edits and the changes not saved yet (only what differs)
+        self.ed_key = DEFAULT_KEY
+        self.ed_edits: dict = {}
+        self.ed_note = ""                            # e.g. unsaved changes thrown away by picking another screensaver
+        self.ed_token = secrets.token_urlsafe(12)    # Screensaver preview link (changes when HA restarts)
+        self.ed_show: dict | None = None             # {"key", "until"}: that screensaver's tablets show the editor's draft
+        self._ed_show_unsub: Callable[[], None] | None = None
 
     # ---------------- setup ----------------
     @property
@@ -283,6 +293,8 @@ class ScreensaverManager:
     def device_name(self, key: str) -> str:
         if key == TEMPLATES_KEY:
             return f"Message Templates {self.install_name}".strip()
+        if key == EDITOR_KEY:
+            return f"Screensaver Editor {self.install_name}".strip()
         if key == DEFAULT_KEY:
             return f"Default Screensaver {self.install_name}".strip()
         if key.startswith(TABLET_PREFIX):
@@ -292,6 +304,8 @@ class ScreensaverManager:
 
     def screen_label(self, key: str) -> str:
         """The screensaver's own name (Gallery 1), or 'Default' for the Default."""
+        if key == EDITOR_KEY:
+            key = self.ed_key
         return "Default" if key == DEFAULT_KEY else self.screensavers.get(key, key)
 
     async def async_load(self) -> None:
@@ -694,6 +708,8 @@ class ScreensaverManager:
     def effective(self, key: str) -> dict:
         """The settings a screensaver shows: the Default's, with its own changes on top. (The Message templates
         device: its draft.)"""
+        if key == EDITOR_KEY:                    # the Screensaver Editor: the screensaver it edits, with its changes
+            return {**self.effective(self.ed_key), **self.ed_edits}
         merged = {**DEFAULT_SETTINGS, **self.default}
         if key == TEMPLATES_KEY:
             return {**merged, **self.draft}
@@ -717,6 +733,9 @@ class ScreensaverManager:
 
     @callback
     def set(self, key: str, field: str, value) -> None:
+        if key == EDITOR_KEY:
+            self._editor_set(field, value)
+            return
         if key == TEMPLATES_KEY:                 # the dashboard editor's draft: nothing shows until Save
             self.draft[field] = value
             self._notify(TEMPLATES_KEY)
@@ -799,6 +818,8 @@ class ScreensaverManager:
 
     @callback
     def remove_screensaver_data(self, slug: str) -> None:
+        if self.ed_key == slug:
+            self.ed_key, self.ed_edits = DEFAULT_KEY, {}
         self.screens.pop(slug, None)
         self.status.pop(slug, None)
         self.counters.pop(slug, None)
@@ -1170,7 +1191,7 @@ class ScreensaverManager:
         logo as its Message header (a calendar event can pick such a template any time)."""
         looks = [*self.templates.values(), self.draft, *(self.effective(k) for k in self.screen_keys())]
         any_header = any(s.get("header_file") == LOGO_HEADER for s in looks)
-        return sorted({p for k in self.screen_keys() if (p := self.get(k, "logo_file"))
+        return sorted({p for k in [*self.screen_keys(), EDITOR_KEY] if (p := self.get(k, "logo_file"))
                        and (any_header or self.get(k, "logo_position") != NOT_SHOWN)})
 
     def _make_logo(self, path: str, folder: str = LOGO_FOLDER) -> str | None:
@@ -1223,7 +1244,7 @@ class ScreensaverManager:
         """Message header/footer images: those of the screensavers that show the Message board, of every template
         (a calendar event can pick any), and of the editor's draft."""
         looks = [self.look(k) for k in self.screen_keys() if self.get(k, "background") == MESSAGE_BOARD]
-        looks += [*self.templates.values(), self.draft]
+        looks += [*self.templates.values(), self.draft, self.look(EDITOR_KEY)]
         return sorted({n for s in looks for n in (s.get("header_file"), s.get("footer_file")) if n and n != LOGO_HEADER})
 
     @callback
@@ -1498,6 +1519,222 @@ class ScreensaverManager:
         p = self.preview_on
         return bool(p and p["key"] == key and p["until"] > dt_util.utcnow())
 
+    # ---------------- Screensaver Editor (0.5.6) ----------------
+    @callback
+    def _editor_set(self, field: str, value) -> None:
+        """A change on the Screensaver Editor: kept as a draft until Editor save (the quick message goes straight to
+        the screensaver)."""
+        if field in LIVE_FIELDS:
+            self.set(self.ed_key, field, value)
+            return
+        if value == self.effective(self.ed_key).get(field):
+            self.ed_edits.pop(field, None)         # back to what's saved: nothing to save
+        else:
+            self.ed_edits[field] = value
+        self.ed_note = ""
+        self._notify(EDITOR_KEY)
+        if field == "photo_folder" and value and value not in self.index:
+            self.start_rescan([value])           # so the preview has its photos
+        if field in ("logo_file", "logo_position", "background", "header_file", "footer_file", "message_template"):
+            self._refresh_images()
+
+    @callback
+    def pick_editor(self, key: str) -> None:
+        """Load a screensaver (or the Default) into the editor. Unsaved changes are thrown away (and it says so)."""
+        if key not in self.screen_keys() or key == self.ed_key:
+            return
+        self.ed_note = (f"Unsaved changes on {self.screen_label(self.ed_key)} were thrown away."
+                        if self.ed_edits else "")
+        self.ed_key = key
+        self.ed_edits = {}
+        self._notify(EDITOR_KEY)
+        self._refresh_images()
+
+    @callback
+    def editor_save(self) -> list[str]:
+        """Editor save: only the settings changed in the editor become the screensaver's own (the rest keep following
+        the Default). Saving the Default changes every screen that follows it. Returns the names saved."""
+        edits, self.ed_edits = dict(self.ed_edits), {}
+        for field, value in edits.items():
+            self.set(self.ed_key, field, value)
+        self.ed_note = ""
+        self._notify(EDITOR_KEY)
+        return [SETTING_NAMES.get(f, f) for f in edits]
+
+    @callback
+    def editor_discard(self) -> None:
+        self.ed_edits = {}
+        self.ed_note = ""
+        self._notify(EDITOR_KEY)
+        self._refresh_images()
+
+    @callback
+    def editor_reset(self) -> None:
+        """Editor reset to default: the screensaver follows the Default for everything (its message stays)."""
+        self.ed_edits = {}
+        self.ed_note = ""
+        if self.ed_key != DEFAULT_KEY:
+            self.reset(self.ed_key)
+        self._notify(EDITOR_KEY)
+
+    def editor_status(self) -> dict:
+        """Unsaved changes, and which settings the edited screensaver has as its own (the rest follow the Default)."""
+        own, follows = [], 0
+        if self.ed_key != DEFAULT_KEY:
+            own = [f for f in self.shown_overrides(self.ed_key) if f not in NOT_FOLLOWED]
+            follows = len([f for f in SETTING_NAMES if f not in NOT_FOLLOWED
+                           and (self.alarm_panel or f != "alarm_position")]) - len(own)
+        return {"screensaver": self.screen_label(self.ed_key),
+                "unsaved": sorted(SETTING_NAMES.get(f, f) for f in self.ed_edits),
+                "own": sorted(SETTING_NAMES[f] for f in own), "follows_default": follows, "note": self.ed_note or None}
+
+    @callback
+    def set_editor_show(self, key: str | None) -> None:
+        """Editor preview on: that screensaver's tablets show the editor's draft for 2 minutes, then go back."""
+        if self._ed_show_unsub:
+            self._ed_show_unsub()
+            self._ed_show_unsub = None
+        self.ed_show = None
+        if key in self.screen_keys():
+            self.ed_show = {"key": key, "until": dt_util.utcnow() + timedelta(seconds=PREVIEW_SECONDS)}
+
+            @callback
+            def done(_now) -> None:
+                self._ed_show_unsub = None
+                self.ed_show = None
+                self._notify(EDITOR_KEY)
+            self._ed_show_unsub = async_call_later(self.hass, PREVIEW_SECONDS, done)
+        self._notify(EDITOR_KEY)
+
+    def editor_showing(self, key: str) -> bool:
+        p = self.ed_show
+        return bool(p and p["key"] == key and p["until"] > dt_util.utcnow())
+
+    def editor_token_ok(self, token: str | None) -> bool:
+        return bool(token) and hmac.compare_digest(token, self.ed_token)
+
+    # ---------------- Screensaver export / import (0.5.6) ----------------
+    async def async_export_screensaver(self, key: str) -> dict:
+        """A screensaver's look and layout as a file's data (the editor's draft for EDITOR_KEY). Its logo, its
+        Message template and any custom header/footer images go inside; photo folder, calendars and the message
+        itself stay behind (they only mean something on this install)."""
+        s = self.effective(key)
+        settings = {f: s.get(f, DEFAULT_SETTINGS[f]) for f in DEFAULT_SETTINGS if f not in EXPORT_SKIP}
+        tid = settings.pop("message_template", "")
+        template = None
+        if tid in self.templates:
+            template = {"name": self.templates[tid]["name"], **transfer.clean_look(self.template_look(tid))}
+            settings["message_template"] = template["name"]
+        else:
+            settings["message_template"] = ""
+        wanted = {n for look in (settings, template or {}) for n in (look.get("header_file"), look.get("footer_file"))
+                  if n and n != LOGO_HEADER and n not in self.starter_image_names}
+        root = self._media_root()
+        logo = settings.get("logo_file") or ""
+
+        def read(folder: str, name: str) -> str | None:
+            path = os.path.join(root, folder, name) if root else ""
+            try:
+                if path and os.path.getsize(path) <= transfer.MAX_IMAGE:
+                    with open(path, "rb") as f:
+                        return base64.b64encode(f.read()).decode()
+            except OSError:
+                pass
+            return None
+
+        def read_all() -> tuple[dict, str | None]:
+            return ({n: b for n in sorted(wanted) if (b := read(IMAGES_FOLDER, n))},
+                    read(LOGO_FOLDER, logo) if logo else None)
+        images, logo_data = await self.hass.async_add_executor_job(read_all)
+        return transfer.build_screensaver(self.screen_label(key), settings, template, images,
+                                          {"name": logo, "data": logo_data} if logo_data else None)
+
+    def add_screensaver_export(self, data: dict) -> str:
+        """A download link for Configure's screensaver export (an hour)."""
+        return self.add_export(data)
+
+    async def async_import_screensaver(self, parsed: dict, key: str, into_editor: bool = True) -> list[str]:
+        """Apply a screensaver file to a screensaver: into the editor (unsaved, the default) or saved right away
+        (Configure). Returns notes for anything that couldn't be used as-is."""
+        notes: list[str] = []
+        settings = dict(parsed["settings"])
+        root = self._media_root()
+
+        def write() -> tuple[list[str], bool]:
+            added = []
+            for name, blob in parsed.get("images", {}).items():
+                path = os.path.join(root, IMAGES_FOLDER, name)
+                try:
+                    if not os.path.exists(path):
+                        os.makedirs(os.path.dirname(path), exist_ok=True)
+                        with open(path, "wb") as f:
+                            f.write(blob)
+                        added.append(name)
+                except OSError as err:
+                    _LOGGER.warning("Could not save the imported image %s: %s", name, err)
+            logo_ok = False
+            if parsed.get("logo"):
+                name, blob = parsed["logo"]
+                path = os.path.join(root, LOGO_FOLDER, name)
+                try:
+                    if not os.path.exists(path):          # an existing logo with that name is kept
+                        os.makedirs(os.path.dirname(path), exist_ok=True)
+                        with open(path, "wb") as f:
+                            f.write(blob)
+                    logo_ok = True
+                except OSError as err:
+                    _LOGGER.warning("Could not save the imported logo %s: %s", name, err)
+            return added, logo_ok
+        added, logo_ok = (await self.hass.async_add_executor_job(write)) if root else ([], False)
+        self.image_files = sorted(set(self.image_files) | set(added), key=str.lower)
+        logo = settings.get("logo_file") or ""
+        if logo and logo_ok and logo not in self.logo_files:
+            self.logo_files = sorted({*self.logo_files, logo}, key=str.lower)
+        if logo and logo not in self.logo_files:
+            settings.pop("logo_file")
+            notes.append(f"The logo {logo} wasn't in the file and isn't on this install: kept the current logo.")
+        # Its Message template: the one on this install with that name, or added from the file
+        name = settings.pop("message_template", "")
+        if name:
+            tid = self.template_id(name)
+            if tid:
+                if parsed.get("template"):
+                    notes.append(f"A template named {name} is already here: used that one (it wasn't changed).")
+            elif parsed.get("template"):
+                look = parsed["template"]
+                tid = uuid.uuid4().hex[:8]
+                self.templates[tid] = {"name": name, **{f: look[f] for f in LOOK_FIELDS}}
+                self._save()
+                notes.append(f"Added the template {name}.")
+            else:
+                notes.append(f"The template {name} isn't on this install: kept the current template.")
+            if tid:
+                settings["message_template"] = tid
+        else:
+            settings["message_template"] = ""
+        # Weather: the same entity, else this install's only one, else keep what's picked
+        wx = settings.get("weather_entity") or ""
+        if wx and not self._weather_exists(wx):
+            choices = self.weather_choices()
+            if len(choices) == 1:
+                settings["weather_entity"] = choices[0]
+                notes.append(f"Weather {wx} isn't on this install: used {choices[0]}.")
+            else:
+                settings.pop("weather_entity")
+                current = self.get(EDITOR_KEY if into_editor else key, "weather_entity") or "none"
+                notes.append(f"Weather {wx} isn't on this install: kept {current}. Pick one under Weather from.")
+        if into_editor:
+            if key != self.ed_key:
+                self.pick_editor(key)
+            for field, value in settings.items():
+                self._editor_set(field, value)
+        else:
+            for field, value in settings.items():
+                self.set(key, field, value)
+        self._notify_all()
+        self._refresh_images()
+        return notes
+
     def logo_path(self, key: str) -> str | None:
         ent = self.logos.get(self.get(key, "logo_file") or "")
         if not ent:
@@ -1517,6 +1754,8 @@ class ScreensaverManager:
 
     # ---------------- Messages: the quick text and the message calendar, the screensaver's own then the Default's ----
     def _own(self, key: str) -> dict:
+        if key == EDITOR_KEY:                    # a copy: the edited screensaver's own, with the editor's changes
+            return {**self._own(self.ed_key), **self.ed_edits}
         return self.default if key == DEFAULT_KEY else self.screens.get(key, {})
 
     @callback
@@ -1574,7 +1813,8 @@ class ScreensaverManager:
             return []
         now = dt_util.utcnow()
         out: list[dict] = []
-        for src in ([key, DEFAULT_KEY] if key != DEFAULT_KEY else [DEFAULT_KEY]):
+        edits_default = key == EDITOR_KEY and self.ed_key == DEFAULT_KEY
+        for src in ([key, DEFAULT_KEY] if key != DEFAULT_KEY and not edits_default else [key]):
             own = self._own(src)
             text = (own.get("message_text") or "").strip()
             sub = (own.get("message_content") or "").strip()
@@ -1651,6 +1891,7 @@ class ScreensaverManager:
         text = (self.get(key, "controls_text") or "").strip()
         if text:
             return text
+        key = self.ed_key if key == EDITOR_KEY else key
         return "Room Controls" if key == DEFAULT_KEY else f"{self.screen_label(key)} Controls"
 
     def page_settings(self, key: str) -> dict:
@@ -1667,7 +1908,7 @@ class ScreensaverManager:
             "clock_24h": bool(s.get("clock_24h")),
             "order": self.stack_order(s),
             "calendar_style": "nownext" if s.get("calendar_style") == "Now and next" else "agenda",
-            "screen_label": "" if key == DEFAULT_KEY else self.screen_label(key),
+            "screen_label": "" if (self.ed_key if key == EDITOR_KEY else key) == DEFAULT_KEY else self.screen_label(key),
             "show_message": s["message_position"] != NOT_SHOWN and s.get("background") != MESSAGE_BOARD,
             "background": {MESSAGE_BOARD: "board", SOLID_COLOR: "solid"}.get(s.get("background"), "photos"),
             "board": self.page_board(s),

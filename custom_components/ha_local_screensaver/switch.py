@@ -7,7 +7,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DEFAULT_KEY
+from .const import DEFAULT_KEY, EDITOR_KEY
 from .entity import ScreensaverEntity, screen_keys
 from .manager import slugify
 
@@ -21,7 +21,7 @@ SHOW = [
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
     mgr = entry.runtime_data
     ents: list[SwitchEntity] = []
-    for key in screen_keys(mgr):
+    for key in screen_keys(mgr) + [EDITOR_KEY]:
         ents += [ShowSwitch(mgr, key, f, n, i) for f, n, i in SHOW]
         for cal in mgr.calendars:
             st = hass.states.get(cal)

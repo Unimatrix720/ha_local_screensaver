@@ -228,6 +228,34 @@ Build a template for a client and send it to them as a file or a code.
 
 [![Preview link page with Download and Import](docs/screens/preview_page.jpg)](docs/screens/preview_page.jpg)
 
+## Screensaver Editor (dashboard)
+
+One device for a dashboard that edits **any** screensaver, so a dashboard doesn't need a set of cards per screensaver. New screensavers show up in its list by themselves.
+
+- **Screensaver**: pick Default or a screensaver. Its settings load into the editor's entities (the same settings a screensaver has).
+- Change what you like. **Nothing changes on the tablets until Save**, except the message (Message text 1 title, Message text 2 content, Message ends), which shows right away.
+- **Save** sends the changes to the screensaver. Only the settings you changed become its own; everything you didn't touch keeps following the Default. Saving the Default changes every screen that follows it.
+- **Discard changes** goes back to what's saved. **Reset to default** makes the screensaver follow the Default for everything (its message stays; not on the Default).
+- **Status**: Saved or Unsaved changes. Attributes: `screensaver`, `unsaved` (what isn't saved), `own` (settings the screensaver has as its own), `follows_default` (how many follow the Default), `note` (e.g. unsaved changes thrown away when you picked another screensaver).
+- **Preview on**: a screensaver whose tablets show the unsaved changes for 2 minutes, then go back by themselves.
+- **Preview link**: open it on a computer on the home network. It shows the screensaver with your unsaved changes (photos, calendar, weather and all) and follows the editor live. At the top: **Download settings** and **Import settings**.
+- **Photo next**, **Page reload** and **Offline repair after** (Open mode, not the Default) act on the picked screensaver right away.
+
+[![Screensaver Editor preview page](docs/screens/editor_preview.jpg)](docs/screens/editor_preview.jpg)
+
+## Screensaver export and import
+
+Build a screensaver's look once and use it at the next client.
+
+- **In the file:** the look and layout: background, timing, Message board look, card positions and styles, clock, weather, calendar style, logo and the Room Controls button. Its **logo**, its **Message template** and any custom header or footer images go inside.
+- **Left out** (they only mean something on one install): photo folder, calendars, message calendar and the message itself. On import those stay as they are.
+- **Managers (dashboard):** on the Screensaver Editor's **Preview link** page, **Download settings** saves `Name.screensaver.json`; **Import settings** loads a file into the editor, unsaved, so you can check it in the preview and then press **Save**.
+- **Admins:** Configure > **Export a screensaver** (a `HALS1:` code and a download link) and **Import a screensaver** (paste a code or file text, pick the screensaver; saved right away).
+- **On import:**
+  - A logo or image with the same name already there is kept (not replaced). A template with the same name already there is used as it is.
+  - **Weather**: the same entity if it exists; otherwise this install's only weather entity; otherwise the current one is kept and the import says to pick one under Weather source.
+  - Anything that's missing or not valid in the file is skipped (the screensaver keeps its own).
+
 ## Gallery: starter templates
 
 The 29 starter templates, each shown with the clock, the Now and Next calendar and Room Controls. Tap a picture for the full size.
@@ -388,6 +416,12 @@ Change it under **Configure → Access**.
 | Photo share | Default, screensavers | Where to copy photos for the folder (Windows path; `mac` and `ha_path` attributes). The NAS share for folders on network storage |
 | Screensaver address | Default, screensavers | The address to put in Fully's screensaver URL, built from HA's local network address (Settings → System → Network). Open mode: each screensaver's own address; Pairing mode: the plain address. Also in the `address` attribute |
 | Photo rescan status | Default | Rescan progress: Idle, Scanning folders, Resizing 120 of 900, or Waiting for photo folder |
+| **Screensaver Editor** | | Every setting a screensaver has, all under Controls, plus: |
+| Screensaver | Screensaver Editor | Default or a screensaver: the one being edited |
+| Save / Discard changes / Reset to default | Screensaver Editor | Save the changes (only the changed settings become its own), go back to what's saved, or make it follow the Default for everything (unavailable on the Default) |
+| Status | Screensaver Editor | Saved or Unsaved changes. Attributes `screensaver`, `unsaved`, `own`, `follows_default`, `note` |
+| Preview on | Screensaver Editor | A screensaver whose tablets show the unsaved changes for 2 minutes (then Off) |
+| Preview link | Screensaver Editor | A link (also in `url`) that shows the screensaver with the unsaved changes, live, with Download settings / Import settings |
 
 Names start with their topic (Alarm, Background, Calendar, Card, Clock, Controls, Logo, Message, Pairing, Photo, Weather) so each group sits together on the device page. Within a topic the position comes first, then size, source (what it shows), style (how it looks) and text, in the same order everywhere.
 

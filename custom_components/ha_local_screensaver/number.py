@@ -9,7 +9,7 @@ from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import PHOTO_LOOK_MAX, TEMPLATES_KEY
+from .const import EDITOR_KEY, PHOTO_LOOK_MAX, TEMPLATES_KEY
 from .entity import ScreensaverEntity, screen_keys
 
 NUMBERS = [
@@ -31,10 +31,12 @@ NUMBERS = [
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
     mgr = entry.runtime_data
-    add([SettingNumber(mgr, key, *n) for key in screen_keys(mgr) for n in NUMBERS]
+    add([SettingNumber(mgr, key, *n) for key in screen_keys(mgr) + [EDITOR_KEY] for n in NUMBERS]
         + [SettingNumber(mgr, TEMPLATES_KEY, *n) for n in NUMBERS if n[0] in ("header_size", "footer_size",
                                                                                "message_height")]
-        + [OfflineAfter(mgr, key, "offline_after", "Offline repair after") for key in mgr.viewer_keys()])
+        + [OfflineAfter(mgr, key, "offline_after", "Offline repair after") for key in mgr.viewer_keys()]
+        + ([EditorOfflineAfter(mgr, EDITOR_KEY, "offline_after", "Offline repair after")]
+           if mgr.access != "pairing" else []))
 
 
 class SettingNumber(ScreensaverEntity, NumberEntity):
@@ -77,3 +79,21 @@ class OfflineAfter(ScreensaverEntity, NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         self.mgr.set_offline(self.key, int(value))
+
+
+class EditorOfflineAfter(OfflineAfter):
+    """Offline repair after, for the screensaver picked on the Screensaver Editor (Open mode; not the Default).
+    Changes right away (not part of Editor save)."""
+
+    @property
+    def available(self) -> bool:
+        return self.mgr.ed_key in self.mgr.viewer_keys()
+
+    @property
+    def native_value(self) -> float | None:
+        return self.mgr.offline_minutes(self.mgr.ed_key) if self.available else None
+
+    async def async_set_native_value(self, value: float) -> None:
+        if self.available:
+            self.mgr.set_offline(self.mgr.ed_key, int(value))
+            self.mgr._notify(EDITOR_KEY)

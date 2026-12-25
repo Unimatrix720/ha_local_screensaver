@@ -2,6 +2,10 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.5.6
+- **Screensaver Editor**: a new device for dashboards that edits any screensaver (or the Default) from one set of entities. Pick a screensaver, change its settings, then **Save**. Only the settings you changed become the screensaver's own; the rest keep following the Default. **Discard changes**, **Reset to default**, a **Status** sensor (unsaved changes, own settings), **Preview on** (a screensaver's tablets show the unsaved changes for 2 minutes) and a **Preview link** that shows the whole screensaver with the unsaved changes, live. The message text and end time still change right away. Photo next, Page reload and Offline repair after act on the picked screensaver.
+- **Screensaver export and import**: **Download settings** / **Import settings** on the editor's preview page, and Configure > **Export a screensaver** / **Import a screensaver**. The file carries the look and layout plus the logo, the Message template and custom images; photo folder, calendars and the message stay behind. Weather uses the same entity, else the install's only one, else keeps the current one (and says so).
+
 ## 0.5.5
 - **Template export and import.** Managers: the Template preview link page has **Download template** (a `.template.json` file to email) and **Import template** (loads into the editor, unsaved until Template save; a file with several templates asks which one). Admins: Configure > Message templates > **Export a template**, **Export all templates** (a copy-and-paste `HALS1:` code plus a download link) and **Import templates** (paste a code or file text, pick which to add). Custom header/footer images travel inside the file; starter images by name. Imports never replace a saved template (a taken name gets " (2)") or an existing image.
 - **The rotation dots stay put**: fixed at the bottom of the message area instead of moving with the message. A footer At the bottom sits above them.

@@ -9,12 +9,13 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
 
+from .const import EDITOR_KEY
 from .entity import ScreensaverEntity, screen_keys
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
     mgr = entry.runtime_data
-    add([MessageEnds(mgr, key, "message_ends", "Message ends") for key in screen_keys(mgr)])
+    add([MessageEnds(mgr, key, "message_ends", "Message ends") for key in screen_keys(mgr) + [EDITOR_KEY]])
 
 
 class MessageEnds(ScreensaverEntity, DateTimeEntity):

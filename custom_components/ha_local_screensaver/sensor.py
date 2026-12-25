@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 
-from .const import ACCESS_PAIRING, DEFAULT_KEY, IMAGES_FOLDER, LOGO_FOLDER, TABLET_PREFIX, TEMPLATES_KEY
+from .const import ACCESS_PAIRING, DEFAULT_KEY, IMAGES_FOLDER, LOGO_FOLDER, TABLET_PREFIX, TEMPLATES_KEY, EDITOR_KEY
 from .entity import ScreensaverEntity, screen_keys, tablet_keys
 
 NO_LOCAL_URL = "Set Home Assistant's local network address in Settings > System > Network"
@@ -40,6 +40,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     ents.append(CacheSize(mgr, DEFAULT_KEY, "cache_size", "Photo cache size"))
     ents.append(RescanStatus(mgr, DEFAULT_KEY, "rescan_status", "Photo rescan status"))
     ents.append(TemplatePreviewLink(mgr, TEMPLATES_KEY, "template_preview_link", "Template preview link"))
+    ents += [EditorStatus(mgr, EDITOR_KEY, "editor_status", "Status"),
+             EditorPreviewLink(mgr, EDITOR_KEY, "editor_preview_link", "Preview link"),
+             PhotoCount(mgr, EDITOR_KEY, "photo_count", "Photo count")]
     add(ents)
 
 
@@ -198,6 +201,38 @@ class TemplatePreviewLink(ScreensaverEntity, SensorEntity):
     def _link(self) -> str | None:
         base = local_url(self.hass)
         return f"{base.rstrip('/')}/ha_local_screensaver/?preview={self.mgr.draft_token}" if base else None
+
+    @property
+    def native_value(self) -> str:
+        return self._link() or NO_LOCAL_URL
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return {"url": self._link()}
+
+
+class EditorStatus(ScreensaverEntity, SensorEntity):
+    """Screensaver Editor: Unsaved changes or Saved, with what's unsaved and which settings the screensaver has as its
+    own (the rest follow the Default)."""
+    _attr_icon = "mdi:content-save-alert-outline"
+
+    @property
+    def native_value(self) -> str:
+        return "Unsaved changes" if self.mgr.ed_edits else "Saved"
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return self.mgr.editor_status()
+
+
+class EditorPreviewLink(ScreensaverEntity, SensorEntity):
+    """Preview link (Screensaver Editor): the screensaver being edited, with the unsaved changes, in any browser on the
+    home network. It follows the editor live and has Download settings / Import settings. Changes when HA restarts."""
+    _attr_icon = "mdi:open-in-new"
+
+    def _link(self) -> str | None:
+        base = local_url(self.hass)
+        return f"{base.rstrip('/')}/ha_local_screensaver/?editor={self.mgr.ed_token}" if base else None
 
     @property
     def native_value(self) -> str:
