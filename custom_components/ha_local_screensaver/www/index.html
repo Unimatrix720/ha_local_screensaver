@@ -256,7 +256,7 @@
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.5.2";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.5.3";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const SCREEN = (P.get("screensaver") || P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
@@ -505,17 +505,28 @@ function useFont(stem, prop) {
     return;
   }
   const fam = "msg-" + stem;
-  if (!fontsAdded[stem]) {                            // fetched once from HA, then kept by the tablet
-    fontsAdded[stem] = true;
-    const base = DEMO ? "fonts/" : "/ha_local_screensaver/fonts/";
+  if (!fontsAdded[stem]) loadFont(stem).then(() => Board.fit());
+  root.setProperty(prop, `"${fam}", Roboto, "Segoe UI", sans-serif`);
+}
+/* A message font, fetched once from HA (then kept by the tablet). Resolves when it's ready to draw with. */
+function loadFont(stem) {
+  if (!stem) return Promise.resolve();
+  if (!fontsAdded[stem]) {
+    const fam = "msg-" + stem, base = DEMO ? "fonts/" : "/ha_local_screensaver/fonts/";
     const st = document.createElement("style");
     st.textContent = [["", 400]].concat(NO_BOLD[stem] ? [] : [["-700", 700]]).map(([sfx, w]) =>
       `@font-face{font-family:"${fam}";font-weight:${w};font-display:swap;src:url("${base}${stem}${sfx}.woff2") format("woff2")}`).join("");
     document.head.appendChild(st);
-    if (document.fonts) Promise.all([400].concat(NO_BOLD[stem] ? [] : [700]).map(w => document.fonts.load(`${w} 1em "${fam}"`)))
-      .then(() => Board.fit()).catch(() => {});
+    fontsAdded[stem] = document.fonts
+      ? Promise.all([400].concat(NO_BOLD[stem] ? [] : [700]).map(w => document.fonts.load(`${w} 1em "${fam}"`))).catch(() => {})
+      : Promise.resolve();
   }
-  root.setProperty(prop, `"${fam}", Roboto, "Segoe UI", sans-serif`);
+  return fontsAdded[stem];
+}
+/* The fonts a look draws with; ready within 2 seconds or not at all (a font that can't load never holds a message) */
+const lookFonts = B => [B.font !== undefined ? B.font : S.message_font, B.font !== undefined ? B.cfont : S.content_font];
+function fontsReady(B) {
+  return Promise.race([Promise.all(lookFonts(B).map(loadFont)), new Promise(r => setTimeout(r, 2000))]);
 }
 const luminance = c => [1, 3, 5].reduce((a, i, k) => a + [.2126, .7152, .0722][k] * parseInt(c.substr(i, 2), 16) / 255, 0);
 const isLight = c => /^#[0-9a-f]{6}$/i.test(c || "") && luminance(c) > .6;
@@ -613,6 +624,7 @@ const Board = {
     const key = JSON.stringify([items, B0, mode]);
     if (key === this.key) { this.dress(); this.fit(); return; }
     this.key = key; this.items = items;
+    [B0, ...items.map(m => m && m.look).filter(Boolean)].forEach(L => lookFonts(L).forEach(loadFont));   // ahead of time
     if (this.idx >= items.length) this.idx = 0;
     this.show(false);
     clearInterval(this.timer); this.timer = null;
@@ -677,7 +689,12 @@ const Board = {
     const fill = S.background === "solid" || (S.background === "board" && this.mode_ !== "photos");
     if (fill) Fill.set(boardFill(next), t * 2);
     clearTimeout(this.putTimer);
-    this.putTimer = setTimeout(() => { put(); $("bhdr").classList.remove("out"); $("bftr").classList.remove("out"); }, t * 1000);
+    // fade back in only once the next message's fonts are ready, so the text never swaps fonts on screen
+    const idx = this.idx, ready = fontsReady(next);
+    this.putTimer = setTimeout(() => ready.then(() => {
+      if (this.idx !== idx) return;
+      put(); $("bhdr").classList.remove("out"); $("bftr").classList.remove("out");
+    }), t * 1000);
   },
   fit() {                                             // shrink a long message until it fits its space
     const main = $("bmain"), el = $("bmsg"), parts = [...el.querySelectorAll("[data-fs]")];
