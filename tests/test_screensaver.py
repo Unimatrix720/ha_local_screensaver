@@ -1222,7 +1222,7 @@ async def test_diagnostics_have_no_secrets(hass, media, hass_client_no_auth):
     text = str(diag)
     rec = entry.runtime_data.tablets["lobby_door"]
     assert rec["hash"] not in text and rec["cookie"] not in text
-    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.5.3"
+    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.5.4"
 
 
 # ---------------------------------------------------------------- 0.4.6 ----------------------------------------------------------------
@@ -1825,3 +1825,39 @@ async def test_message_height_fade_and_card_look(hass, media, hass_client_no_aut
     await _call(hass, "number", "set_value", f"number.{T}_message_height", value=60)
     await _call(hass, "select", "select_option", f"select.{T}_card_look", option="Dark")
     assert mgr.draft["message_height"] == 60 and mgr.draft["card_look"] == "Dark"
+
+
+# ---------------------------------------------------------------- 0.5.4 ----------------------------------------------------------------
+async def test_footer_position_and_message_card(hass, media, hass_client_no_auth):
+    """Message image 2 footer position (part of templates) and Message card style Rotate (calendar events' templates
+    reach the card)."""
+    from homeassistant.core import SupportsResponse
+    now = dt_util.utcnow()
+    hass.states.async_set("calendar.venue", "on")
+
+    async def get_events(call):
+        ev = lambda s, d: {"summary": s, "description": d, "start": (now - timedelta(hours=1)).isoformat(),
+                           "end": (now + timedelta(hours=1)).isoformat()}
+        return {"calendar.venue": {"events": [ev("Smith Wedding", "template: Event - Wedding")]}}
+    hass.services.async_register("calendar", "get_events", get_events, supports_response=SupportsResponse.ONLY)
+    entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}})
+    mgr = entry.runtime_data
+    sel = st(hass, "select.screensaver_lobby_message_image_2_footer_position")
+    assert sel.state == "Under the message" and sel.attributes["options"] == ["Under the message", "At the bottom"]
+    card = st(hass, "select.screensaver_lobby_message_card_style")
+    assert card.state == "List" and card.attributes["options"] == ["List", "Rotate"]
+    assert st(hass, "select.message_templates_message_image_2_footer_position") is not None   # in templates
+    assert st(hass, "select.message_templates_message_card_style") is None                   # not in templates
+    assert all(t["footer_position"] == "Under the message" for t in mgr.templates.values())
+    client = await hass_client_no_auth()
+    get = lambda: client.get("/api/ha_local_screensaver/config?screensaver=lobby")
+    await _call(hass, "select", "select_option", "select.screensaver_lobby_message_calendar", option="calendar.venue")
+    d = await (await get()).json()
+    assert d["settings"]["board"]["footer_pos"] == "under" and d["settings"]["message_card"] == "list"
+    assert "look" not in d["messages"][0]                       # List card on photos: no template looks
+    await _call(hass, "select", "select_option", "select.screensaver_lobby_message_image_2_footer_position", option="At the bottom")
+    await _call(hass, "select", "select_option", "select.screensaver_lobby_message_card_style", option="Rotate")
+    d = await (await get()).json()
+    assert d["settings"]["board"]["footer_pos"] == "bottom" and d["settings"]["message_card"] == "rotate"
+    assert d["messages"][0]["look"]["color"] == "#f4efe6" and d["messages"][0]["look"]["footer_pos"] == "under"
+    assert d["messages"][0]["sub"] == ""                        # the template line is hidden

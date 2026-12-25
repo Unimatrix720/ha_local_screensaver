@@ -17,7 +17,8 @@
   "footer_size": 5,
   "footer_color": "#ffffff",
   "card_look": "Dark",
-  "message_height": 47
+  "message_height": 47,
+  "footer_position": "Under the message"
  },
  {
   "name": "Holiday - 4th of July (color)",
@@ -37,7 +38,8 @@
   "footer_size": 6,
   "footer_color": "",
   "card_look": "Dark",
-  "message_height": 47
+  "message_height": 47,
+  "footer_position": "Under the message"
  },
  {
   "name": "Holiday - 4th of July (light)",
@@ -57,7 +59,8 @@
   "footer_size": 6,
   "footer_color": "",
   "card_look": "Light",
-  "message_height": 47
+  "message_height": 47,
+  "footer_position": "Under the message"
  },
  {
   "name": "Holiday - Christmas Trees",
@@ -77,7 +80,8 @@
   "footer_size": 5,
   "footer_color": "#d9b76a",
   "card_look": "Dark",
-  "message_height": 47
+  "message_height": 47,
+  "footer_position": "Under the message"
  },
  {
   "name": "Holiday - Diwali",
@@ -97,7 +101,8 @@
   "footer_size": 3,
   "footer_color": "#f2b84e",
   "card_look": "Dark",
-  "message_height": 47
+  "message_height": 47,
+  "footer_position": "Under the message"
  },
  {
   "name": "Holiday - Fall Harvest",
@@ -117,7 +122,8 @@
   "footer_size": 5,
   "footer_color": "#e8a04a",
   "card_look": "Dark",
-  "message_height": 47
+  "message_height": 47,
+  "footer_position": "Under the message"
  },
  {
   "name": "Holiday - Halloween",
@@ -137,7 +143,8 @@
   "footer_size": 3,
   "footer_color": "#f28a1e",
   "card_look": "Dark",
-  "message_height": 47
+  "message_height": 47,
+  "footer_position": "Under the message"
  },
  {
   "name": "Holiday - Hanukkah",
@@ -157,7 +164,8 @@
   "footer_size": 5,
   "footer_color": "#cfd8e6",
   "card_look": "Dark",
-  "message_height": 47
+  "message_height": 47,
+  "footer_position": "Under the message"
  },
  {
   "name": "Holiday - Lunar New Year",
@@ -177,7 +185,8 @@
   "footer_size": 4,
   "footer_color": "#f2c14e",
   "card_look": "Dark",
-  "message_height": 47
+  "message_height": 47,
+  "footer_position": "Under the message"
  },
  {
   "name": "Holiday - New Year",
@@ -197,7 +206,8 @@
   "footer_size": 5,
   "footer_color": "#d9b76a",
   "card_look": "Dark",
-  "message_height": 47
+  "message_height": 47,
+  "footer_position": "Under the message"
  },
  {
   "name": "Holiday - Spring",
@@ -217,7 +227,8 @@
   "footer_size": 5,
   "footer_color": "#6fb07f",
   "card_look": "Light",
-  "message_height": 47
+  "message_height": 47,
+  "footer_position": "Under the message"
  },
  {
   "name": "Event - Anniversary",
@@ -237,7 +248,8 @@
   "footer_size": 4,
   "footer_color": "#d9b76a",
   "card_look": "Dark",
-  "message_height": 47
+  "message_height": 47,
+  "footer_position": "Under the message"
  },
  {
   "name": "Event - Awards Night",
@@ -257,7 +269,8 @@
   "footer_size": 4,
   "footer_color": "#d9b76a",
   "card_look": "Dark",
-  "message_height": 47
+  "message_height": 47,
+  "footer_position": "Under the message"
  },
  {
   "name": "Event - Baby Shower",
@@ -277,7 +290,8 @@
   "footer_size": 3,
   "footer_color": "#7fb0dd",
   "card_look": "Light",
-  "message_height": 47
+  "message_height": 47,
+  "footer_position": "Under the message"
  },
  {
   "name": "Event - Birthday",
@@ -297,7 +311,8 @@
   "footer_size": 5,
   "footer_color": "#f4a6c8",
   "card_look": "Dark",
-  "message_height": 47
+  "message_height": 47,
+  "footer_position": "Under the message"
  },
  {
   "name": "Event - Game Night (sports)",
@@ -317,7 +332,8 @@
   "footer_size": 5,
   "footer_color": "#f2a541",
   "card_look": "Dark",
-  "message_height": 47
+  "message_height": 47,
+  "footer_position": "Under the message"
  },
  {
   "name": "Event - Game Night (video games)",
@@ -337,7 +353,8 @@
   "footer_size": 5,
   "footer_color": "#4fe3ff",
   "card_look": "Dark",
-  "message_height": 47
+  "message_height": 47,
+  "footer_position": "Under the message"
  },
  {
   "name": "Event - Graduation",
@@ -357,7 +374,8 @@
   "footer_size": 4,
   "footer_color": "#d9b76a",
   "card_look": "Dark",
-  "message_height": 47
+  "message_height": 47,
+  "footer_position": "Under the message"
  },
  {
   "name": "Event - Kids' Party",
@@ -377,7 +395,8 @@
   "footer_size": 5,
   "footer_color": "#e86a5a",
   "card_look": "Light",
-  "message_height": 47
+  "message_height": 47,
+  "footer_position": "Under the message"
  },
  {
   "name": "Event - Live Music",
@@ -397,7 +416,8 @@
   "footer_size": 5,
   "footer_color": "#c58cff",
   "card_look": "Dark",
-  "message_height": 47
+  "message_height": 47,
+  "footer_position": "Under the message"
  },
  {
   "name": "Event - Memorial",
@@ -417,7 +437,8 @@
   "footer_size": 4,
   "footer_color": "#c0c6cf",
   "card_look": "Dark",
-  "message_height": 47
+  "message_height": 47,
+  "footer_position": "Under the message"
  },
  {
   "name": "Event - Sports Banquet",
@@ -437,7 +458,8 @@
   "footer_size": 5,
   "footer_color": "#d9b76a",
   "card_look": "Dark",
-  "message_height": 47
+  "message_height": 47,
+  "footer_position": "Under the message"
  },
  {
   "name": "Event - Wedding",
@@ -457,7 +479,8 @@
   "footer_size": 5,
   "footer_color": "#b08d4a",
   "card_look": "Light",
-  "message_height": 47
+  "message_height": 47,
+  "footer_position": "Under the message"
  },
  {
   "name": "Event - Western Night",
@@ -477,7 +500,8 @@
   "footer_size": 5,
   "footer_color": "#d9a86a",
   "card_look": "Dark",
-  "message_height": 47
+  "message_height": 47,
+  "footer_position": "Under the message"
  },
  {
   "name": "Venue - Closed",
@@ -497,7 +521,8 @@
   "footer_size": 4,
   "footer_color": "#9fb3cc",
   "card_look": "Dark",
-  "message_height": 47
+  "message_height": 47,
+  "footer_position": "Under the message"
  },
  {
   "name": "Venue - Logo",
@@ -517,7 +542,8 @@
   "footer_size": 6,
   "footer_color": "#d9b76a",
   "card_look": "Dark",
-  "message_height": 47
+  "message_height": 47,
+  "footer_position": "Under the message"
  },
  {
   "name": "Venue - Meeting (dark)",
@@ -537,7 +563,8 @@
   "footer_size": 4,
   "footer_color": "#4a90d9",
   "card_look": "Dark",
-  "message_height": 47
+  "message_height": 47,
+  "footer_position": "Under the message"
  },
  {
   "name": "Venue - Meeting (light)",
@@ -557,7 +584,8 @@
   "footer_size": 3,
   "footer_color": "#2f6fb3",
   "card_look": "Light",
-  "message_height": 47
+  "message_height": 47,
+  "footer_position": "Under the message"
  },
  {
   "name": "Venue - Welcome",
@@ -577,6 +605,7 @@
   "footer_size": 6,
   "footer_color": "#b08d4a",
   "card_look": "Light",
-  "message_height": 47
+  "message_height": 47,
+  "footer_position": "Under the message"
  }
 ]

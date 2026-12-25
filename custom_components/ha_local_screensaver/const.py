@@ -1,7 +1,7 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.5.3"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.5.4"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
 PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text", "time", "datetime", "light"]
 
@@ -143,6 +143,8 @@ DEFAULT_SETTINGS = {
     "card_look": "Dark",       # Dark (as before), Light glass cards, or Match background (by the board's colors)
     "message_height": 47,      # where the title sits: 0 = as low as fits, 100 = as high as fits (47: just above middle)
     "message_fade": 0.8,       # seconds to fade between messages (background, header, footer, message); 0 = instant
+    "footer_position": "Under the message",   # Message image 2 footer: under the message, or at the bottom
+    "message_card": "List",    # Message card style: List (all messages) or Rotate (one at a time, template look)
     "header_color": "#d9b76a", # Message header color: one-color images drawn in it ("" = off: the image's own colors)
     "footer_color": "#d9b76a",
     "message_template": "",    # id of the Message template the board uses ("" = None: this screensaver's own look)
@@ -179,6 +181,8 @@ SETTING_NAMES = {
     "message_rotate": "Message rotate",
     "message_height": "Message height",
     "message_fade": "Message fade",
+    "footer_position": "Message image 2 footer position",
+    "message_card": "Message card style",
     "message_size": "Message size",
     "agenda_days": "Calendar range",
     "calendars_on": "Calendar show",
@@ -238,7 +242,7 @@ RENAMED_0410 = {"message_text": "Message text 1 title", "message_content": "Mess
 TEMPLATES_KEY = "templates"    # device key of the Message templates device (the dashboard editor)
 LOOK_FIELDS = ("board_color", "board_color2", "board_style", "message_font", "message_content_font", "message_color",
                "message_color2", "message_size", "message_align", "header_file", "header_size", "header_color",
-               "footer_file", "footer_size", "footer_color", "card_look", "message_height")
+               "footer_file", "footer_size", "footer_color", "card_look", "message_height", "footer_position")
 TINT_GOLD = "#d9b76a"          # Message header / footer color when turned on
 NO_TEMPLATE = "None"           # Message template: this screensaver's own look
 NEW_TEMPLATE = "New"           # Template (editor): start a new one
@@ -256,3 +260,7 @@ STARTER_TEMPLATES = "starter_templates.json"   # templates added once at setup (
 RENAMED_051 = {"header_file": "Message image 1 header", "header_size": "Message image 1 header size",
                "header_color": "Message image 1 header color", "footer_file": "Message image 2 footer",
                "footer_size": "Message image 2 footer size", "footer_color": "Message image 2 footer color"}
+
+# 0.5.4
+FOOTER_POSITION = ["Under the message", "At the bottom"]
+MESSAGE_CARD = ["List", "Rotate"]   # Rotate: a small Message board in the card, one message at a time

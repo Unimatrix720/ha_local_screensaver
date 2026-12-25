@@ -60,6 +60,8 @@ reset:
               value: logo_backing
             - label: Message align
               value: message_align
+            - label: Message card style
+              value: message_card
             - label: Message color 1 title
               value: message_color
             - label: Message color 2 content
@@ -86,6 +88,8 @@ reset:
               value: footer_file
             - label: Message image 2 footer color
               value: footer_color
+            - label: Message image 2 footer position
+              value: footer_position
             - label: Message image 2 footer size
               value: footer_size
             - label: Message position

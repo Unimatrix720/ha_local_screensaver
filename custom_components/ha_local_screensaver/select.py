@@ -9,7 +9,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import (LOGO_HEADER, SCREENSAVER_LOGO, NEW_TEMPLATE, NO_TEMPLATE, PREVIEW_OFF, TEMPLATES_KEY, BACKGROUND, BOARD_EMPTY, BOARD_STYLE, CALENDAR_STYLE, CARD_LOOK, CARD_SIDE, CLOCK_STYLE, DEFAULT_KEY,
+from .const import (FOOTER_POSITION, MESSAGE_CARD, LOGO_HEADER, SCREENSAVER_LOGO, NEW_TEMPLATE, NO_TEMPLATE, PREVIEW_OFF, TEMPLATES_KEY, BACKGROUND, BOARD_EMPTY, BOARD_STYLE, CALENDAR_STYLE, CARD_LOOK, CARD_SIDE, CLOCK_STYLE, DEFAULT_KEY,
                     IMAGES_FOLDER, LOGO_BACKING, MESSAGE_ALIGN, MESSAGE_FONTS, MESSAGE_SIZE, NO_CALENDAR, NO_WEATHER,
                     NOT_SHOWN, PHOTO_ORDER, POSITIONS, SAME_AS_TITLE, STACK_NUMBERS, TABLET_PREFIX, WEATHER_CARD)
 import os
@@ -28,6 +28,8 @@ FIXED = [
     ("message_content_font", "Message font 2 content", [SAME_AS_TITLE] + list(MESSAGE_FONTS), "mdi:format-font"),
     ("message_size", "Message size", MESSAGE_SIZE, "mdi:format-size"),
     ("message_align", "Message align", MESSAGE_ALIGN, "mdi:format-align-center"),
+    ("footer_position", "Message image 2 footer position", FOOTER_POSITION, "mdi:format-vertical-align-bottom"),
+    ("message_card", "Message card style", MESSAGE_CARD, "mdi:card-text-outline"),
 ]
 CONTROLS = [   # under Controls (no category): what staff change most
     ("card_side", "Card side", CARD_SIDE, "mdi:view-split-vertical"),
@@ -65,7 +67,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
              ImageSelect(mgr, t, "footer_file", "Message image 2 footer")]
     add(ents)
 
-LOOK_SELECTS = ("board_style", "message_font", "message_content_font", "message_size", "message_align", "card_look")
+LOOK_SELECTS = ("board_style", "message_font", "message_content_font", "message_size", "message_align", "card_look",
+                "footer_position")
 
 
 class FixedSelect(ScreensaverEntity, SelectEntity):

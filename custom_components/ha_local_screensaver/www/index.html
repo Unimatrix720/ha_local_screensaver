@@ -80,6 +80,23 @@
   #agenda { flex: 0 1 auto; min-height: 0; overflow: hidden; position: relative; }
   /* Message: the screensaver's own, then the Default's; hidden when nothing is showing right now */
   #msg { flex: 0 0 auto; border-left: .45vw solid #f2b33d; padding-top: 1.6vh; padding-bottom: 1.6vh; }
+  /* Message card style Rotate */
+  #msg.mini { container-type: size; aspect-ratio: 3 / 2; padding: 0; border: 0; overflow: hidden; position: relative;
+    background: none; backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: 0 6px 22px rgba(0,0,0,.45); }
+  #msg.mini .ml, #msg.mini .mf { position: absolute; inset: 0; }
+  #msg.mini .mc { position: absolute; inset: 6cqh 0 9cqh; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; text-align: center; overflow: hidden; }
+  #msg.mini .al-left .mc { align-items: flex-start; text-align: left; padding-left: 7cqw; }
+  #msg.mini .al-right .mc { align-items: flex-end; text-align: right; padding-right: 7cqw; }
+  #msg.mini .mh, #msg.mini .mft { flex: 0 0 auto; aspect-ratio: 4 / 1; max-width: 90%; background: center / contain no-repeat;
+    -webkit-mask: center / contain no-repeat; mask: center / contain no-repeat; }
+  #msg.mini .mh { margin-bottom: 3cqh; } #msg.mini .mft { margin-top: 3.5cqh; }
+  #msg.mini .mft.bottom { position: absolute; bottom: 4cqh; left: 0; right: 0; margin: 0 auto; }
+  #msg.mini .mt2 { line-height: 1.12; padding: 0 6cqw; text-wrap: balance; max-width: 100%; }
+  #msg.mini .ms2 { line-height: 1.3; margin-top: 1.5cqh; padding: 0 7cqw; text-wrap: balance; white-space: pre-line; }
+  #msg.mini .dots { position: absolute; bottom: 3cqh; left: 0; right: 0; display: flex; gap: 1.4cqw; justify-content: center; }
+  #msg.mini .dots i { width: 1.6cqh; height: 1.6cqh; border-radius: 50%; background: currentColor; opacity: .35; }
+  #msg.mini .dots i.on { opacity: .9; }
   #msg .m + .m { margin-top: 1.1vh; padding-top: 1.1vh; border-top: 1px solid rgba(255,255,255,.12); }
   #msg .mt { font-size: 2.6vh; line-height: 1.3; } #msg .ms { font-size: 2vh; color: #c9d2de; margin-top: .3vh; line-height: 1.3; }
   /* Logo: a card in the stack, or under the cards aligned to the screen's outer edge */
@@ -192,8 +209,10 @@
     background: center / contain no-repeat; -webkit-mask: center / contain no-repeat; mask: center / contain no-repeat; }
   #bhdr { margin-bottom: 2.4vh; }
   /* The footer sits at the bottom on its own, so it never moves the message */
-  #bftr { position: absolute; bottom: var(--bbot, 1vh); left: 0; right: 0; margin: 0 auto; }
-  #board.al-left #bftr { margin-left: 0; } #board.al-right #bftr { margin-right: 0; }
+  /* Footer position: Under the message (in the message block, the same gap as above the title) or At the bottom */
+  #bmain > #bftr { margin-top: 2.4vh; }
+  #board > #bftr { position: absolute; bottom: var(--bbot, 1vh); left: 0; right: 0; margin: 0 auto; }
+  #board.al-left > #bftr { margin-left: 0; } #board.al-right > #bftr { margin-right: 0; }
   /* Message fade: the board, header, footer and message fade out and in; cards and the clock change color softly */
   #board, #bhdr, #bftr, #bmsg { transition: opacity var(--mfade, .8s) ease; }
   #bhdr.out, #bftr.out { opacity: 0; }
@@ -256,7 +275,7 @@
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.5.3";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.5.4";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const SCREEN = (P.get("screensaver") || P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
@@ -354,7 +373,7 @@ const DEMO_S = { card_side: P.get("side") === "left" ? "left" : "right", show_cl
   order: demoOrder(), calendar_style: P.get("cal_style") || "agenda", screen_label: P.get("room") || "",
   clock_24h: P.get("h24") === "1", photo_sync: false, show_message: P.get("bg") !== "board",
   background: P.get("bg") || "photos", card_look: P.get("look") || "dark", message_font: P.get("font") || "",
-  message_fade: P.get("fade") === null ? .8 : +P.get("fade"),
+  message_fade: P.get("fade") === null ? .8 : +P.get("fade"), message_card: P.get("mcard") || "list",
   content_font: P.get("cfont") === null ? null : P.get("cfont"),
   board: { style: P.get("bstyle") || "radial", color: "#" + (P.get("bcolor") || "1f3350"),
     color2: P.get("bcolor2") ? "#" + P.get("bcolor2") : null,
@@ -366,7 +385,8 @@ const DEMO_S = { card_side: P.get("side") === "left" ? "left" : "right", show_cl
     header_color: P.get("hcolor") === "off" ? null : "#" + (P.get("hcolor") || "d9b76a"),
     footer_color: P.get("fcolor") === "off" ? null : "#" + (P.get("fcolor") || "d9b76a"),
     font: P.get("font") || "", cfont: P.get("cfont") === null ? null : P.get("cfont"),
-    height: P.get("mheight") === null ? 47 : +P.get("mheight"), card_look: P.get("blook") || undefined },
+    height: P.get("mheight") === null ? 47 : +P.get("mheight"), card_look: P.get("blook") || undefined,
+    footer_pos: P.get("fpos") || "under" },
   logo: P.get("logo") ? { show: true, card: P.get("logo") === "card", v: "demo", size: +(P.get("logo_size") || 7),
     backing: P.get("logo_backing") || "dark" } : { show: false } };
 let MESSAGES = DEMO ? (P.get("msg") || "").split("|").filter(Boolean).map(m => { const [text, sub] = m.split("~"); return { text, sub: sub || "" }; }) : [];
@@ -470,11 +490,77 @@ let msgShown = "";
 function renderMessages(on) {
   const el = $("msg");
   el.classList.toggle("hidden", !on);
+  const mini = on && S.message_card === "rotate";
+  el.classList.toggle("mini", mini);
+  if (!mini) Mini.stop();
+  if (mini) { msgShown = ""; Mini.render(); return; }
   if (!on) { msgShown = ""; return; }
   const html = MESSAGES.map(m => `<div class="m">` + (m.text ? `<div class="mt">${esc(m.text)}</div>` : "") +
     (m.sub ? `<div class="ms">${esc(m.sub)}</div>` : "") + `</div>`).join("");
   if (html !== msgShown) { el.innerHTML = html; msgShown = html; }
 }
+/* Message card style Rotate: a small Message board in the card, one message at a time, each with its template's
+   look (or the screensaver's). Fixed shape (3:2), so the cards below don't move. New messages fade in over the old. */
+const Mini = {
+  key: "", idx: 0, timer: null,
+  stop() { clearInterval(this.timer); this.timer = null; this.key = ""; const el = $("msg"); if (el.querySelector(".ml")) el.innerHTML = ""; },
+  look(m) { return (m && m.look) || S.board || {}; },
+  render() {
+    const key = JSON.stringify([MESSAGES, S.board, S.message_fade]);
+    if (key === this.key) return;
+    this.key = key;
+    if (this.idx >= MESSAGES.length) this.idx = 0;
+    [S.board, ...MESSAGES.map(m => m.look).filter(Boolean)].forEach(L => lookFonts(L).forEach(loadFont));
+    clearInterval(this.timer); this.timer = null;
+    this.show(false);
+    if (MESSAGES.length > 1) this.timer = setInterval(() => { this.idx = (this.idx + 1) % MESSAGES.length; this.show(true); },
+      Math.max(3, (S.board || {}).rotate || 10) * 1000);
+  },
+  img(cls, info, color, min) {
+    if (!info) return "";
+    const src = DEMO ? info.src : API + "image" + q({ v: info.v }), h = Math.max(min, Math.min(40, info.size * 1.6));
+    return color
+      ? `<div class="${cls}" style="height:${h}cqh;background:${color};-webkit-mask-image:url('${src}');mask-image:url('${src}')"></div>`
+      : `<div class="${cls}" style="height:${h}cqh;background-image:url('${src}')"></div>`;
+  },
+  layer(m) {
+    const B = this.look(m), d = document.createElement("div");
+    const fam = f => f ? `'msg-${f}', Roboto, sans-serif` : "Roboto, sans-serif";
+    const tf = B.font !== undefined ? B.font : S.message_font, cfv = B.font !== undefined ? B.cfont : S.content_font;
+    const w = !tf ? 500 : NO_BOLD[tf] ? 400 : 700, under = B.footer_pos !== "bottom";
+    d.className = "ml " + (B.align ? "al-" + B.align : "");
+    d.style.color = B.text_color || "#fff";
+    const ftr = this.img("mft" + (under ? "" : " bottom"), B.footer, footerColor(B), 8);
+    d.innerHTML = `<div class="mf" style="background:${boardFill(B)}"></div><div class="mc">` +
+      this.img("mh", B.header, B.header_color, 10) +
+      (m.text ? `<div class="mt2" data-fs="${[9, 11.5, 14, 17][B.size] || 14}" style="font-family:${fam(tf)};font-weight:${w}">${esc(m.text)}</div>` : "") +
+      (m.sub ? `<div class="ms2" data-fs="${m.text ? 6.4 : 9}" style="font-family:${fam(cfv === null || cfv === undefined ? tf : cfv)};color:${B.content_color || B.text_color || "#fff"}">${esc(m.sub)}</div>` : "") +
+      (under ? ftr : "") + `</div>` + (under ? "" : ftr) +
+      (MESSAGES.length > 1 ? `<div class="dots">${MESSAGES.map((_, k) => `<i class="${k === this.idx ? "on" : ""}"></i>`).join("")}</div>` : "");
+    return d;
+  },
+  fit(d) {                                               // shrink a long message until it fits the card
+    const mc = d.querySelector(".mc"), parts = [...d.querySelectorAll("[data-fs]")];
+    for (let k = 1; k > .3; k *= .92) {
+      parts.forEach(p => { p.style.fontSize = (+p.dataset.fs * k) + "cqh"; });
+      if (mc.scrollHeight <= mc.clientHeight + 1) break;
+    }
+  },
+  show(fade) {
+    const el = $("msg"), m = MESSAGES[this.idx];
+    if (!m) return;
+    const t = fade ? fadeSecs() : 0, idx = this.idx;
+    fontsReady(this.look(m)).then(() => {
+      if (idx !== this.idx || !el.classList.contains("mini")) return;
+      const d = this.layer(m), old = [...el.querySelectorAll(".ml")];
+      d.style.opacity = t ? 0 : 1;
+      el.appendChild(d);
+      this.fit(d);
+      if (t) { void d.offsetWidth; d.style.transition = `opacity ${t * 2}s ease`; d.style.opacity = 1; }
+      setTimeout(() => old.forEach(o => o.remove()), t * 2000 + 50);
+    });
+  },
+};
 function renderLogo(cardsShown) {
   const el = $("logo"), L = (S && S.logo) || {};
   const on = !!(L.show && (L.card ? S.order.logo : true));
@@ -543,6 +629,8 @@ function boardFill(B) {
 /* Light board: both colors (or the one) are light, so the clock goes dark */
 const boardLight = B => isLight(B.color) && (!B.color2 || isLight(B.color2) || B.style === "solid");
 let wasFilled = false;
+/* Footer color off: the header's color (both off, or no header: the image's own colors) */
+const footerColor = B => B.footer_color || (B.header ? B.header_color : null) || null;
 /* The two background layers: the new one fades in on top of the old (no dip to the photo in between) */
 const Fill = {
   css: "", top: 0, z: 1,
@@ -637,11 +725,14 @@ const Board = {
     applyLook(B, this.mode_, secs);
     // Keep the bottom as clear as the top (+6vh); the footer and the corner button sit in that space
     const T = parseFloat(el.style.getPropertyValue("--btop")) || 1, bb = parseFloat(el.style.getPropertyValue("--bbot")) || 1;
-    const fs = B.footer ? Math.min(45, B.footer.size) : 0;
+    const under = B.footer_pos !== "bottom", ftr = $("bftr");
+    if (under && ftr.parentElement !== $("bmain")) $("bmain").insertBefore(ftr, $("bdots"));
+    if (!under && ftr.parentElement !== el) el.appendChild(ftr);
+    const fs = B.footer && !under ? Math.min(45, B.footer.size) : 0;
     el.style.setProperty("--bpb", Math.max(T + 6, fs ? bb + fs + 2.5 : bb) + "vh");
     ["left", "center", "right"].forEach(a => el.classList.toggle("al-" + a, B.align === a));
     this.img("bhdr", B.header, B.header_color, this.mode_ === "frame" ? 2 : 1);   // alone in the middle: twice the size
-    this.img("bftr", B.footer, B.footer_color, 1);
+    this.img("bftr", B.footer, footerColor(B), 1);
   },
   img(id, info, color, k) {
     const el = $(id);
@@ -683,7 +774,7 @@ const Board = {
     const now = this.look(this.prev === undefined ? this.idx : this.prev), next = this.look();
     const sig = (i, c) => JSON.stringify([i && (i.v || i.src), i && i.size, c]);
     const hdr = sig(now.header, now.header_color) !== sig(next.header, next.header_color);
-    const ftr = sig(now.footer, now.footer_color) !== sig(next.footer, next.footer_color);
+    const ftr = sig(now.footer, footerColor(now)) !== sig(next.footer, footerColor(next)) || now.footer_pos !== next.footer_pos;
     el.classList.add("out");
     $("bhdr").classList.toggle("out", hdr); $("bftr").classList.toggle("out", ftr);
     const fill = S.background === "solid" || (S.background === "board" && this.mode_ !== "photos");
