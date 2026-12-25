@@ -34,6 +34,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     ents += [SaveTemplateButton(mgr, TEMPLATES_KEY, "template_save", "Template save", False),
              SaveTemplateButton(mgr, TEMPLATES_KEY, "template_save_as_new", "Template save as new", True)]
     ents += [EditorButton(mgr, EDITOR_KEY, f, n, i) for f, n, i in EDITOR_BUTTONS]
+    ents += [SwapColorsButton(mgr, k, "board_colors_swap", "Background colors swap") for k in (EDITOR_KEY, TEMPLATES_KEY)]
+    ents.append(DiscardTemplateButton(mgr, TEMPLATES_KEY, "template_discard", "Template discard changes"))
+    if mgr.dashboard_pairing:
+        ents += [EditorButton(mgr, EDITOR_KEY, "pair_tablet", "Pair tablet", "mdi:link-variant-plus"),
+                 EditorButton(mgr, EDITOR_KEY, "pair_clear", "Pairing clear requests", "mdi:playlist-remove")]
     add(ents)
 
     # Reset buttons follow the changed settings
@@ -154,6 +159,8 @@ class UnpairButton(ScreensaverEntity, ButtonEntity):
 EDITOR_BUTTONS = [("editor_save", "Save", "mdi:content-save"),
                   ("editor_discard", "Discard changes", "mdi:undo-variant"),
                   ("editor_reset", "Reset to default", "mdi:restore"),
+                  ("editor_add", "Add screensaver", "mdi:tablet-dashboard"),
+                  ("editor_save_as_new", "Save as new screensaver", "mdi:content-save-plus"),
                   ("editor_photo_next", "Photo next", "mdi:skip-next"),
                   ("editor_page_reload", "Page reload", "mdi:refresh")]
 
@@ -183,7 +190,39 @@ class EditorButton(ScreensaverEntity, ButtonEntity):
             if mgr.ed_key == DEFAULT_KEY:
                 raise ServiceValidationError("The Default has nothing to reset: pick a screensaver first.")
             mgr.editor_reset()
+        elif self.field in ("editor_add", "editor_save_as_new"):
+            try:
+                mgr.add_screensaver(copy=self.field == "editor_save_as_new")
+            except ValueError as err:
+                raise ServiceValidationError(str(err)) from err
+        elif self.field == "pair_tablet":
+            try:
+                mgr.dashboard_pair()
+            except ValueError as err:
+                raise ServiceValidationError(str(err)) from err
+        elif self.field == "pair_clear":
+            mgr.clear_pairing_requests()
         elif self.field == "editor_photo_next":
             mgr.bump(mgr.ed_key, "next")
         elif self.field == "editor_page_reload":
             mgr.bump(mgr.ed_key, "reload")
+
+
+class SwapColorsButton(ScreensaverEntity, ButtonEntity):
+    """Background colors swap (Screensaver Editor, Message Templates): Color 1 and Color 2 trade places, so the
+    gradient flips. A draft change like the others: it waits for Save."""
+    _attr_icon = "mdi:swap-horizontal"
+
+    async def async_press(self) -> None:
+        try:
+            self.mgr.swap_colors(self.key)
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from err
+
+
+class DiscardTemplateButton(ScreensaverEntity, ButtonEntity):
+    """Template discard changes (Message Templates): back to the template's saved look (New: starts over)."""
+    _attr_icon = "mdi:undo-variant"
+
+    async def async_press(self) -> None:
+        self.mgr.pick_draft_again()

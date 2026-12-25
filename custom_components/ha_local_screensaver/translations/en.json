@@ -64,9 +64,10 @@
       },
       "access": {
         "title": "Access",
-        "description": "Open: any device on your home network can open a screensaver; its address picks which one (?screensaver=gallery_1). Pairing: every tablet uses the plain address, shows a 6-digit code the first time, and you approve it under Pair a tablet, where you name it and pick its screensaver. It then stays paired until you press its Pairing unpair button. Both only work on the home network, never from outside.",
+        "description": "Open: any device on your home network can open a screensaver; its address picks which one (?screensaver=gallery_1). Pairing: every tablet uses the plain address, shows a 6-digit code the first time, and you approve it under Pair a tablet, where you name it and pick its screensaver. It then stays paired until you press its Pairing unpair button. Both only work on the home network, never from outside.\n\nPair from the dashboard: with Pairing, anyone who can see the Screensaver Editor on a dashboard can pair a tablet there (type the code shown on the tablet, a name and its screensaver, then Pair tablet). Off: only here, under Pair a tablet. Unpairing stays here and on the Tablet devices.",
         "data": {
-          "access": "Access"
+          "access": "Access",
+          "dashboard_pairing": "Pair from the dashboard (Screensaver Editor)"
         }
       },
       "pair_tablet": {

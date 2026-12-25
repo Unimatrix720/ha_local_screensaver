@@ -12,6 +12,7 @@ import copy
 import base64
 import hashlib
 import hmac
+import io
 import json
 import logging
 import os
@@ -99,6 +100,13 @@ from .const import (
     EDITOR_KEY,
     LIVE_FIELDS,
     EXPORT_SKIP,
+    OLD_DIAGONAL,
+    OPT_DASHBOARD_PAIRING,
+    PAIR_FAIL_MAX,
+    PAIR_FAIL_PAUSE,
+    BOARD_STYLE,
+    NEW_NAME_MAX,
+    SAMPLE_COUNT,
     WIZARD_PREVIEW_SECONDS,
     LOGO_HEADER,
     STARTER_TEMPLATES,
@@ -265,6 +273,12 @@ class ScreensaverManager:
         self.ed_token = secrets.token_urlsafe(12)    # Screensaver preview link (changes when HA restarts)
         self.ed_show: dict | None = None             # {"key", "until"}: that screensaver's tablets show the editor's draft
         self._ed_show_unsub: Callable[[], None] | None = None
+        self.pair_form = {"code": "", "name": "", "screensaver": DEFAULT_KEY}   # dashboard pairing (0.5.7)
+        self.pair_fails: list[float] = []
+        self.pair_note = hass.data.get(DOMAIN, {}).pop("pair_note", "")   # result of the last dashboard pairing
+        self.ed_new_name = ""                        # New screensaver name (Add screensaver / Save as new screensaver)
+        # Sample messages for the editor's previews: [{"text", "sub", "template"}] (0.5.7)
+        self.samples: list[dict] = [{"text": "", "sub": "", "template": ""} for _ in range(SAMPLE_COUNT)]
 
     # ---------------- setup ----------------
     @property
@@ -320,6 +334,9 @@ class ScreensaverManager:
             for old in RETIRED_SETTINGS:
                 s.pop(old, None)
         self._migrate_weather_card()
+        for s in [self.default, *self.screens.values()]:      # 0.5.7: Message rotate tops out at 1 minute
+            if isinstance(s.get("message_rotate"), (int, float)) and s["message_rotate"] > 60:
+                s["message_rotate"] = 60
         self._migrate_message_board()
         self.install.update({k: v for k, v in data.get("install", {}).items() if k in INSTALL_SETTINGS})
         self.migrated_alarm_panel = self._migrate_alarm_setting()
@@ -331,6 +348,13 @@ class ScreensaverManager:
         self.templates = {k: v for k, v in data.get("templates", {}).items() if isinstance(v, dict) and v.get("name")}
         self.starter_copied = list(data.get("starter_copied", []))
         self.starter_templates = list(data.get("starter_templates", []))
+        for i, smp in enumerate(data.get("samples", [])[:SAMPLE_COUNT]):
+            if isinstance(smp, dict):
+                self.samples[i].update({k: str(smp.get(k) or "") for k in ("text", "sub", "template")})
+        self._migrate_diagonal()
+        pick = self.hass.data.get(DOMAIN, {}).pop("editor_pick", None)   # a screensaver just added from the editor
+        if pick in self.screensavers:
+            self.ed_key = pick
         self.rename_ids_051 = bool(data) and data.get("layout", 1) < 6   # 0.5.1: header/footer IDs (once)
         await self._add_starter_templates()
         self.new_draft()
@@ -840,7 +864,8 @@ class ScreensaverManager:
         return {"schema": SCHEMA, "layout": LAYOUT, "default": self.default, "screens": self.screens,
                 "known_calendars": self.known_calendars, "install": self.install, "offline": self.offline,
                 "seen_once": sorted(self.seen_once), "templates": self.templates,
-                "starter_copied": self.starter_copied, "starter_templates": self.starter_templates}
+                "starter_copied": self.starter_copied, "starter_templates": self.starter_templates,
+                "samples": self.samples}
 
     def _migrate_alarm_setting(self) -> str | None:
         """0.3.0 kept an 'alarm_entity' per device. 0.3.1 has one panel in Configure plus a Show alarm switch.
@@ -878,10 +903,14 @@ class ScreensaverManager:
 
     def _drop_expired(self) -> None:
         now = time.monotonic()
+        dropped = False
         for pid in [p for p, r in self.pending.items() if r["expires"] < now]:
             self.pending.pop(pid, None)
+            dropped = True
         if not self.pending_list():
             persistent_notification.async_dismiss(self.hass, "ha_local_screensaver_pair")
+        if dropped:
+            self._notify(EDITOR_KEY)
 
     @callback
     def pair_start(self, ip: str) -> dict:
@@ -911,7 +940,44 @@ class ScreensaverManager:
             title="A tablet wants to pair",
             notification_id="ha_local_screensaver_pair",
         )
+        self._notify(EDITOR_KEY)                          # Pairing waiting (Screensaver Editor)
         return {"id": pid, "code": code}
+
+    @property
+    def dashboard_pairing(self) -> bool:
+        return self.access == ACCESS_PAIRING and bool(self.entry.options.get(OPT_DASHBOARD_PAIRING))
+
+    @callback
+    def dashboard_pair(self) -> str:
+        """Pair tablet (Screensaver Editor): approve the waiting tablet with the typed code, name and screensaver.
+        Raises ValueError saying what's wrong. Too many wrong codes pause it for 5 minutes."""
+        if not self.dashboard_pairing:
+            raise ValueError("Pairing from the dashboard is turned off (Configure > Access).")
+        now = time.monotonic()
+        self.pair_fails = [t for t in self.pair_fails if now - t < PAIR_FAIL_PAUSE]
+        if len(self.pair_fails) >= PAIR_FAIL_MAX:
+            raise ValueError("Too many wrong codes. Wait 5 minutes, then try again.")
+        form = self.pair_form
+        name = re.sub(r"\s+", " ", form["name"]).strip()
+        tid = slugify(name)
+        if not tid:
+            raise ValueError("Type a tablet name (letters or numbers) in Pairing tablet name first.")
+        if tid in self.tablets:
+            raise ValueError(f"There is already a tablet named {self.tablets[tid]['name']}.")
+        if not "".join(ch for ch in form["code"] if ch.isdigit()):
+            raise ValueError("Type the 6-digit code shown on the tablet in Pairing code first.")
+        req = self.approve(form["code"], name, form["screensaver"])
+        if not req:
+            self.pair_fails.append(now)
+            raise ValueError("That code doesn't match a tablet waiting to pair. Check the code on the tablet's screen.")
+        self.pair_fails = []
+        note = (f"Paired Tablet {name} ({req['ip']}) to {self.screen_label(self.screen_for_tablet(tid))}. "
+                "It starts its screensaver in a few seconds.")
+        self.hass.data.setdefault(DOMAIN, {})["pair_note"] = note
+        self.pair_form = {"code": "", "name": "", "screensaver": DEFAULT_KEY}
+        persistent_notification.async_dismiss(self.hass, "ha_local_screensaver_pair")
+        self.hass.config_entries.async_schedule_reload(self.entry.entry_id)    # adds its device
+        return note
 
     def pending_list(self) -> list[dict]:
         return [r for r in self.pending.values() if r["secret"] is None]
@@ -960,6 +1026,7 @@ class ScreensaverManager:
             self.pending.pop(pid, None)
         persistent_notification.async_dismiss(self.hass, "ha_local_screensaver_pair")
         self.check_pair_waiting()
+        self._notify(EDITOR_KEY)
 
     @callback
     def unpair(self, tid: str) -> None:
@@ -1275,7 +1342,8 @@ class ScreensaverManager:
         empty = s.get("board_empty")
         default = {"text": (s.get("board_default") or "").strip(), "sub": (s.get("board_default_content") or "").strip()}
         return {
-            "style": {"Solid": "solid", "Top to bottom": "vertical", "Diagonal": "diagonal"}.get(
+            "style": {"Solid": "solid", "Top to bottom": "vertical", "Diagonal left to right": "diagonal",
+                      "Diagonal right to left": "diagonal2", OLD_DIAGONAL: "diagonal"}.get(
                 s.get("board_style"), "radial"),
             "color": clean_color(s.get("board_color")) or DEFAULT_SETTINGS["board_color"],
             "color2": clean_color(s.get("board_color2")),     # None = off: one color
@@ -1283,7 +1351,7 @@ class ScreensaverManager:
             "content_color": clean_color(s.get("message_color2")),    # None = same as the title
             "size": MESSAGE_SIZE.index(s["message_size"]) if s.get("message_size") in MESSAGE_SIZE else 2,
             "align": (s.get("message_align") if s.get("message_align") in MESSAGE_ALIGN else "Center").lower(),
-            "rotate": max(3, float(s.get("message_rotate") or 10)),
+            "rotate": max(3, min(60, float(s.get("message_rotate") or 10))),
             "empty": {BOARD_EMPTY[0]: "photos", BOARD_EMPTY[2]: "default"}.get(empty, "frame"),
             "default": default if (default["text"] or default["sub"]) else None,
             "header": self._page_image(s, "header"),
@@ -1327,6 +1395,12 @@ class ScreensaverManager:
             base = self.effective(DEFAULT_KEY)
             self.draft = {"id": None, "name": "", **{f: base[f] for f in LOOK_FIELDS}}
         self._notify(TEMPLATES_KEY)
+
+    @callback
+    def pick_draft_again(self) -> None:
+        """Template discard changes: the saved look again (or a fresh New)."""
+        self.new_draft(self.draft.get("id"))
+        self._refresh_images()
 
     @callback
     def pick_draft(self, option: str) -> None:
@@ -1613,6 +1687,114 @@ class ScreensaverManager:
     def editor_token_ok(self, token: str | None) -> bool:
         return bool(token) and hmac.compare_digest(token, self.ed_token)
 
+    # ---------------- 0.5.7: new screensavers from the editor, color swap, sample messages, uploads ----------------
+    def _migrate_diagonal(self) -> None:
+        """Diagonal became Diagonal left to right (0.5.7 adds Diagonal right to left)."""
+        for d in [self.default, *self.screens.values(), *self.templates.values()]:
+            if d.get("board_style") == OLD_DIAGONAL:
+                d["board_style"] = BOARD_STYLE[3]
+
+    def check_new_name(self, name: str) -> tuple[str, str]:
+        """(clean name, slug) for a new screensaver, or a ValueError saying why it can't be used (same rules as
+        Configure > Add screensaver)."""
+        name = re.sub(r"\s+", " ", name or "").strip()[:NEW_NAME_MAX]
+        slug = slugify(name)
+        if not slug or slug == DEFAULT_KEY:
+            raise ValueError("Type a name with letters or numbers in New screensaver name first.")
+        if slug in self.screensavers:
+            raise ValueError(f"There is already a screensaver named {self.screensavers[slug]}.")
+        return name, slug
+
+    @callback
+    def add_screensaver(self, copy: bool) -> str:
+        """Add screensaver (follows the Default) or Save as new screensaver (a copy of what's in the editor, unsaved
+        changes included; the screensaver being edited isn't changed). The integration reloads to make the device;
+        the editor opens the new one. Raises ValueError for a missing or taken name."""
+        name, slug = self.check_new_name(self.ed_new_name)
+        own: dict = {}
+        if copy:
+            draft, base = self.effective(EDITOR_KEY), self.effective(DEFAULT_KEY)
+            own = {f: draft[f] for f in SETTING_NAMES if f not in NOT_FOLLOWED and draft.get(f) != base.get(f)}
+        self.screens[slug] = own
+        self.ed_edits, self.ed_new_name, self.ed_note = {}, "", ""
+        self._save()
+        self.hass.data.setdefault(DOMAIN, {})["editor_pick"] = slug
+        opts = dict(self.entry.options)
+        opts[OPT_SCREENSAVERS] = {**self.screensavers, slug: name}
+        self.hass.config_entries.async_update_entry(self.entry, options=opts)   # reloads the integration
+        return name
+
+    @callback
+    def swap_colors(self, key: str) -> None:
+        """Background colors swap (Screensaver Editor, Message Templates): Color 1 and Color 2 trade places."""
+        s = self.effective(key)
+        c1, c2 = s.get("board_color") or "", s.get("board_color2") or ""
+        if not c2:
+            raise ValueError("Background color 2 is off: there's only one color. Turn Color 2 on first.")
+        self.set(key, "board_color", c2)
+        self.set(key, "board_color2", c1)
+
+    @callback
+    def set_sample(self, i: int, field: str, value: str) -> None:
+        self.samples[i][field] = value
+        self._save()
+        self._notify(EDITOR_KEY)
+
+    def sample_messages(self) -> list[dict] | None:
+        """The sample messages (with their templates' looks) for the editor's previews, or None if none are typed."""
+        out = []
+        for smp in self.samples:
+            if not (smp["text"].strip() or smp["sub"].strip()):
+                continue
+            msg = {"text": smp["text"].strip(), "sub": smp["sub"].strip()}
+            if smp["template"] in self.templates:
+                msg["look"] = self.page_board(self.look(EDITOR_KEY, smp["template"]))
+            out.append(msg)
+        return out or None
+
+    async def async_upload(self, kind: str, filename: str, blob: bytes) -> str:
+        """Save an uploaded logo (Screensaver Logos) or header/footer image (Screensaver Images) and return the name
+        it got (a taken name gets " (2)"; nothing is replaced). Raises ValueError if it isn't a usable picture."""
+        name = transfer.safe_image_name(filename)
+        if not name:
+            raise ValueError("Pick a PNG, SVG, JPG, WebP or GIF file (a plain file name).")
+        if not blob or len(blob) > transfer.MAX_IMAGE:
+            raise ValueError(f"That file is too big (up to {transfer.MAX_IMAGE // (1024 * 1024)} MB).")
+        root = self._media_root()
+        if not root:
+            raise ValueError("Home Assistant's media folder isn't available.")
+        folder = LOGO_FOLDER if kind == "logo" else IMAGES_FOLDER
+
+        def write() -> str:
+            ext = os.path.splitext(name)[1].lower()
+            if ext == ".svg":
+                head = blob[:2000].lstrip().lower()
+                if not (head.startswith(b"<svg") or head.startswith(b"<?xml")) or b"<svg" not in blob[:20000].lower():
+                    raise ValueError("That isn't an SVG picture.")
+            else:
+                from PIL import Image                 # noqa: PLC0415 - checked only on upload
+                try:
+                    with Image.open(io.BytesIO(blob)) as im:
+                        im.verify()
+                except Exception as err:  # noqa: BLE001
+                    raise ValueError("That file isn't a picture that can be read.") from err
+            os.makedirs(os.path.join(root, folder), exist_ok=True)
+            stem, ext2 = os.path.splitext(name)
+            final, n = name, 2
+            while os.path.exists(os.path.join(root, folder, final)):
+                final = f"{stem} ({n}){ext2}"
+                n += 1
+            with open(os.path.join(root, folder, final), "wb") as f:
+                f.write(blob)
+            return final
+        final = await self.hass.async_add_executor_job(write)
+        if kind == "logo":
+            self.logo_files = sorted({*self.logo_files, final}, key=str.lower)
+        else:
+            self.image_files = sorted({*self.image_files, final}, key=str.lower)
+        self._notify_all()
+        return final
+
     # ---------------- Screensaver export / import (0.5.6) ----------------
     async def async_export_screensaver(self, key: str) -> dict:
         """A screensaver's look and layout as a file's data (the editor's draft for EDITOR_KEY). Its logo, its
@@ -1811,6 +1993,8 @@ class ScreensaverManager:
         """Messages showing right now: the screensaver's own (text, then calendar), then the Default's."""
         if self.get(key, "message_position") == NOT_SHOWN and self.get(key, "background") != MESSAGE_BOARD:
             return []
+        if key == EDITOR_KEY and (samples := self.sample_messages()):
+            return samples                       # the editor's previews rotate the sample messages
         now = dt_util.utcnow()
         out: list[dict] = []
         edits_default = key == EDITOR_KEY and self.ed_key == DEFAULT_KEY

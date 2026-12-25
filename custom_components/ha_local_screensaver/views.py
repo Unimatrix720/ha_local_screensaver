@@ -21,7 +21,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.network import is_cloud_connection
 from homeassistant.util.network import is_local
 
-from .const import ACCESS_PAIRING, COOKIE_MAX_AGE, DEFAULT_KEY, DOMAIN, EDITOR_KEY, MESSAGE_FONTS, VERSION
+from .const import ACCESS_PAIRING, COOKIE_MAX_AGE, DEFAULT_KEY, DOMAIN, EDITOR_KEY, TEMPLATES_KEY, UPLOAD_KINDS, MESSAGE_FONTS, VERSION
 from . import transfer
 from .manager import DataUnavailable, tablet_key
 
@@ -438,6 +438,39 @@ class ScreensaverImportView(_Base):
                                  headers=NO_STORE)
 
 
+class UploadView(_Base):
+    """Upload a logo or a header/footer image from a preview page (0.5.7): ?kind=logo|header|footer&name=<file>
+    with the Screensaver Editor's token (?editor=) or the Message Templates editor's (?token=). The picture is saved
+    in the Logos / Images folder (a taken name gets " (2)") and picked in that editor's draft (unsaved).
+    Home network only."""
+    url = "/api/ha_local_screensaver/upload"
+    name = "api:ha_local_screensaver:upload"
+
+    async def post(self, request: web.Request) -> web.Response:
+        if not _local_only(self.hass, request):
+            return web.Response(status=404)
+        mgr = _manager(self.hass)
+        q = request.query
+        kind = q.get("kind", "")
+        if mgr and mgr.editor_token_ok(q.get("editor")):
+            key = EDITOR_KEY
+        elif mgr and q.get("token") and hmac.compare_digest(q.get("token", ""), mgr.draft_token):
+            key = TEMPLATES_KEY
+        else:
+            return web.json_response({"error": "expired"}, status=404, headers=NO_STORE)
+        if kind not in UPLOAD_KINDS or (kind == "logo" and key != EDITOR_KEY):
+            return web.json_response({"error": "Pick logo, header or footer."}, status=400, headers=NO_STORE)
+        if (request.content_length or 0) > transfer.MAX_IMAGE:
+            return web.json_response({"error": "That file is too big (up to 8 MB)."}, status=413, headers=NO_STORE)
+        try:
+            saved = await mgr.async_upload(kind, q.get("name", ""), await request.read())
+        except ValueError as err:
+            return web.json_response({"error": str(err)}, status=400, headers=NO_STORE)
+        field = {"logo": "logo_file", "header": "header_file", "footer": "footer_file"}[kind]
+        mgr.set(key, field, saved)
+        return web.json_response({"saved": saved, "renamed": saved != q.get("name"), "kind": kind}, headers=NO_STORE)
+
+
 ALL_VIEWS = [PageView, ConfigView, ByeView, PhotosView, PhotoView, SyncView, LogoView, ImageView, FontView, AgendaView,
              WeatherView, PairStartView, PairStatusView, PreviewView,
-             TemplateExportView, TemplateImportView, ScreensaverExportView, ScreensaverImportView]
+             TemplateExportView, TemplateImportView, ScreensaverExportView, ScreensaverImportView, UploadView]

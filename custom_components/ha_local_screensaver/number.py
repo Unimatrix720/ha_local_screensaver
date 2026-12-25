@@ -21,7 +21,7 @@ NUMBERS = [
     ("photo_corner_radius", "Photo corner radius", 0, PHOTO_LOOK_MAX, 0.5, PERCENTAGE, NumberMode.SLIDER,
      "mdi:rounded-corner"),
     ("logo_size", "Logo size", 3, 20, 0.5, PERCENTAGE, NumberMode.SLIDER, "mdi:resize"),
-    ("message_rotate", "Message rotate", 3, 120, 1, UnitOfTime.SECONDS, NumberMode.BOX, "mdi:rotate-right"),
+    ("message_rotate", "Message rotate", 3, 60, 1, UnitOfTime.SECONDS, NumberMode.SLIDER, "mdi:rotate-right"),
     ("message_height", "Message height", 0, 100, 1, None, NumberMode.SLIDER, "mdi:arrow-up-down"),
     ("message_fade", "Message fade", 0, 3, 0.1, UnitOfTime.SECONDS, NumberMode.SLIDER, "mdi:transition"),
     ("header_size", "Message image 1 header size", 3, 40, 0.5, PERCENTAGE, NumberMode.SLIDER, "mdi:arrow-expand-vertical"),
@@ -34,9 +34,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     add([SettingNumber(mgr, key, *n) for key in screen_keys(mgr) + [EDITOR_KEY] for n in NUMBERS]
         + [SettingNumber(mgr, TEMPLATES_KEY, *n) for n in NUMBERS if n[0] in ("header_size", "footer_size",
                                                                                "message_height")]
-        + [OfflineAfter(mgr, key, "offline_after", "Offline repair after") for key in mgr.viewer_keys()]
-        + ([EditorOfflineAfter(mgr, EDITOR_KEY, "offline_after", "Offline repair after")]
-           if mgr.access != "pairing" else []))
+        + [OfflineAfter(mgr, key, "offline_after", "Offline repair after") for key in mgr.viewer_keys()])
 
 
 class SettingNumber(ScreensaverEntity, NumberEntity):
@@ -80,20 +78,3 @@ class OfflineAfter(ScreensaverEntity, NumberEntity):
     async def async_set_native_value(self, value: float) -> None:
         self.mgr.set_offline(self.key, int(value))
 
-
-class EditorOfflineAfter(OfflineAfter):
-    """Offline repair after, for the screensaver picked on the Screensaver Editor (Open mode; not the Default).
-    Changes right away (not part of Editor save)."""
-
-    @property
-    def available(self) -> bool:
-        return self.mgr.ed_key in self.mgr.viewer_keys()
-
-    @property
-    def native_value(self) -> float | None:
-        return self.mgr.offline_minutes(self.mgr.ed_key) if self.available else None
-
-    async def async_set_native_value(self, value: float) -> None:
-        if self.available:
-            self.mgr.set_offline(self.mgr.ed_key, int(value))
-            self.mgr._notify(EDITOR_KEY)

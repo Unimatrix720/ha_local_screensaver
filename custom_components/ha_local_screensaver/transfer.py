@@ -87,6 +87,8 @@ def clean_look(t: dict) -> dict:
     for f in LOOK_FIELDS:
         v, d = t.get(f, DEFAULT_SETTINGS[f]), DEFAULT_SETTINGS[f]
         if f in CHOICES:
+            if f == "board_style" and v == "Diagonal":
+                v = "Diagonal left to right"          # files from before 0.5.7
             v = v if v in CHOICES[f] else d
         elif f in COLORS:
             v = str(v or "").lower()
@@ -202,7 +204,7 @@ SS_CHOICES = {
 }
 SS_NUMBERS = {"photo_interval": (10, 600), "card_width": (20, 50), "agenda_days": (1, 14),
               "photo_edge_fade": (0, PHOTO_LOOK_MAX), "photo_corner_radius": (0, PHOTO_LOOK_MAX),
-              "logo_size": (3, 20), "message_rotate": (3, 120), "message_fade": (0, 3)}
+              "logo_size": (3, 20), "message_rotate": (3, 60), "message_fade": (0, 3)}
 SS_BOOLS = ("clock_24h", "clock_weather", "photo_sync")
 SS_TEXT = {"controls_text": CONTROLS_TEXT_MAX, "board_default": MESSAGE_MAX, "board_default_content": MESSAGE_MAX}
 SS_FIELDS = tuple(f for f in DEFAULT_SETTINGS if f not in EXPORT_SKIP)

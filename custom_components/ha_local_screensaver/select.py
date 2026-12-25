@@ -9,7 +9,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import (EDITOR_KEY, FOOTER_POSITION, MESSAGE_CARD, LOGO_HEADER, SCREENSAVER_LOGO, NEW_TEMPLATE, NO_TEMPLATE, PREVIEW_OFF, TEMPLATES_KEY, BACKGROUND, BOARD_EMPTY, BOARD_STYLE, CALENDAR_STYLE, CARD_LOOK, CARD_SIDE, CLOCK_STYLE, DEFAULT_KEY,
+from .const import (EDITOR_KEY, SAMPLE_COUNT, FOOTER_POSITION, MESSAGE_CARD, LOGO_HEADER, SCREENSAVER_LOGO, NEW_TEMPLATE, NO_TEMPLATE, PREVIEW_OFF, TEMPLATES_KEY, BACKGROUND, BOARD_EMPTY, BOARD_STYLE, CALENDAR_STYLE, CARD_LOOK, CARD_SIDE, CLOCK_STYLE, DEFAULT_KEY,
                     IMAGES_FOLDER, LOGO_BACKING, MESSAGE_ALIGN, MESSAGE_FONTS, MESSAGE_SIZE, NO_CALENDAR, NO_WEATHER,
                     NOT_SHOWN, PHOTO_ORDER, POSITIONS, SAME_AS_TITLE, STACK_NUMBERS, TABLET_PREFIX, WEATHER_CARD)
 import os
@@ -59,6 +59,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
         ents.append(TemplateSelect(mgr, key, "message_template", "Message template"))
     ents += [EditorPickSelect(mgr, EDITOR_KEY, "editor_screensaver", "Screensaver"),
              EditorPreviewOnSelect(mgr, EDITOR_KEY, "editor_preview_on", "Preview on")]
+    ents += [SampleTemplateSelect(mgr, EDITOR_KEY, i) for i in range(SAMPLE_COUNT)]
+    if mgr.dashboard_pairing:
+        ents.append(PairScreensaverSelect(mgr, EDITOR_KEY, "pair_screensaver", "Pairing screensaver"))
     ents += [TabletScreensaverSelect(mgr, key, "screensaver", "Screensaver") for key in tablet_keys(mgr)]
     # The Message templates device (dashboard editor for managers): the template being edited, its look, preview
     t = TEMPLATES_KEY
@@ -360,3 +363,38 @@ class EditorPreviewOnSelect(EditorPickSelect):
 
     async def async_select_option(self, option: str) -> None:
         self.mgr.set_editor_show(self._labels().get(option))
+
+
+class SampleTemplateSelect(ScreensaverEntity, SelectEntity):
+    """Sample 1-3 template (Screensaver Editor): the template that sample message shows with (None = the
+    screensaver's own look), like a calendar event's template line."""
+    _attr_icon = "mdi:palette-swatch-variant"
+
+    def __init__(self, mgr, key, index: int) -> None:
+        super().__init__(mgr, key, f"sample_{index + 1}_template", f"Sample {index + 1} template")
+        self.index = index
+
+    @property
+    def options(self) -> list[str]:
+        return [NO_TEMPLATE] + self.mgr.template_names()
+
+    @property
+    def current_option(self) -> str | None:
+        t = self.mgr.templates.get(self.mgr.samples[self.index]["template"])
+        return t["name"] if t else NO_TEMPLATE
+
+    async def async_select_option(self, option: str) -> None:
+        self.mgr.set_sample(self.index, "template", self.mgr.template_id(option) or "")
+
+
+class PairScreensaverSelect(EditorPickSelect):
+    """Pairing screensaver (Screensaver Editor): the screensaver the tablet being paired shows."""
+    _attr_icon = "mdi:monitor-shimmer"
+
+    @property
+    def current_option(self) -> str | None:
+        return self.mgr.screen_label(self.mgr.pair_form["screensaver"])
+
+    async def async_select_option(self, option: str) -> None:
+        self.mgr.pair_form["screensaver"] = self._labels().get(option, DEFAULT_KEY)
+        self.mgr._notify(self.key)

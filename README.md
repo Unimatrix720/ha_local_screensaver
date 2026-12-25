@@ -184,6 +184,8 @@ A non-admin manager can't open Configure, so the **Message Templates** device ha
 - **Template name**, and the look: Background color 1 / 2, Background style, Message color 1 title / 2 content, Message font 1 title / 2 content, Message size, Message align, Message image 1 header / 2 footer with their size and color.
 - **Template preview link** (sensor; also in its `url` attribute): open it in a browser on the home network (the manager's computer) to see the template being edited with a sample message. It follows the changes live. The link changes when Home Assistant restarts.
 - **Template preview on**: pick a screensaver and its tablets show the template being edited for 2 minutes, then go back by themselves.
+- **Template discard changes** goes back to the template's saved look. **Background colors swap** trades Color 1 and Color 2.
+- On the Template preview link page, **Upload header** / **Upload footer** save a picture into Screensaver Images and pick it in the template being edited.
 - **Template save** keeps the changes (a new template when Template is New). **Template save as new** makes a copy under a new Template name. Nothing changes on any screen until a save.
 - There is **no delete** on the dashboard: templates are removed only in Configure.
 
@@ -238,8 +240,13 @@ One device for a dashboard that edits **any** screensaver, so a dashboard doesn'
 - **Discard changes** goes back to what's saved. **Reset to default** makes the screensaver follow the Default for everything (its message stays; not on the Default).
 - **Status**: Saved or Unsaved changes. Attributes: `screensaver`, `unsaved` (what isn't saved), `own` (settings the screensaver has as its own), `follows_default` (how many follow the Default), `note` (e.g. unsaved changes thrown away when you picked another screensaver).
 - **Preview on**: a screensaver whose tablets show the unsaved changes for 2 minutes, then go back by themselves.
-- **Preview link**: open it on a computer on the home network. It shows the screensaver with your unsaved changes (photos, calendar, weather and all) and follows the editor live. At the top: **Download settings** and **Import settings**.
-- **Photo next**, **Page reload** and **Offline repair after** (Open mode, not the Default) act on the picked screensaver right away.
+- **Preview link**: open it on a computer on the home network. It shows the screensaver with your unsaved changes (photos, calendar, weather and all) and follows the editor live. At the bottom center: **Download settings** and **Import settings**.
+- **Photo next** and **Page reload** act on the picked screensaver's tablets right away (on the Default: every tablet).
+- **New screensaver name** + **Add screensaver** (follows the Default) or **Save as new screensaver** (a copy of what's in the editor, unsaved changes included). The integration reloads for a few seconds and the editor opens the new one. Removing a screensaver stays in Configure.
+- **Pairing** (Pairing mode, with **Pair from the dashboard** on in Configure > Access): **Pairing waiting** shows how many tablets show a code (and their addresses, never the codes). Type the code from the tablet in **Pairing code**, a **Pairing tablet name** and its **Pairing screensaver**, then **Pair tablet**. Five wrong codes pause it for 5 minutes. **Pairing clear requests** clears old codes. Unpairing stays admin-only.
+- **Sample 1–3 title / content / template**: sample messages the previews rotate through instead of the real ones, each with its own template (like a calendar event's). Never shown on the screens.
+- **Background colors swap**: Color 1 and Color 2 trade places (a draft change; waits for Save).
+- **Upload logo / header / footer** on the preview page: the picture goes into Screensaver Logos or Screensaver Images (a taken name gets " (2)") and is picked in the draft.
 
 [![Screensaver Editor preview page](docs/screens/editor_preview.jpg)](docs/screens/editor_preview.jpg)
 
@@ -354,7 +361,7 @@ Change it under **Configure → Access**.
 | Controls text | Default, screensavers | What the button says (up to 40 characters). Empty = "*Screensaver name* Controls" ("Room Controls" on the Default) |
 | Background color 1 | Default, screensavers | Color wheel (a light). The board's / solid color's main color, default `#1f3350`. Always on |
 | Background color 2 | Default, screensavers | Color wheel (a light). On: gradients go from color 1 to this; off (default): one color |
-| Background style | Default, screensavers | Radial (default), Top to bottom, Diagonal or Solid |
+| Background style | Default, screensavers | Radial (default), Top to bottom, Diagonal left to right, Diagonal right to left or Solid |
 | Logo position | Default, screensavers | Not shown (default), Bottom of cards (under the stack, at the screen's outer edge), or 1–7 |
 | Logo size | Default, screensavers | Height of the logo, 3–20 % of the screen (default 7 %). Never stretched |
 | Logo source | Default, screensavers | None, or an image in `/media/Screensaver Logos`. Attributes `found` and `error` (why a logo can't be shown) |
@@ -369,7 +376,7 @@ Change it under **Configure → Access**.
 | Message image 1 header size / Message image 2 footer size | Default, screensavers | Height, % of the screen (footer 6 %, header 12 % by default) |
 | Message position | Default, screensavers | Not shown or 1–7 (default 3). The card only shows while a message is active |
 | Message card style | Default, screensavers | **List** (default: all current messages in the card) or **Rotate**: a small Message board in the card (fixed 3:2 shape), one message at a time with its template's look (a calendar event's template, else the screensaver's Message template or own look), using Message rotate and Message fade |
-| Message rotate | Default, screensavers | Seconds each message shows when several are active (3–120, default 10) |
+| Message rotate | Default, screensavers | Seconds each message shows when several are active (3–60, default 10; a slider) |
 | Message height | Default, screensavers, Message Templates | Where the title sits, 0 (as low as fits) to 100 (as high as fits). Default 47: the bottom of the title just under the screen's middle. The header sits above the title and the content below it, so the title stays put with or without content, header or footer |
 | Message fade | Default, screensavers | Seconds to fade between messages, 0–3 in 0.1 steps (default 0.8; 0 = instant). The background crossfades and the header, footer and message fade out and in; the board also fades in and out when messages start and end |
 | Message size | Default, screensavers | Small, Medium, Large (default) or Extra large; long messages shrink to fit |

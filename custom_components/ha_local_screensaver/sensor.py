@@ -43,6 +43,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     ents += [EditorStatus(mgr, EDITOR_KEY, "editor_status", "Status"),
              EditorPreviewLink(mgr, EDITOR_KEY, "editor_preview_link", "Preview link"),
              PhotoCount(mgr, EDITOR_KEY, "photo_count", "Photo count")]
+    if mgr.dashboard_pairing:
+        ents.append(PairWaiting(mgr, EDITOR_KEY, "pair_waiting", "Pairing waiting"))
     add(ents)
 
 
@@ -241,3 +243,19 @@ class EditorPreviewLink(ScreensaverEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict:
         return {"url": self._link()}
+
+
+class PairWaiting(ScreensaverEntity, SensorEntity):
+    """Pairing waiting (Screensaver Editor): how many tablets show a pairing code right now. The codes themselves are
+    never shown here: read the code on the tablet, which proves it's the tablet in front of you. Attributes:
+    waiting (the screens' addresses), note (the last pairing done here)."""
+    _attr_icon = "mdi:tablet-cellphone"
+    _attr_native_unit_of_measurement = "tablets"
+
+    @property
+    def native_value(self) -> int:
+        return len(self.mgr.pending_list())
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return {"waiting": [f"a screen at {r['ip']}" for r in self.mgr.pending_list()], "note": self.mgr.pair_note or None}
