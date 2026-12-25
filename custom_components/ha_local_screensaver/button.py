@@ -14,7 +14,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from homeassistant.exceptions import ServiceValidationError
 
-from .const import ACCESS_PAIRING, DEFAULT_KEY, NO_RESET_BUTTON, SETTING_NAMES, TABLET_PREFIX, TEMPLATES_KEY
+from .const import ACCESS_PAIRING, DEFAULT_KEY, NO_RESET_BUTTON, SETTING_NAMES, TABLET_PREFIX, TEMPLATES_KEY, EDITOR_KEY
 from .entity import ScreensaverEntity, screen_keys, tablet_keys
 
 
@@ -33,6 +33,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
         ents.append(ClearRequestsButton(mgr, DEFAULT_KEY, "clear_pair_requests", "Pairing clear requests"))
     ents += [SaveTemplateButton(mgr, TEMPLATES_KEY, "template_save", "Template save", False),
              SaveTemplateButton(mgr, TEMPLATES_KEY, "template_save_as_new", "Template save as new", True)]
+    ents += [EditorButton(mgr, EDITOR_KEY, f, n, i) for f, n, i in EDITOR_BUTTONS]
     add(ents)
 
     # Reset buttons follow the changed settings
@@ -148,3 +149,41 @@ class UnpairButton(ScreensaverEntity, ButtonEntity):
 
     async def async_press(self) -> None:
         self.mgr.unpair(self.key[len(TABLET_PREFIX):])
+
+
+EDITOR_BUTTONS = [("editor_save", "Save", "mdi:content-save"),
+                  ("editor_discard", "Discard changes", "mdi:undo-variant"),
+                  ("editor_reset", "Reset to default", "mdi:restore"),
+                  ("editor_photo_next", "Photo next", "mdi:skip-next"),
+                  ("editor_page_reload", "Page reload", "mdi:refresh")]
+
+
+class EditorButton(ScreensaverEntity, ButtonEntity):
+    """The Screensaver Editor's buttons. Save sends the changes to the screensaver being edited (only the ones
+    changed become its own); Discard reloads its saved settings; Reset to default makes it follow the Default for
+    everything (not on the Default). Photo next and Page reload act on it right away."""
+
+    def __init__(self, mgr, key, field, name, icon) -> None:
+        super().__init__(mgr, key, field, name)
+        self._attr_icon = icon
+
+    @property
+    def available(self) -> bool:
+        if self.field == "editor_reset":
+            return self.mgr.ed_key != DEFAULT_KEY
+        return True
+
+    async def async_press(self) -> None:
+        mgr = self.mgr
+        if self.field == "editor_save":
+            mgr.editor_save()
+        elif self.field == "editor_discard":
+            mgr.editor_discard()
+        elif self.field == "editor_reset":
+            if mgr.ed_key == DEFAULT_KEY:
+                raise ServiceValidationError("The Default has nothing to reset: pick a screensaver first.")
+            mgr.editor_reset()
+        elif self.field == "editor_photo_next":
+            mgr.bump(mgr.ed_key, "next")
+        elif self.field == "editor_page_reload":
+            mgr.bump(mgr.ed_key, "reload")

@@ -226,6 +226,7 @@
   #board.dots > #bftr { bottom: max(var(--bbot, 1vh), 6.5vh); }
   /* Preview link page: Download template / Import template (a manager's computer) */
   body.previewing { cursor: auto; }
+  #pvbar.top { bottom: auto; top: 2.5vh; }   /* Screensaver Editor preview: clear of the controls button */
   #pvbar { position: fixed; left: var(--pad); bottom: 3.5vh; z-index: 9; display: flex; gap: 10px; align-items: center;
     font: 500 14px Roboto, "Segoe UI", sans-serif; }
   #pvbar button, #pvbar a { cursor: pointer; border: 1px solid rgba(255,255,255,.25); background: rgba(14,18,28,.78);
@@ -286,13 +287,14 @@
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.5.5";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.5.6";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const SCREEN = (P.get("screensaver") || P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
 const PREVIEW = P.get("preview") || "";   // a Message template preview link: the template with a sample message
+const EDITOR = P.get("editor") || "";     // a Screensaver Editor preview link: the screensaver with the unsaved changes
 const API = "/api/ha_local_screensaver/";
-const q = extra => "?" + new URLSearchParams(Object.assign(SCREEN ? { screensaver: SCREEN } : {}, extra || {})).toString();
+const q = extra => "?" + new URLSearchParams(Object.assign(SCREEN ? { screensaver: SCREEN } : {}, EDITOR ? { editor: EDITOR } : {}, extra || {})).toString();
 const CAL_COLORS = ["#4f8df7", "#f2b33d", "#58c98a", "#e2679b", "#a98bf5"];
 const $ = id => document.getElementById(id);
 const status = { set(k, msg) { this[k] = msg; $("status").textContent = Object.values(this).filter(v => typeof v === "string" && v).join("  ·  "); } };
@@ -454,6 +456,34 @@ const PreviewBar = {
     } catch (e) { this.say("Can't reach Home Assistant."); }
   },
 };
+/* Screensaver Editor preview link: download the screensaver's settings, or import a file into the editor */
+const EditorBar = {
+  show(ed) {
+    if (!$("pvbar")) {
+      document.body.classList.add("previewing");
+      const bar = document.createElement("div");
+      bar.id = "pvbar"; bar.className = "top";
+      bar.innerHTML = `<a id="pvdl">Download settings</a><button id="pvim">Import settings</button>
+        <input id="pvfile" type="file" accept=".json,application/json,text/plain" hidden><span id="pvmsg"></span>`;
+      document.body.appendChild(bar);
+      $("pvdl").href = API + "screensaver_export?" + new URLSearchParams({ editor: EDITOR });
+      $("pvim").onclick = () => $("pvfile").click();
+      $("pvfile").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) f.text().then(t => this.send(t)); };
+    }
+    status.set("pv", "Preview: " + ed.screensaver + (ed.unsaved ? "  ·  unsaved changes" : ""));
+  },
+  say(t) { $("pvmsg").textContent = t; },
+  async send(text) {
+    try {
+      const r = await fetch(API + "screensaver_import" + q(), { method: "POST", body: text });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { this.say(d.error === "expired" ? "This preview link has expired." : (d.error || "Couldn't import that file.")); return; }
+      this.say(`Loaded "${d.loaded}" into ${d.into} on the Screensaver Editor. Press Save on the dashboard to keep it.` +
+        (d.notes && d.notes.length ? "  " + d.notes.join("  ") : ""));
+      pollSettings();
+    } catch (e) { this.say("Can't reach Home Assistant."); }
+  },
+};
 async function pollPreview() {
   try {
     const r = await fetch(API + "preview?" + new URLSearchParams({ token: PREVIEW }), { cache: "no-store" });
@@ -478,9 +508,10 @@ async function pollSettingsOnce() {
       n = r.settings; c = { reload: r.reload, next: r.next }; ALARM = r.alarm || null; ALARM_ICON = r.alarm_icon || null;
       MESSAGES = r.messages || [];
       status.set("conn", "");
+      if (EDITOR && r.editor) EditorBar.show(r.editor);
     } catch (e) {
       if (e.message === "pair") return;
-      status.set("conn", e.message === "local" ? "This screensaver only works on your home network" : "Can't reach Home Assistant - retrying");
+      status.set("conn", e.message === "local" ? (EDITOR ? "This preview link has expired. Open a new one from Home Assistant." : "This screensaver only works on your home network") : "Can't reach Home Assistant - retrying");
       return;
     }
   }
@@ -1319,7 +1350,7 @@ async function start() {
     return;
   }
   while (!S) { await pollSettings(); if (!S) await new Promise(r => setTimeout(r, 5000)); }
-  setInterval(safe(pollSettings), 5000);
+  setInterval(safe(pollSettings), EDITOR ? 2500 : 5000);     // a preview link follows the editor closely
   await safe(() => Photos.refreshList())();
   if (!S.photo_sync) await safe(() => Photos.show())();
   Photos.schedule();

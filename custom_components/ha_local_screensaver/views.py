@@ -21,7 +21,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.network import is_cloud_connection
 from homeassistant.util.network import is_local
 
-from .const import ACCESS_PAIRING, COOKIE_MAX_AGE, DEFAULT_KEY, DOMAIN, MESSAGE_FONTS, VERSION
+from .const import ACCESS_PAIRING, COOKIE_MAX_AGE, DEFAULT_KEY, DOMAIN, EDITOR_KEY, MESSAGE_FONTS, VERSION
 from . import transfer
 from .manager import DataUnavailable, tablet_key
 
@@ -82,6 +82,10 @@ class _Base(HomeAssistantView):
         mgr = _manager(hass)
         if mgr is None:
             return None, None, None, web.json_response({"error": "not set up"}, status=503, headers=NO_STORE)
+        if "editor" in request.query:                 # Screensaver Editor preview link: the token is the key
+            if not mgr.editor_token_ok(request.query.get("editor")):
+                return None, None, None, web.json_response({"error": "expired"}, status=404, headers=NO_STORE)
+            return hass, mgr, (EDITOR_KEY, None), None
         if mgr.access == ACCESS_PAIRING:
             tid = mgr.tablet_from_cookies(request.cookies)
             if tid is None:
@@ -89,9 +93,11 @@ class _Base(HomeAssistantView):
                     return None, None, None, web.json_response(
                         {"pair": True, "reason": "unpaired"}, status=401, headers=NO_STORE)
                 return hass, mgr, (DEFAULT_KEY, None), None
-            return hass, mgr, (mgr.screen_for_tablet(tid), tablet_key(tid)), None
+            key = mgr.screen_for_tablet(tid)
+            return hass, mgr, (EDITOR_KEY if mgr.editor_showing(key) else key, tablet_key(tid)), None
         key = _screen_in_address(request, mgr)
-        return hass, mgr, (key, key if key != DEFAULT_KEY else None), None
+        # Editor preview on: this screensaver's tablets show the editor's draft (and its photos, calendar...)
+        return hass, mgr, (EDITOR_KEY if mgr.editor_showing(key) else key, key if key != DEFAULT_KEY else None), None
 
 
 class PageView(_Base):
@@ -124,14 +130,25 @@ class ConfigView(_Base):
         key, viewer = who
         mgr.seen(viewer, request.remote)
         settings, messages = mgr.page_settings(key), await mgr.async_messages(key)
-        if mgr.previewing(key):                          # Template preview on: the editor's draft, for 2 minutes
+        real = key                                        # the screensaver itself (counters, its name)
+        if key == EDITOR_KEY:
+            if "editor" in request.query:
+                real = mgr.ed_key                         # the preview link
+            elif viewer and viewer.startswith("tablet:"):
+                real = mgr.screen_for_tablet(viewer[len("tablet:"):])
+            else:
+                real = viewer or DEFAULT_KEY              # Open mode: a screensaver's tablet (Default: no viewer)
+        if mgr.previewing(real) and key != EDITOR_KEY:   # Template preview on: the editor's draft, for 2 minutes
             settings, messages = mgr.preview_config(key, settings)
+        extra = {"editor": {**mgr.editor_status(), "unsaved": bool(mgr.ed_edits)}} if (
+            key == EDITOR_KEY and viewer is None and "editor" in request.query) else {}
         return web.json_response({
             "version": VERSION,
-            "screensaver": key,
+            "screensaver": real,
+            **extra,
             "settings": settings,
-            "reload": mgr.counter(key, viewer, "reload"),
-            "next": mgr.counter(key, viewer, "next"),
+            "reload": mgr.counter(real, viewer, "reload"),
+            "next": mgr.counter(real, viewer, "next"),
             "alarm": (alarm := mgr.alarm_state(key)),
             "alarm_icon": mgr.alarm_icon(key, alarm),
             "messages": messages,
@@ -375,6 +392,52 @@ class TemplateImportView(_Base):
         return web.json_response({"loaded": loaded[0] if loaded else None}, headers=NO_STORE)
 
 
+class ScreensaverExportView(_Base):
+    """Download a screensaver file: the Screensaver Editor's draft (?editor=<preview token>) or a Configure export
+    (?token=<export token>). Home network only."""
+    url = "/api/ha_local_screensaver/screensaver_export"
+    name = "api:ha_local_screensaver:screensaver_export"
+
+    async def get(self, request: web.Request) -> web.Response:
+        if not _local_only(self.hass, request):
+            return web.Response(status=404)
+        mgr = _manager(self.hass)
+        data = None
+        if mgr and mgr.editor_token_ok(request.query.get("editor")):
+            data = await mgr.async_export_screensaver(EDITOR_KEY)
+        elif mgr and (e := mgr.exports.get(request.query.get("token", ""))) and e["until"] > time.monotonic():
+            data = e["data"] if e["data"].get("format") == transfer.SS_FORMAT else None
+        if not data:
+            return web.json_response({"error": "expired"}, status=404, headers=NO_STORE)
+        fname = transfer.screensaver_file_name(data.get("name", ""))
+        return web.Response(text=transfer.to_file(data), content_type="application/json", headers={
+            **NO_STORE, "Content-Disposition": f"attachment; filename*=UTF-8''{quote(fname)}"})
+
+
+class ScreensaverImportView(_Base):
+    """Import a screensaver file or code into the Screensaver Editor (unsaved until Editor save). Only with the
+    editor's preview token; home network only."""
+    url = "/api/ha_local_screensaver/screensaver_import"
+    name = "api:ha_local_screensaver:screensaver_import"
+
+    async def post(self, request: web.Request) -> web.Response:
+        if not _local_only(self.hass, request):
+            return web.Response(status=404)
+        mgr = _manager(self.hass)
+        if not mgr or not mgr.editor_token_ok(request.query.get("editor")):
+            return web.json_response({"error": "expired"}, status=404, headers=NO_STORE)
+        if (request.content_length or 0) > transfer.MAX_TEXT:
+            return web.json_response({"error": "That's too big to be a screensaver file."}, status=413,
+                                     headers=NO_STORE)
+        try:
+            parsed = transfer.parse_screensaver(await request.text())
+        except transfer.TransferError as err:
+            return web.json_response({"error": str(err)}, status=400, headers=NO_STORE)
+        notes = await mgr.async_import_screensaver(parsed, mgr.ed_key, into_editor=True)
+        return web.json_response({"loaded": parsed["name"], "into": mgr.screen_label(mgr.ed_key), "notes": notes},
+                                 headers=NO_STORE)
+
+
 ALL_VIEWS = [PageView, ConfigView, ByeView, PhotosView, PhotoView, SyncView, LogoView, ImageView, FontView, AgendaView,
              WeatherView, PairStartView, PairStatusView, PreviewView,
-             TemplateExportView, TemplateImportView]
+             TemplateExportView, TemplateImportView, ScreensaverExportView, ScreensaverImportView]

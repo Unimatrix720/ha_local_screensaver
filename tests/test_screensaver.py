@@ -383,7 +383,8 @@ async def test_config_flow(hass, media):
 async def test_device_names_and_per_setting_following(hass, media, hass_client_no_auth):
     entry = await _setup(hass, {"calendars": [], "screensavers": {"kitchen": "Kitchen"}, "install_name": "Unimatrix"})
     names = sorted(d.name for d in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id))
-    assert names == ["Default Screensaver Unimatrix", "Message Templates Unimatrix", "Screensaver Kitchen"]
+    assert names == ["Default Screensaver Unimatrix", "Message Templates Unimatrix", "Screensaver Editor Unimatrix",
+                     "Screensaver Kitchen"]
     D, K = "default_screensaver_unimatrix", "screensaver_kitchen"
     assert st(hass, f"switch.{K}_custom_settings") is None                      # gone in 0.4.0
     resets = lambda: sorted(e for e in hass.states.async_entity_ids("button") if e.endswith("_reset") or "reset_all" in e)
@@ -410,7 +411,7 @@ async def test_device_names_and_per_setting_following(hass, media, hass_client_n
     assert resets() == [f"button.{K}_card_width_reset", f"button.{K}_reset_all_to_default"]
     await _call(hass, "button", "press", f"button.{K}_reset_all_to_default")
     assert resets() == [] and entry.runtime_data.overrides("kitchen") == {}
-    assert not [e for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id) if "reset" in e.entity_id]
+    assert not [e for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id) if "reset" in e.entity_id and "editor" not in e.entity_id]
     # the reset action, for automations
     await _call(hass, "number", "set_value", f"number.{K}_card_width", value=44)
     dev = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, "kitchen")})
@@ -602,7 +603,7 @@ async def test_pairing_tablets_pick_screensaver(hass, media, hass_client_no_auth
     cookie = r.cookies.get("hals_t_gallery_1_door_a"); assert cookie and cookie["httponly"]
     T = "tablet_gallery_1_door_a"
     names = sorted(d.name for d in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id))
-    assert names == ["Default Screensaver Venue", "Message Templates Venue", "Screensaver Gallery 1", "Screensaver Lobby",
+    assert names == ["Default Screensaver Venue", "Message Templates Venue", "Screensaver Editor Venue", "Screensaver Gallery 1", "Screensaver Lobby",
                      "Tablet Gallery 1 Door A"]
     assert st(hass, f"select.{T}_screensaver").state == "Gallery 1"
     assert st(hass, f"select.{T}_screensaver").attributes["options"] == ["Default", "Gallery 1", "Lobby"]
@@ -708,7 +709,7 @@ async def test_upgrade_from_036(hass, media, hass_client_no_auth, hass_storage):
     assert mgr.overrides("hall") == {"card_side": "Left"} and mgr.overrides("kitchen") == {}
     assert mgr.get("hall", "photo_interval") == 10                                    # still follows the Default
     names = sorted(d.name_by_user or d.name for d in dr.async_entries_for_config_entry(dev_reg, entry.entry_id))
-    assert names == ["Default Screensaver Unimatrix", "Message Templates Unimatrix", "Screensaver Hall",
+    assert names == ["Default Screensaver Unimatrix", "Message Templates Unimatrix", "Screensaver Editor Unimatrix", "Screensaver Hall",
                      "Screensaver Kitchen", "Tablet Hall"]
     assert st(hass, "select.default_screensaver_unimatrix_card_side").state == "Right"
     assert st(hass, "select.screensaver_hall_card_side").state == "Left"
@@ -1222,7 +1223,7 @@ async def test_diagnostics_have_no_secrets(hass, media, hass_client_no_auth):
     text = str(diag)
     rec = entry.runtime_data.tablets["lobby_door"]
     assert rec["hash"] not in text and rec["cookie"] not in text
-    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.5.5"
+    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.5.6"
 
 
 # ---------------------------------------------------------------- 0.4.6 ----------------------------------------------------------------
@@ -1932,3 +1933,154 @@ async def test_template_export_import(hass, media, hass_client_no_auth):
     assert done["type"] == "create_entry" and len(mgr.templates) == count + 2
     names = sorted(t["name"] for t in mgr.templates.values())
     assert "Client Gala (2)" in names and mgr.templates[tid]["name"] == "Client Gala"      # nothing replaced
+
+
+async def test_screensaver_editor(hass, media, hass_client_no_auth):
+    """0.5.6 Screensaver Editor: pick, draft, live message, save (changed only), discard, reset, preview."""
+    entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby", "gallery": "Gallery"}})
+    mgr = entry.runtime_data
+    client = await hass_client_no_auth()
+    E = "screensaver_editor"
+    assert hass.states.get(f"select.{E}_screensaver").state == "Default"
+    assert hass.states.get(f"select.{E}_card_side").state == "Right"
+    await _call(hass, "select", "select_option", f"select.{E}_screensaver", option="Lobby")
+    # a draft: Lobby doesn't change until Save
+    await _call(hass, "select", "select_option", f"select.{E}_card_side", option="Left")
+    await _call(hass, "number", "set_value", f"number.{E}_card_width", value=40)
+    await hass.async_block_till_done()
+    assert hass.states.get(f"select.{E}_card_side").state == "Left"
+    assert mgr.get("lobby", "card_side") == "Right" and hass.states.get("select.screensaver_lobby_card_side").state == "Right"
+    st = hass.states.get(f"sensor.{E}_status")
+    assert st.state == "Unsaved changes" and st.attributes["unsaved"] == ["Card side", "Card width"]
+    # back to the saved value: nothing to save for it
+    await _call(hass, "number", "set_value", f"number.{E}_card_width", value=32)
+    assert list(mgr.ed_edits) == ["card_side"]
+    # the message goes straight to Lobby
+    await _call(hass, "text", "set_value", f"text.{E}_message_text_1_title", value="Welcome")
+    assert mgr._own("lobby")["message_text"] == "Welcome" and "message_text" not in mgr.ed_edits
+    # preview link: the draft, Lobby's name, the editor bar's status
+    r = await client.get(f"/api/ha_local_screensaver/config?editor={mgr.ed_token}")
+    d = await r.json()
+    assert r.status == 200 and d["settings"]["card_side"] == "left" and d["screensaver"] == "lobby"
+    assert d["editor"]["screensaver"] == "Lobby" and d["editor"]["unsaved"] is True
+    assert d["messages"][0]["text"] == "Welcome"
+    assert (await client.get("/api/ha_local_screensaver/config?editor=nope")).status == 404
+    url = hass.states.get(f"sensor.{E}_preview_link").attributes["url"]
+    assert url is None or url.endswith(f"?editor={mgr.ed_token}")
+    # tablets: Lobby's show the draft while Preview on, then go back
+    r = await (await client.get("/api/ha_local_screensaver/config?screensaver=lobby")).json()
+    assert r["settings"]["card_side"] == "right"
+    await _call(hass, "select", "select_option", f"select.{E}_preview_on", option="Lobby")
+    r = await (await client.get("/api/ha_local_screensaver/config?screensaver=lobby")).json()
+    assert r["settings"]["card_side"] == "left" and r["screensaver"] == "lobby"
+    r2 = await (await client.get("/api/ha_local_screensaver/config?screensaver=gallery")).json()
+    assert r2["settings"]["card_side"] == "right"
+    await _call(hass, "select", "select_option", f"select.{E}_preview_on", option="Off")
+    # Save: only the changed setting becomes Lobby's own
+    await _call(hass, "button", "press", f"button.{E}_save")
+    await hass.async_block_till_done()
+    assert mgr.overrides("lobby") == {"card_side": "Left", "message_text": "Welcome"}
+    assert hass.states.get(f"sensor.{E}_status").state == "Saved"
+    assert hass.states.get(f"sensor.{E}_status").attributes["own"] == ["Card side"]
+    # Default still drives what Lobby didn't change
+    await _call(hass, "select", "select_option", f"select.{E}_screensaver", option="Default")
+    await _call(hass, "select", "select_option", f"select.{E}_clock_style", option="Panel")
+    await _call(hass, "button", "press", f"button.{E}_save")
+    assert mgr.get("lobby", "clock_style") == "Panel" and mgr.get("gallery", "clock_style") == "Panel"
+    # discard, and picking another screensaver throws unsaved changes away (and says so)
+    await _call(hass, "select", "select_option", f"select.{E}_clock_style", option="Shadow")
+    await _call(hass, "button", "press", f"button.{E}_discard_changes")
+    assert mgr.ed_edits == {} and hass.states.get(f"select.{E}_clock_style").state == "Panel"
+    await _call(hass, "select", "select_option", f"select.{E}_clock_style", option="Shadow")
+    await _call(hass, "select", "select_option", f"select.{E}_screensaver", option="Lobby")
+    await hass.async_block_till_done()
+    assert "thrown away" in hass.states.get(f"sensor.{E}_status").attributes["note"]
+    assert mgr.get("default", "clock_style") == "Panel"
+    # Reset to default: Lobby follows the Default again (its message stays)
+    await _call(hass, "button", "press", f"button.{E}_reset_to_default")
+    assert mgr.overrides("lobby") == {"message_text": "Welcome"}
+    await _call(hass, "select", "select_option", f"select.{E}_screensaver", option="Default")
+    await hass.async_block_till_done()
+    assert hass.states.get(f"button.{E}_reset_to_default").state == "unavailable"
+
+
+async def test_screensaver_export_import(hass, media, hass_client_no_auth):
+    """0.5.6 screensaver files: logo and template inside, install-only settings left out, weather fallback."""
+    from custom_components.ha_local_screensaver import transfer
+    entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}})
+    mgr = entry.runtime_data
+    client = await hass_client_no_auth()
+    logos = media / "Screensaver Logos"
+    logos.mkdir(exist_ok=True)
+    Image.new("RGB", (400, 100), (20, 30, 200)).save(logos / "Cedar Hall.png")
+    await _call(hass, "button", "press", "button.default_screensaver_photo_rescan"); await _rescanned(hass, entry)
+    tid = mgr.save_template("Cedar Wedding", {"board_color": "#223344"})
+    for f, v in (("card_side", "Left"), ("logo_file", "Cedar Hall.png"), ("logo_position", "1"),
+                 ("message_template", tid), ("weather_entity", "weather.cedar"), ("photo_folder", "Wallpapers"),
+                 ("clock_24h", True), ("message_text", "Hi")):
+        mgr.set("lobby", f, v)
+    data = await mgr.async_export_screensaver("lobby")
+    st = data["settings"]
+    assert data["format"] == "ha_local_screensaver.screensaver" and data["name"] == "Lobby"
+    assert st["card_side"] == "Left" and st["message_template"] == "Cedar Wedding" and st["clock_24h"] is True
+    assert "photo_folder" not in st and "message_text" not in st and "calendars_on" not in st
+    assert data["template"]["board_color"] == "#223344" and data["logo"]["name"] == "Cedar Hall.png"
+    # the editor's preview page downloads it
+    E = "screensaver_editor"
+    await _call(hass, "select", "select_option", f"select.{E}_screensaver", option="Lobby")
+    r = await client.get(f"/api/ha_local_screensaver/screensaver_export?editor={mgr.ed_token}")
+    assert r.status == 200 and "Lobby.screensaver.json" in r.headers["Content-Disposition"]
+    text = await r.text()
+    # "another install": no logo, no template, no weather.cedar, two weather entities
+    (logos / "Cedar Hall.png").unlink()
+    mgr.logo_files = []
+    mgr.templates.pop(tid)
+    hass.states.async_set("weather.one", "sunny")
+    hass.states.async_set("weather.two", "sunny")
+    await _call(hass, "select", "select_option", f"select.{E}_screensaver", option="Default")
+    r = await client.post(f"/api/ha_local_screensaver/screensaver_import?editor={mgr.ed_token}", data=text)
+    d = await r.json()
+    assert r.status == 200 and d["into"] == "Default"
+    assert (logos / "Cedar Hall.png").exists() and mgr.template_id("Cedar Wedding")
+    assert any("weather.cedar" in n and "kept" in n for n in d["notes"])
+    assert mgr.ed_edits["card_side"] == "Left" and mgr.ed_edits["logo_file"] == "Cedar Hall.png"
+    assert "weather_entity" not in mgr.ed_edits and mgr.get("default", "card_side") == "Right"   # unsaved
+    # a template file isn't a screensaver file
+    bad = await client.post(f"/api/ha_local_screensaver/screensaver_import?editor={mgr.ed_token}",
+                            data=transfer.to_file(await mgr.async_export(mgr.export_items(None))))
+    assert bad.status == 400 and "template file" in (await bad.json())["error"]
+    # Configure import saves right away; one weather entity: that one is used; the template already here is kept
+    hass.states.async_remove("weather.two")
+    mgr.editor_discard()
+    notes = await mgr.async_import_screensaver(transfer.parse_screensaver(transfer.to_code(data)), "lobby",
+                                               into_editor=False)
+    assert mgr.get("lobby", "weather_entity") == "weather.one" and any("used weather.one" in n for n in notes)
+    assert any("already here" in n for n in notes)
+    # bad values are dropped, not used
+    cleaned = transfer.clean_settings({"card_side": "Up", "card_width": 999, "clock_24h": "yes",
+                                       "weather_entity": "light.x", "photo_folder": "x"})
+    assert cleaned == {"card_width": 50}
+
+
+async def test_configure_screensaver_export_import(hass, media):
+    """Configure: Export a screensaver (code + link), Import a screensaver (saved right away, notes shown)."""
+    entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}})
+    mgr = entry.runtime_data
+    mgr.set("lobby", "card_side", "Left")
+    r = await hass.config_entries.options.async_init(entry.entry_id)
+    assert "screensaver_export" in r["menu_options"] and "screensaver_import" in r["menu_options"]
+    r = await hass.config_entries.options.async_configure(r["flow_id"], {"next_step_id": "screensaver_export"})
+    r = await hass.config_entries.options.async_configure(r["flow_id"], {"screensaver": "lobby"})
+    assert r["step_id"] == "screensaver_code" and "screensaver_export?token=" in r["description_placeholders"]["link"]
+    code = r["data_schema"].schema
+    code = next(k.default() for k in code if str(k) == "code")
+    assert code.startswith("HALS1:")
+    await hass.config_entries.options.async_configure(r["flow_id"], {})
+    r = await hass.config_entries.options.async_init(entry.entry_id)
+    r = await hass.config_entries.options.async_configure(r["flow_id"], {"next_step_id": "screensaver_import"})
+    bad = await hass.config_entries.options.async_configure(r["flow_id"], {"code": "nope", "screensaver": "default"})
+    assert bad["errors"] == {"code": "ss_import_invalid"}
+    r = await hass.config_entries.options.async_configure(r["flow_id"], {"code": code, "screensaver": "default"})
+    assert r["step_id"] == "screensaver_import_done" and mgr.get("default", "card_side") == "Left"
+    r = await hass.config_entries.options.async_configure(r["flow_id"], {})
+    assert r["type"] == "create_entry"

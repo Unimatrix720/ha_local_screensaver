@@ -29,7 +29,9 @@
           "remove_screensaver": "Remove screensaver",
           "pair_tablet": "Pair a tablet",
           "alarm": "Alarm",
-          "templates": "Message templates"
+          "templates": "Message templates",
+          "screensaver_export": "Export a screensaver",
+          "screensaver_import": "Import a screensaver"
         }
       },
       "install_name": {
@@ -214,6 +216,32 @@
         "data": {
           "templates": "Templates"
         }
+      },
+      "screensaver_export": {
+        "title": "Export a screensaver",
+        "description": "Saves the screensaver's look and layout: background, timing, Message board look, card positions and styles, clock, weather, calendar style, logo and the Room Controls button. Its logo, its Message template and any custom header or footer images go inside. Photo folder, calendars and the message itself stay behind.",
+        "data": {
+          "screensaver": "Screensaver"
+        }
+      },
+      "screensaver_code": {
+        "title": "Screensaver code",
+        "description": "Screensaver: {names}\n\n[Download the screensaver file]({link}) (works for an hour, on your home network), or copy the code below. Import it in Configure (Import a screensaver) or with Import settings on the Screensaver Editor's preview page.",
+        "data": {
+          "code": "Code"
+        }
+      },
+      "screensaver_import": {
+        "title": "Import a screensaver",
+        "description": "Paste a screensaver code (starts with HALS1:) or the text of a screensaver file, and pick the screensaver it goes on. It's saved right away. (To check it first, use Import settings on the Screensaver Editor's preview page.) Settings not in the file stay as they are. Its template and images are added; a template or image with the same name already here is kept.\n\n{reason}",
+        "data": {
+          "code": "Screensaver code or file text",
+          "screensaver": "Put it on"
+        }
+      },
+      "screensaver_import_done": {
+        "title": "Imported",
+        "description": "Imported onto {screensaver}.\n\n{notes}"
       }
     },
     "error": {
@@ -225,7 +253,8 @@
       "folder_missing": "That folder doesn't exist under /media.",
       "template_name_missing": "Give the template a name (not New or None).",
       "template_name_taken": "There is already a template with that name.",
-      "import_invalid": "That isn't a template code or file."
+      "import_invalid": "That isn't a template code or file.",
+      "ss_import_invalid": "That isn't a screensaver code or file (see why above)."
     },
     "abort": {
       "paired": "{name} ({ip}) is paired and shows {screensaver}. Its screensaver starts within a few seconds.",

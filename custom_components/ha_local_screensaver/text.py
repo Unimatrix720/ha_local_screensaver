@@ -10,18 +10,18 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import CONTROLS_TEXT_MAX, MESSAGE_MAX, PHOTO_FOLDER_MAX, TEMPLATE_NAME_MAX, TEMPLATES_KEY
+from .const import EDITOR_KEY, CONTROLS_TEXT_MAX, MESSAGE_MAX, PHOTO_FOLDER_MAX, TEMPLATE_NAME_MAX, TEMPLATES_KEY
 from .entity import ScreensaverEntity, screen_keys
 from .manager import clean_folder
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
     mgr = entry.runtime_data
-    add([ControlsText(mgr, key, "controls_text", "Controls text") for key in screen_keys(mgr)]
-        + [PhotoFolderPath(mgr, key, "photo_folder_path", "Photo folder path") for key in screen_keys(mgr)]
-        + [MessageText(mgr, key, f, n) for key in screen_keys(mgr)
+    add([ControlsText(mgr, key, "controls_text", "Controls text") for key in screen_keys(mgr) + [EDITOR_KEY]]
+        + [PhotoFolderPath(mgr, key, "photo_folder_path", "Photo folder path") for key in screen_keys(mgr) + [EDITOR_KEY]]
+        + [MessageText(mgr, key, f, n) for key in screen_keys(mgr) + [EDITOR_KEY]
            for f, n in (("message_text", "Message text 1 title"), ("message_content", "Message text 2 content"))]
-        + [DefaultMessage(mgr, key, f, n) for key in screen_keys(mgr)
+        + [DefaultMessage(mgr, key, f, n) for key in screen_keys(mgr) + [EDITOR_KEY]
            for f, n in (("board_default", "Message default 1 title"),
                             ("board_default_content", "Message default 2 content"))]
         + [TemplateName(mgr, TEMPLATES_KEY, "name", "Template name")])

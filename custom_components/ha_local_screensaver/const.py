@@ -1,7 +1,7 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.5.5"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.5.6"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
 PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text", "time", "datetime", "light"]
 
@@ -264,3 +264,9 @@ RENAMED_051 = {"header_file": "Message image 1 header", "header_size": "Message 
 # 0.5.4
 FOOTER_POSITION = ["Under the message", "At the bottom"]
 MESSAGE_CARD = ["List", "Rotate"]   # Rotate: a small Message board in the card, one message at a time
+
+# 0.5.6 Screensaver Editor: one device for the dashboard that edits any screensaver (or the Default), then Save
+EDITOR_KEY = "@editor"         # device key of the Screensaver Editor (can't clash with a screensaver's slug)
+LIVE_FIELDS = ("message_text", "message_content", "message_ends")   # the quick message: changes right away, no Save
+# Settings a screensaver file leaves out: they only mean something on one install (or are the message itself)
+EXPORT_SKIP = ("photo_folder", "message_calendar", "calendars_on", "message_text", "message_content", "message_ends")

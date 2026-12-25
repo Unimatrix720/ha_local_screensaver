@@ -17,6 +17,22 @@ import re
 import zlib
 
 from .const import (
+    BACKGROUND,
+    BOARD_EMPTY,
+    CALENDAR_STYLE,
+    CARD_SIDE,
+    CLOCK_STYLE,
+    CONTROLS_TEXT_MAX,
+    EXPORT_SKIP,
+    LOGO_BACKING,
+    MESSAGE_CARD,
+    MESSAGE_MAX,
+    NOT_SHOWN,
+    PHOTO_LOOK_MAX,
+    PHOTO_ORDER,
+    POSITIONS,
+    STACK_NUMBERS,
+    WEATHER_CARD,
     BOARD_STYLE,
     CARD_LOOK,
     DEFAULT_SETTINGS,
@@ -103,13 +119,13 @@ def to_file(data: dict) -> str:
     return json.dumps(data, indent=1, ensure_ascii=False)
 
 
-def parse(text: str) -> dict:
-    """A template file's JSON or a copy-and-paste code -> {"templates": [...], "images": {...}} (checked)."""
+def _decode(text: str, what: str) -> dict:
+    """A file's JSON or a copy-and-paste code -> the JSON data (not checked yet)."""
     text = (text or "").strip()
     if not text:
-        raise TransferError("Paste a template code or a template file's text.")
+        raise TransferError(f"Paste a {what} code or a {what} file's text.")
     if len(text) > MAX_TEXT:
-        raise TransferError("That's too big to be a template file.")
+        raise TransferError(f"That's too big to be a {what} file.")
     try:
         if text.startswith(CODE_PREFIX):
             raw = zlib.decompress(base64.b64decode(re.sub(r"\s+", "", text[len(CODE_PREFIX):])),
@@ -118,18 +134,15 @@ def parse(text: str) -> dict:
         else:
             data = json.loads(text)
     except (ValueError, binascii.Error, zlib.error, UnicodeDecodeError) as err:
-        raise TransferError("That isn't a template code or file (it couldn't be read).") from err
-    if not isinstance(data, dict) or data.get("format") != FORMAT or not isinstance(data.get("templates"), list):
-        raise TransferError("That isn't an HA Local Screensaver template code or file.")
-    templates = []
-    for t in data["templates"]:
-        if isinstance(t, dict) and str(t.get("name") or "").strip():
-            name = re.sub(r"\s+", " ", str(t["name"])).strip()[:TEMPLATE_NAME_MAX]
-            templates.append({"name": name, **clean_look(t)})
-    if not templates:
-        raise TransferError("There are no templates in it.")
+        raise TransferError(f"That isn't a {what} code or file (it couldn't be read).") from err
+    if not isinstance(data, dict):
+        raise TransferError(f"That isn't an HA Local Screensaver {what} code or file.")
+    return data
+
+
+def _images(raw) -> dict[str, bytes]:
     images = {}
-    for name, b64 in list((data.get("images") or {}).items())[:MAX_IMAGES]:
+    for name, b64 in list((raw or {}).items())[:MAX_IMAGES] if isinstance(raw, dict) else []:
         name = safe_image_name(name)
         if not name or not isinstance(b64, str):
             continue
@@ -139,7 +152,22 @@ def parse(text: str) -> dict:
             continue
         if 0 < len(blob) <= MAX_IMAGE:
             images[name] = blob
-    return {"templates": templates, "images": images}
+    return images
+
+
+def parse(text: str) -> dict:
+    """A template file's JSON or a copy-and-paste code -> {"templates": [...], "images": {...}} (checked)."""
+    data = _decode(text, "template")
+    if not isinstance(data, dict) or data.get("format") != FORMAT or not isinstance(data.get("templates"), list):
+        raise TransferError("That isn't an HA Local Screensaver template code or file.")
+    templates = []
+    for t in data["templates"]:
+        if isinstance(t, dict) and str(t.get("name") or "").strip():
+            name = re.sub(r"\s+", " ", str(t["name"])).strip()[:TEMPLATE_NAME_MAX]
+            templates.append({"name": name, **clean_look(t)})
+    if not templates:
+        raise TransferError("There are no templates in it.")
+    return {"templates": templates, "images": _images(data.get("images"))}
 
 
 def unique_name(name: str, taken: set[str]) -> str:
@@ -159,3 +187,97 @@ def file_name(names: list[str]) -> str:
     base = names[0] if len(names) == 1 else "Message templates"
     base = re.sub(r'[\\/:*?"<>|]+', " ", base).strip() or "Template"
     return f"{base}.template.json"
+
+
+# ---------------- Screensaver files (0.5.6) ----------------
+# {"format": "ha_local_screensaver.screensaver", "version": 1, "name": "Lobby", "settings": {...},
+#  "template": {"name", look...} or null, "images": {name: base64}, "logo": {"name", "data": base64} or null}
+# settings: every setting but EXPORT_SKIP; message_template by name (the template itself rides along).
+SS_FORMAT = "ha_local_screensaver.screensaver"
+SS_CHOICES = {
+    "card_side": CARD_SIDE, "card_look": CARD_LOOK, "background": BACKGROUND, "board_empty": BOARD_EMPTY,
+    "clock_style": CLOCK_STYLE, "weather_card": WEATHER_CARD, "calendar_style": CALENDAR_STYLE,
+    "photo_order": PHOTO_ORDER, "logo_backing": LOGO_BACKING, "message_card": MESSAGE_CARD,
+    **{f: [NOT_SHOWN, *special, *STACK_NUMBERS] for f, (_n, special, _i) in POSITIONS.items()},
+}
+SS_NUMBERS = {"photo_interval": (10, 600), "card_width": (20, 50), "agenda_days": (1, 14),
+              "photo_edge_fade": (0, PHOTO_LOOK_MAX), "photo_corner_radius": (0, PHOTO_LOOK_MAX),
+              "logo_size": (3, 20), "message_rotate": (3, 120), "message_fade": (0, 3)}
+SS_BOOLS = ("clock_24h", "clock_weather", "photo_sync")
+SS_TEXT = {"controls_text": CONTROLS_TEXT_MAX, "board_default": MESSAGE_MAX, "board_default_content": MESSAGE_MAX}
+SS_FIELDS = tuple(f for f in DEFAULT_SETTINGS if f not in EXPORT_SKIP)
+
+
+def clean_settings(raw: dict) -> dict:
+    """A screensaver file's settings, each checked. A setting that's missing or not valid is left out (so the
+    screensaver keeps its own)."""
+    out: dict = {}
+    look = clean_look(raw)
+    for f in SS_FIELDS:
+        if f not in raw:
+            continue
+        v = raw[f]
+        if f in LOOK_FIELDS:
+            out[f] = look[f]
+        elif f in SS_CHOICES:
+            if v in SS_CHOICES[f]:
+                out[f] = v
+        elif f in SS_NUMBERS:
+            try:
+                lo, hi = SS_NUMBERS[f]
+                v = max(lo, min(hi, float(v)))
+                out[f] = int(v) if v.is_integer() else round(v, 2)
+            except (TypeError, ValueError):
+                pass
+        elif f in SS_BOOLS:
+            if isinstance(v, bool):
+                out[f] = v
+        elif f in SS_TEXT:
+            if isinstance(v, str):
+                out[f] = v.strip()[:SS_TEXT[f]]
+        elif f == "logo_file":
+            name = str(v or "")
+            if name == "" or safe_image_name(name):
+                out[f] = name
+        elif f == "weather_entity":
+            if isinstance(v, str) and (v == "" or re.fullmatch(r"weather\.[a-z0-9_]+", v)):
+                out[f] = v
+        elif f == "message_template":
+            if isinstance(v, str):
+                out[f] = re.sub(r"\s+", " ", v).strip()[:TEMPLATE_NAME_MAX]
+    return out
+
+
+def build_screensaver(name: str, settings: dict, template: dict | None, images: dict[str, str],
+                      logo: dict | None) -> dict:
+    return {"format": SS_FORMAT, "version": 1, "name": name, "settings": settings, "template": template,
+            "images": images, "logo": logo}
+
+
+def parse_screensaver(text: str) -> dict:
+    """A screensaver file's JSON or code -> {"name", "settings", "template", "images", "logo": (name, bytes)}."""
+    data = _decode(text, "screensaver")
+    if data.get("format") == FORMAT:
+        raise TransferError("That's a template file. Import it under Message templates (or Import template).")
+    if data.get("format") != SS_FORMAT or not isinstance(data.get("settings"), dict):
+        raise TransferError("That isn't an HA Local Screensaver screensaver code or file.")
+    settings = clean_settings(data["settings"])
+    if not settings:
+        raise TransferError("There are no settings in it.")
+    template = None
+    t = data.get("template")
+    if isinstance(t, dict) and settings.get("message_template"):
+        template = {"name": settings["message_template"], **clean_look(t)}
+    logo = None
+    lg = data.get("logo")
+    if isinstance(lg, dict) and (name := safe_image_name(lg.get("name"))) and name == settings.get("logo_file"):
+        blob = _images({name: lg.get("data")}).get(name)
+        logo = (name, blob) if blob else None
+    name = re.sub(r"\s+", " ", str(data.get("name") or "Screensaver")).strip()[:TEMPLATE_NAME_MAX]
+    return {"name": name, "settings": settings, "template": template, "images": _images(data.get("images")),
+            "logo": logo}
+
+
+def screensaver_file_name(name: str) -> str:
+    base = re.sub(r'[\\/:*?"<>|]+', " ", name or "").strip() or "Screensaver"
+    return f"{base}.screensaver.json"

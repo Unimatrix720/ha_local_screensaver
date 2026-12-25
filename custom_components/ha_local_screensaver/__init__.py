@@ -11,7 +11,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv, device_registry as dr, entity_registry as er
 
 from .const import (DEFAULT_KEY, DOMAIN, OPT_ALARM_PANEL, OPT_INSTALL_NAME, OPT_SCREENSAVERS, OPT_TABLETS_OLD,
-                    PLATFORMS, RENAMED_0410, RENAMED_051, SETTING_NAMES, TEMPLATES_KEY)
+                    PLATFORMS, RENAMED_0410, RENAMED_051, SETTING_NAMES, TEMPLATES_KEY, EDITOR_KEY)
 from .entity import screen_keys, tablet_keys
 from .manager import ScreensaverManager, slugify
 from .views import ALL_VIEWS
@@ -45,7 +45,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.services.async_register(DOMAIN, "reset", _reset_service(hass), schema=RESET_SCHEMA)
 
     # Devices: the Default, each screensaver, each paired tablet (Pairing mode) and Message templates. Drop the rest.
-    keep = {(DOMAIN, k) for k in screen_keys(mgr) + tablet_keys(mgr) + [TEMPLATES_KEY]}
+    keep = {(DOMAIN, k) for k in screen_keys(mgr) + tablet_keys(mgr) + [TEMPLATES_KEY, EDITOR_KEY]}
     for device in dr.async_entries_for_config_entry(dev_reg, entry.entry_id):
         if not (device.identifiers & keep):
             dev_reg.async_remove_device(device.id)
