@@ -1,7 +1,7 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.5.6"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.5.7"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
 PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text", "time", "datetime", "light"]
 
@@ -54,7 +54,8 @@ NO_CALENDAR = "None"
 BACKGROUND = ["Photos", "Message board", "Color"]
 MESSAGE_BOARD = "Message board"
 SOLID_COLOR = "Color"        # was "Solid color" (0.4.8-0.4.9): it can be a gradient
-BOARD_STYLE = ["Solid", "Radial", "Top to bottom", "Diagonal"]   # Background style (0.4.9; was Background fill)
+BOARD_STYLE = ["Solid", "Radial", "Top to bottom", "Diagonal left to right", "Diagonal right to left"]   # Background style
+OLD_DIAGONAL = "Diagonal"     # before 0.5.7 (= Diagonal left to right)
 SAME_AS_TITLE = "Same as title"         # Message content font: use the title's font
 BOARD_EMPTY = ["Photos", "Color", "Default message"]   # Background when no message (Color: with header and footer)
 # Message font: shown name -> font file stem in www/fonts ("" = the tablet's own font, as before 0.4.8)
@@ -270,3 +271,11 @@ EDITOR_KEY = "@editor"         # device key of the Screensaver Editor (can't cla
 LIVE_FIELDS = ("message_text", "message_content", "message_ends")   # the quick message: changes right away, no Save
 # Settings a screensaver file leaves out: they only mean something on one install (or are the message itself)
 EXPORT_SKIP = ("photo_folder", "message_calendar", "calendars_on", "message_text", "message_content", "message_ends")
+
+# 0.5.7
+SAMPLE_COUNT = 3               # sample messages the Screensaver Editor's previews rotate through
+NEW_NAME_MAX = 40
+UPLOAD_KINDS = ("logo", "header", "footer")
+OPT_DASHBOARD_PAIRING = "dashboard_pairing"   # Configure > Access: tablets can be paired on the Screensaver Editor
+PAIR_FAIL_MAX = 5              # wrong codes on the dashboard before pairing there pauses
+PAIR_FAIL_PAUSE = 300          # seconds it pauses

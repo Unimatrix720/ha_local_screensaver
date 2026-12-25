@@ -11,6 +11,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector
 
 from .const import (
+    OPT_DASHBOARD_PAIRING,
     ACCESS_OPEN,
     ACCESS_PAIRING,
     CACHE_FOLDER,
@@ -117,6 +118,7 @@ class ScreensaverOptionsFlow(OptionsFlow):
             OPT_PHOTO_SIZE: self.config_entry.options.get(OPT_PHOTO_SIZE, DEFAULT_PHOTO_SIZE),
             OPT_PHOTO_LIBRARY: self.config_entry.options.get(OPT_PHOTO_LIBRARY, DEFAULT_FOLDER),
             OPT_ALARM_ICONS: {k: dict(v) for k, v in self.config_entry.options.get(OPT_ALARM_ICONS, {}).items()},
+            OPT_DASHBOARD_PAIRING: bool(self.config_entry.options.get(OPT_DASHBOARD_PAIRING)),
         }
 
     def _mgr(self):
@@ -261,10 +263,13 @@ class ScreensaverOptionsFlow(OptionsFlow):
         opts = self._opts()
         if user_input is not None:
             opts[OPT_ACCESS] = user_input[OPT_ACCESS]
+            opts[OPT_DASHBOARD_PAIRING] = bool(user_input.get(OPT_DASHBOARD_PAIRING))
             return self.async_create_entry(data=opts)
         return self.async_show_form(step_id="access", data_schema=vol.Schema({
             vol.Required(OPT_ACCESS, default=opts[OPT_ACCESS]): selector.SelectSelector(
                 selector.SelectSelectorConfig(options=ACCESS_OPTIONS, mode=selector.SelectSelectorMode.LIST)),
+            vol.Required(OPT_DASHBOARD_PAIRING, default=bool(self.config_entry.options.get(OPT_DASHBOARD_PAIRING))):
+                selector.BooleanSelector(),
         }))
 
     async def async_step_pair_tablet(self, user_input=None) -> ConfigFlowResult:

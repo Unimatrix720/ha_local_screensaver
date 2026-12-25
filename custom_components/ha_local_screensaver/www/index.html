@@ -226,7 +226,10 @@
   #board.dots > #bftr { bottom: max(var(--bbot, 1vh), 6.5vh); }
   /* Preview link page: Download template / Import template (a manager's computer) */
   body.previewing { cursor: auto; }
-  #pvbar.top { bottom: auto; top: 2.5vh; }   /* Screensaver Editor preview: clear of the controls button */
+  #pvbar.center { left: 50%; right: auto; bottom: 1.2vh; transform: translateX(-50%); width: max-content; }
+  #pvbar.center #pvmsg { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%);
+    width: max-content; max-width: 60vw; text-align: center; }   /* Screensaver Editor preview: message above the buttons */
+  #pvbar .pvup { display: flex; gap: 10px; } #pvbar .pvup[hidden] { display: none; }
   #pvbar { position: fixed; left: var(--pad); bottom: 3.5vh; z-index: 9; display: flex; gap: 10px; align-items: center;
     font: 500 14px Roboto, "Segoe UI", sans-serif; }
   #pvbar button, #pvbar a { cursor: pointer; border: 1px solid rgba(255,255,255,.25); background: rgba(14,18,28,.78);
@@ -287,7 +290,7 @@
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.5.6";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.5.7";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const SCREEN = (P.get("screensaver") || P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
@@ -420,6 +423,28 @@ const PREVIEW_S = { card_side: "right", show_clock: true, clock_over_photo: true
   alarm: false, controls: false, logo: { show: false }, photo_sync: false, background: "board", card_look: "dark",
   clock_24h: false, clock_weather: false, edge_fade: 0, corner_radius: 0, photo_order: "random", screen_label: "",
   message_fade: .8 };
+/* Upload a logo / header / footer picture from a preview page (it's saved and picked in that editor's draft) */
+function uploadButtons(kinds, auth, say, after) {
+  const wrap = document.createElement("span"); wrap.className = "pvup";
+  const input = document.createElement("input"); input.type = "file"; input.hidden = true;
+  input.accept = ".png,.svg,.jpg,.jpeg,.webp,.gif,image/*";
+  let kind = "";
+  input.onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+    say("Uploading " + f.name + "…");
+    try {
+      const r = await fetch(API + "upload?" + new URLSearchParams(Object.assign({ kind, name: f.name }, auth)), { method: "POST", body: f });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { say(d.error === "expired" ? "This preview link has expired." : (d.error || "Couldn't upload that file.")); return; }
+      say(`Uploaded ${d.saved}${d.renamed ? " (that name was taken)" : ""} and picked it as the ${kind}. Press Save on the dashboard to keep it.`);
+      after();
+    } catch (err) { say("Can't reach Home Assistant."); }
+  };
+  wrap.appendChild(input);
+  kinds.forEach(k => { const b = document.createElement("button"); b.textContent = "Upload " + k;
+    b.onclick = () => { kind = k; input.click(); }; wrap.appendChild(b); });
+  return wrap;
+}
 /* Download the template shown (a file to email), or import one into the Message Templates editor */
 const PreviewBar = {
   show(editor) {
@@ -433,8 +458,10 @@ const PreviewBar = {
       $("pvdl").href = API + "template_export?" + new URLSearchParams({ token: PREVIEW });
       $("pvim").onclick = () => $("pvfile").click();
       $("pvfile").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) f.text().then(t => this.send(t)); };
+      $("pvim").after(uploadButtons(["header", "footer"], { token: PREVIEW }, t => this.say(t), () => pollPreview()));
     }
     $("pvim").hidden = !editor;                          // Configure's test links can download, not import
+    document.querySelectorAll("#pvbar .pvup").forEach(el => { el.hidden = !editor; });
   },
   say(t) { $("pvmsg").textContent = t; },
   async send(text, pick) {
@@ -462,17 +489,18 @@ const EditorBar = {
     if (!$("pvbar")) {
       document.body.classList.add("previewing");
       const bar = document.createElement("div");
-      bar.id = "pvbar"; bar.className = "top";
+      bar.id = "pvbar"; bar.className = "center";
       bar.innerHTML = `<a id="pvdl">Download settings</a><button id="pvim">Import settings</button>
         <input id="pvfile" type="file" accept=".json,application/json,text/plain" hidden><span id="pvmsg"></span>`;
       document.body.appendChild(bar);
       $("pvdl").href = API + "screensaver_export?" + new URLSearchParams({ editor: EDITOR });
       $("pvim").onclick = () => $("pvfile").click();
       $("pvfile").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) f.text().then(t => this.send(t)); };
+      $("pvim").after(uploadButtons(["logo", "header", "footer"], { editor: EDITOR }, t => this.say(t), () => pollSettings()));
     }
     status.set("pv", "Preview: " + ed.screensaver + (ed.unsaved ? "  ·  unsaved changes" : ""));
   },
-  say(t) { $("pvmsg").textContent = t; },
+  say(t) { $("pvmsg").textContent = t; clearTimeout(this.t); if (t) this.t = setTimeout(() => { $("pvmsg").textContent = ""; }, 15000); },
   async send(text) {
     try {
       const r = await fetch(API + "screensaver_import" + q(), { method: "POST", body: text });
@@ -703,6 +731,7 @@ function boardFill(B) {
     : isLight(B.color) ? [lighten(B.color, .35), darken(B.color, .1)] : [lighten(B.color, .1), darken(B.color, .45)];
   if (B.style === "vertical") return `linear-gradient(180deg, ${a}, ${b})`;
   if (B.style === "diagonal") return `linear-gradient(135deg, ${a}, ${b})`;
+  if (B.style === "diagonal2") return `linear-gradient(225deg, ${a}, ${b})`;   // top right to bottom left
   return `radial-gradient(ellipse at 50% 42%, ${a}, ${b})`;
 }
 /* Light board: both colors (or the one) are light, so the clock goes dark */

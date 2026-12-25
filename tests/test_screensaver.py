@@ -1223,7 +1223,7 @@ async def test_diagnostics_have_no_secrets(hass, media, hass_client_no_auth):
     text = str(diag)
     rec = entry.runtime_data.tablets["lobby_door"]
     assert rec["hash"] not in text and rec["cookie"] not in text
-    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.5.6"
+    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.5.7"
 
 
 # ---------------------------------------------------------------- 0.4.6 ----------------------------------------------------------------
@@ -1307,7 +1307,7 @@ async def test_message_board(hass, media, hass_client_no_auth):
     assert len(st(hass, "select.default_screensaver_message_font_1_title").attributes["options"]) == 11
     assert st(hass, "select.default_screensaver_message_font_2_content").attributes["options"][0] == "Same as title"
     assert st(hass, "select.default_screensaver_background_style").attributes["options"] == [
-        "Solid", "Radial", "Top to bottom", "Diagonal"]
+        "Solid", "Radial", "Top to bottom", "Diagonal left to right", "Diagonal right to left"]
     # board on the Lobby only; title + content show big, even with Message position Not shown
     await _call(hass, "select", "select_option", "select.screensaver_lobby_background", option="Message board")
     await _call(hass, "select", "select_option", "select.screensaver_lobby_message_position", option="Not shown")
@@ -1330,7 +1330,7 @@ async def test_message_board(hass, media, hass_client_no_auth):
     c2 = "light.screensaver_lobby_background_color_2"
     assert st(hass, c2).state == "off"
     await light("turn_on", c2, rgb_color=[107, 45, 92])
-    await _call(hass, "select", "select_option", "select.screensaver_lobby_background_style", option="Diagonal")
+    await _call(hass, "select", "select_option", "select.screensaver_lobby_background_style", option="Diagonal left to right")
     await _call(hass, "select", "select_option", "select.screensaver_lobby_message_font_1_title", option="Great Vibes")
     await _call(hass, "select", "select_option", "select.screensaver_lobby_message_font_2_content", option="Lora")
     await _call(hass, "select", "select_option", "select.screensaver_lobby_card_look", option="Light")
@@ -2084,3 +2084,135 @@ async def test_configure_screensaver_export_import(hass, media):
     assert r["step_id"] == "screensaver_import_done" and mgr.get("default", "card_side") == "Left"
     r = await hass.config_entries.options.async_configure(r["flow_id"], {})
     assert r["type"] == "create_entry"
+
+
+async def test_057_editor_extras(hass, media, hass_client_no_auth):
+    """0.5.7: add / save as new screensaver from the editor, sample messages, color swap, template discard,
+    uploads, two diagonals, 1-minute message rotate."""
+    from custom_components.ha_local_screensaver import transfer
+    entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}})
+    mgr = entry.runtime_data
+    client = await hass_client_no_auth()
+    E, T = "screensaver_editor", "message_templates"
+    assert hass.states.get(f"number.{E}_offline_repair_after") is None          # removed from the editor
+    assert hass.states.get("number.screensaver_lobby_message_rotate").attributes["max"] == 60
+    # Diagonals
+    opts = hass.states.get(f"select.{E}_background_style").attributes["options"]
+    assert "Diagonal left to right" in opts and "Diagonal right to left" in opts and "Diagonal" not in opts
+    assert transfer.clean_look({"board_style": "Diagonal"})["board_style"] == "Diagonal left to right"
+    await _call(hass, "select", "select_option", f"select.{E}_background_style", option="Diagonal right to left")
+    assert mgr.page_board(mgr.effective("@editor"))["style"] == "diagonal2"
+    # swap colors (draft)
+    await _call(hass, "light", "turn_on", f"light.{E}_background_color_2", rgb_color=[255, 0, 0])
+    c1 = mgr.get("@editor", "board_color")
+    await _call(hass, "button", "press", f"button.{E}_background_colors_swap")
+    assert mgr.get("@editor", "board_color") == "#ff0000" and mgr.get("@editor", "board_color2") == c1
+    assert mgr.get("default", "board_color") == c1                              # not saved
+    await _call(hass, "light", "turn_off", f"light.{E}_background_color_2")
+    with pytest.raises(Exception):
+        await _call(hass, "button", "press", f"button.{E}_background_colors_swap")
+    # template discard
+    await _call(hass, "select", "select_option", f"select.{T}_template", option="Event - Wedding")
+    saved = mgr.draft["board_color"]
+    await _call(hass, "light", "turn_on", f"light.{T}_background_color_1", rgb_color=[0, 255, 0])
+    await _call(hass, "button", "press", f"button.{T}_template_discard_changes")
+    assert mgr.draft["board_color"] == saved
+    # sample messages: only in the editor's previews
+    await _call(hass, "select", "select_option", f"select.{E}_background", option="Message board")
+    await _call(hass, "text", "set_value", f"text.{E}_sample_1_title", value="Wedding tonight")
+    await _call(hass, "select", "select_option", f"select.{E}_sample_1_template", option="Event - Wedding")
+    await _call(hass, "text", "set_value", f"text.{E}_sample_2_content", value="Doors at 6")
+    d = await (await client.get(f"/api/ha_local_screensaver/config?editor={mgr.ed_token}")).json()
+    assert [m["text"] for m in d["messages"]] == ["Wedding tonight", ""] and "look" in d["messages"][0]
+    r = await (await client.get("/api/ha_local_screensaver/config")).json()
+    assert r["messages"] == []
+    # uploads: picked in the draft, never replace a file
+    png = media / "x.png"
+    Image.new("RGB", (60, 20), (1, 2, 3)).save(png)
+    blob = png.read_bytes()
+    r = await client.post(f"/api/ha_local_screensaver/upload?kind=logo&name=Client.png&editor={mgr.ed_token}", data=blob)
+    assert r.status == 200 and (await r.json())["saved"] == "Client.png"
+    assert (media / "Screensaver Logos" / "Client.png").exists() and mgr.get("@editor", "logo_file") == "Client.png"
+    r = await client.post(f"/api/ha_local_screensaver/upload?kind=logo&name=Client.png&editor={mgr.ed_token}", data=blob)
+    assert (await r.json())["saved"] == "Client (2).png"
+    r = await client.post(f"/api/ha_local_screensaver/upload?kind=footer&name=Line.png&token={mgr.draft_token}", data=blob)
+    assert r.status == 200 and mgr.draft["footer_file"] == "Line.png" and "Line.png" in mgr.image_files
+    bad = await client.post(f"/api/ha_local_screensaver/upload?kind=header&name=a.png&editor={mgr.ed_token}", data=b"nope")
+    assert bad.status == 400
+    assert (await client.post(f"/api/ha_local_screensaver/upload?kind=logo&name=a.png&token={mgr.draft_token}",
+                              data=blob)).status == 400                          # templates have no logo
+    assert (await client.post("/api/ha_local_screensaver/upload?kind=logo&name=a.png&editor=nope", data=blob)).status == 404
+    # Save as new screensaver: a copy of the draft (unsaved changes included); Lobby itself unchanged
+    await _call(hass, "select", "select_option", f"select.{E}_screensaver", option="Lobby")
+    await _call(hass, "select", "select_option", f"select.{E}_card_side", option="Left")
+    with pytest.raises(Exception):
+        await _call(hass, "button", "press", f"button.{E}_save_as_new_screensaver")   # no name yet
+    await _call(hass, "text", "set_value", f"text.{E}_new_screensaver_name", value="Lobby")
+    with pytest.raises(Exception):
+        await _call(hass, "button", "press", f"button.{E}_save_as_new_screensaver")   # taken
+    await _call(hass, "text", "set_value", f"text.{E}_new_screensaver_name", value="Gallery 2")
+    await _call(hass, "button", "press", f"button.{E}_save_as_new_screensaver")
+    await hass.async_block_till_done()
+    mgr = entry.runtime_data                                                     # reloaded
+    assert mgr.screensavers["gallery_2"] == "Gallery 2" and mgr.ed_key == "gallery_2"
+    assert mgr.get("gallery_2", "card_side") == "Left" and mgr.get("lobby", "card_side") == "Right"
+    assert hass.states.get(f"select.{E}_screensaver").state == "Gallery 2"
+    assert mgr.samples[0]["text"] == "Wedding tonight"                          # samples kept
+    # Add screensaver: follows the Default
+    await _call(hass, "text", "set_value", f"text.{E}_new_screensaver_name", value="Patio")
+    await _call(hass, "button", "press", f"button.{E}_add_screensaver")
+    await hass.async_block_till_done()
+    mgr = entry.runtime_data
+    assert mgr.overrides("patio") == {} and mgr.ed_key == "patio"
+    assert hass.states.get("select.screensaver_patio_card_side") is not None
+
+
+async def test_057_dashboard_pairing(hass, media, hass_client_no_auth):
+    """Pairing from the Screensaver Editor: only with the Configure toggle (and Pairing mode); codes never shown;
+    wrong codes pause it; a good code pairs and reloads; the toggle survives other Configure steps."""
+    entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}, "access": "pairing"})
+    client = await hass_client_no_auth()
+    E = "screensaver_editor"
+    assert hass.states.get(f"button.{E}_pair_tablet") is None                    # off by default
+    # turn it on in Configure > Access
+    r = await hass.config_entries.options.async_init(entry.entry_id)
+    r = await hass.config_entries.options.async_configure(r["flow_id"], {"next_step_id": "access"})
+    r = await hass.config_entries.options.async_configure(r["flow_id"], {"access": "pairing", "dashboard_pairing": True})
+    await hass.async_block_till_done()
+    mgr = entry.runtime_data
+    assert mgr.dashboard_pairing and hass.states.get(f"button.{E}_pair_tablet") is not None
+    # another Configure step keeps it
+    r = await hass.config_entries.options.async_init(entry.entry_id)
+    r = await hass.config_entries.options.async_configure(r["flow_id"], {"next_step_id": "install_name"})
+    r = await hass.config_entries.options.async_configure(r["flow_id"], {"install_name": ""})
+    await hass.async_block_till_done()
+    mgr = entry.runtime_data
+    assert mgr.dashboard_pairing
+    req = await (await client.post("/api/ha_local_screensaver/pair/start")).json()
+    await hass.async_block_till_done()
+    st = hass.states.get(f"sensor.{E}_pairing_waiting")
+    assert st.state == "1" and req["code"] not in str(st.attributes)             # the code isn't shown
+    await _call(hass, "text", "set_value", f"text.{E}_pairing_tablet_name", value="Lobby Door")
+    await _call(hass, "select", "select_option", f"select.{E}_pairing_screensaver", option="Lobby")
+    wrong = "000000" if req["code"] != "000000" else "111111"
+    for _ in range(5):
+        await _call(hass, "text", "set_value", f"text.{E}_pairing_code", value=wrong)
+        with pytest.raises(Exception):
+            await _call(hass, "button", "press", f"button.{E}_pair_tablet")
+    await _call(hass, "text", "set_value", f"text.{E}_pairing_code", value=req["code"])
+    with pytest.raises(Exception, match="Too many"):
+        await _call(hass, "button", "press", f"button.{E}_pair_tablet")
+    mgr.pair_fails = []
+    await _call(hass, "button", "press", f"button.{E}_pair_tablet")
+    await hass.async_block_till_done()
+    mgr = entry.runtime_data
+    assert mgr.tablets["lobby_door"]["screensaver"] == "lobby"
+    assert "Paired Tablet Lobby Door" in hass.states.get(f"sensor.{E}_pairing_waiting").attributes["note"]
+    r = await client.get("/api/ha_local_screensaver/pair/status", params={"id": req["id"]})
+    assert (await r.json())["state"] == "paired"
+    # Open mode: no dashboard pairing even with the toggle on
+    r = await hass.config_entries.options.async_init(entry.entry_id)
+    r = await hass.config_entries.options.async_configure(r["flow_id"], {"next_step_id": "access"})
+    await hass.config_entries.options.async_configure(r["flow_id"], {"access": "open", "dashboard_pairing": True})
+    await hass.async_block_till_done()
+    assert hass.states.get(f"button.{E}_pair_tablet") is None or hass.states.get(f"button.{E}_pair_tablet").state == "unavailable"

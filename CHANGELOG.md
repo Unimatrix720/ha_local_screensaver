@@ -2,6 +2,18 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.5.7
+- **New screensavers from the dashboard**: type a **New screensaver name** on the Screensaver Editor, then **Add screensaver** (follows the Default) or **Save as new screensaver** (a copy of what's in the editor, unsaved changes included; the screensaver being edited isn't changed). The integration reloads for a few seconds and the editor opens the new one. Removing a screensaver stays in Configure.
+- **Sample messages**: up to 3 sample messages on the Screensaver Editor (title, content and template each). The preview link and Preview on tablets rotate through them instead of the real messages; the screens never show them.
+- **Upload pictures from the preview pages**: **Upload logo / header / footer** on the Screensaver Editor's preview page and **Upload header / footer** on the Template preview page. The picture is saved in Screensaver Logos or Screensaver Images (a taken name gets " (2)"; nothing is replaced) and picked in the draft, unsaved until Save.
+- **Pair tablets from the dashboard** (Pairing mode): a new Configure > Access toggle, **Pair from the dashboard**, adds **Pairing waiting** (how many tablets show a code, with their addresses; never the codes), **Pairing code**, **Pairing tablet name**, **Pairing screensaver**, **Pair tablet** and **Pairing clear requests** to the Screensaver Editor. Off by default. Five wrong codes pause it for 5 minutes. Unpairing stays in Configure and on the Tablet devices.
+- **Background colors swap** button on the Screensaver Editor and Message Templates devices: Color 1 and Color 2 trade places (waits for Save).
+- **Template discard changes** button on the Message Templates device: back to the template's saved look.
+- **Background style**: **Diagonal left to right** (was Diagonal; set on upgrade) and new **Diagonal right to left**. Older template and screensaver files with Diagonal still import.
+- **Message rotate** is a slider and tops out at 1 minute (3–60 seconds). A longer setting becomes 60 on upgrade.
+- The preview pages' buttons sit at the bottom center (Screensaver Editor), with messages above them.
+- The Screensaver Editor no longer has Offline repair after (it's on each screensaver's device in Open mode, each Tablet device in Pairing mode).
+
 ## 0.5.6
 - **Screensaver Editor**: a new device for dashboards that edits any screensaver (or the Default) from one set of entities. Pick a screensaver, change its settings, then **Save**. Only the settings you changed become the screensaver's own; the rest keep following the Default. **Discard changes**, **Reset to default**, a **Status** sensor (unsaved changes, own settings), **Preview on** (a screensaver's tablets show the unsaved changes for 2 minutes) and a **Preview link** that shows the whole screensaver with the unsaved changes, live. The message text and end time still change right away. Photo next, Page reload and Offline repair after act on the picked screensaver.
 - **Screensaver export and import**: **Download settings** / **Import settings** on the editor's preview page, and Configure > **Export a screensaver** / **Import a screensaver**. The file carries the look and layout plus the logo, the Message template and custom images; photo folder, calendars and the message stay behind. Weather uses the same entity, else the install's only one, else keeps the current one (and says so).

@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import EDITOR_KEY, CONTROLS_TEXT_MAX, MESSAGE_MAX, PHOTO_FOLDER_MAX, TEMPLATE_NAME_MAX, TEMPLATES_KEY
+from .const import EDITOR_KEY, NEW_NAME_MAX, SAMPLE_COUNT, CONTROLS_TEXT_MAX, MESSAGE_MAX, PHOTO_FOLDER_MAX, TEMPLATE_NAME_MAX, TEMPLATES_KEY
 from .entity import ScreensaverEntity, screen_keys
 from .manager import clean_folder
 
@@ -24,7 +24,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
         + [DefaultMessage(mgr, key, f, n) for key in screen_keys(mgr) + [EDITOR_KEY]
            for f, n in (("board_default", "Message default 1 title"),
                             ("board_default_content", "Message default 2 content"))]
-        + [TemplateName(mgr, TEMPLATES_KEY, "name", "Template name")])
+        + [TemplateName(mgr, TEMPLATES_KEY, "name", "Template name")]
+        + [NewScreensaverName(mgr, EDITOR_KEY, "new_screensaver_name", "New screensaver name")]
+        + ([PairText(mgr, EDITOR_KEY, f, n) for f, n in (("code", "Pairing code"), ("name", "Pairing tablet name"))]
+           if mgr.dashboard_pairing else [])
+        + [SampleText(mgr, EDITOR_KEY, i, f, n) for i in range(SAMPLE_COUNT)
+           for f, n in (("text", "title"), ("sub", "content"))])
 
 
 class TemplateName(ScreensaverEntity, TextEntity):
@@ -113,3 +118,60 @@ class DefaultMessage(ScreensaverEntity, TextEntity):
     async def async_set_value(self, value: str) -> None:
         self.mgr.set(self.key, self.field, (value or "").strip()[:MESSAGE_MAX])
 
+
+
+class NewScreensaverName(ScreensaverEntity, TextEntity):
+    """New screensaver name (Screensaver Editor): the name for Add screensaver / Save as new screensaver."""
+    _attr_icon = "mdi:tablet-dashboard"
+    _attr_native_min = 0
+    _attr_native_max = NEW_NAME_MAX
+    _attr_mode = TextMode.TEXT
+
+    @property
+    def native_value(self) -> str:
+        return self.mgr.ed_new_name
+
+    async def async_set_value(self, value: str) -> None:
+        self.mgr.ed_new_name = (value or "").strip()[:NEW_NAME_MAX]
+        self.mgr._notify(self.key)
+
+
+class SampleText(ScreensaverEntity, TextEntity):
+    """Sample 1-3 title / content (Screensaver Editor): messages the editor's previews rotate through (the preview
+    link and Preview on tablets) instead of the real ones. Never shown on the screens otherwise."""
+    _attr_icon = "mdi:message-text-outline"
+    _attr_native_min = 0
+    _attr_native_max = MESSAGE_MAX
+    _attr_mode = TextMode.TEXT
+
+    def __init__(self, mgr, key, index: int, part: str, label: str) -> None:
+        super().__init__(mgr, key, f"sample_{index + 1}_{label}", f"Sample {index + 1} {label}")
+        self.index, self.part = index, part
+
+    @property
+    def native_value(self) -> str:
+        return self.mgr.samples[self.index][self.part]
+
+    async def async_set_value(self, value: str) -> None:
+        self.mgr.set_sample(self.index, self.part, (value or "").strip()[:MESSAGE_MAX])
+
+
+class PairText(ScreensaverEntity, TextEntity):
+    """Pairing code / Pairing tablet name (Screensaver Editor, when pairing from the dashboard is allowed in
+    Configure > Access): the code on the tablet's screen and the name for its device. Then press Pair tablet."""
+    _attr_icon = "mdi:link-variant"
+    _attr_native_min = 0
+    _attr_native_max = 40
+    _attr_mode = TextMode.TEXT
+
+    def __init__(self, mgr, key, part: str, name: str) -> None:
+        super().__init__(mgr, key, f"pair_{part}", name)
+        self.part = part
+
+    @property
+    def native_value(self) -> str:
+        return self.mgr.pair_form[self.part]
+
+    async def async_set_value(self, value: str) -> None:
+        self.mgr.pair_form[self.part] = (value or "").strip()[:40]
+        self.mgr._notify(self.key)
