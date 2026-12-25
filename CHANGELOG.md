@@ -2,6 +2,11 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.5.5
+- **Template export and import.** Managers: the Template preview link page has **Download template** (a `.template.json` file to email) and **Import template** (loads into the editor, unsaved until Template save; a file with several templates asks which one). Admins: Configure > Message templates > **Export a template**, **Export all templates** (a copy-and-paste `HALS1:` code plus a download link) and **Import templates** (paste a code or file text, pick which to add). Custom header/footer images travel inside the file; starter images by name. Imports never replace a saved template (a taken name gets " (2)") or an existing image.
+- **The rotation dots stay put**: fixed at the bottom of the message area instead of moving with the message. A footer At the bottom sits above them.
+- **README**: new screenshots, a gallery of all 29 starter templates (thumbnails open the full picture), and a header and footer gallery by category.
+
 ## 0.5.4
 - **Message image 2 footer position**: **Under the message** (new default: right under the content, the same gap as between the header and the title, so the header, title, content and footer read as one group) or **At the bottom** (as before). Part of templates; the starter templates use Under the message.
 - **Footer color off follows the header**: the footer is drawn in the header's color (with the header's color off too, or no header, the images' own colors).

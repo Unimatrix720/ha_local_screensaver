@@ -1,10 +1,16 @@
 # HA Local Screensaver
 
-**Version 0.5.4**
+**Version 0.5.5**
 
 A free, local screensaver for wall tablets running Fully Kiosk Browser. It shows rotating photos, a clock, the weather and a calendar agenda. Every setting is a Home Assistant entity, so you can change it from a dashboard or an automation.
 
-![Layouts](docs/layouts.png)
+| Photos with cards | Portrait photo, Rotate message card |
+|---|---|
+| [![Photos with cards](docs/screens/photos_cards.jpg)](docs/screens/photos_cards.jpg) | [![Portrait photo with the Rotate message card](docs/screens/portrait_rotate_card.jpg)](docs/screens/portrait_rotate_card.jpg) |
+| **Message board with a template** | **Venue - Logo template** |
+| [![Message board](docs/screens/message_board.jpg)](docs/screens/message_board.jpg) | [![Logo template](docs/screens/logo_board.jpg)](docs/screens/logo_board.jpg) |
+
+Tap any picture for the full size. See the [template gallery](#gallery-starter-templates) and the [header and footer gallery](#gallery-headers-and-footers).
 
 ## What it does
 
@@ -141,7 +147,11 @@ Every item on the screen has one **position** pick list: **Not shown**, its spec
 
 For a screen that shows a message instead of photos (a venue's welcome sign, a reception board).
 
-![Message board](docs/message_board.png)
+![Message board](docs/screens/message_board.jpg)
+
+Messages fade from one to the next (Message fade): the background crossfades and the header, footer and message fade out and in.
+
+[![Fade between two templates, frame by frame](docs/screens/fade.jpg)](docs/screens/fade.jpg)
 
 - **Background**: **Photos** (default), **Message board**, or **Color**.
   - **Message board**: the photo area shows the active messages large and centered, in the space next to the cards. Several messages take turns (**Message rotate**, default 10 s), with dots showing which one. The message card is left out, since the board shows them, and Message position doesn't matter.
@@ -157,8 +167,6 @@ For a screen that shows a message instead of photos (a venue's welcome sign, a r
 - **Card look**: **Dark** (default) or **Light** (light glass with dark text), for every card and the Controls button.
 
 ## Message templates
-
-![Message templates](docs/message_templates.jpg)
 
 A template is a named look for the Message board, shared by the whole install: Background color 1 / 2 and style, Message font 1 title / 2 content, Message color 1 title / 2 content, Message size, Message align, Message height, Message image 1 header / 2 footer with their sizes and colors, and Card look (the cards and Controls button while the template shows). Photos, card positions, the clock, weather, calendar and Message fade are not part of a template.
 
@@ -204,6 +212,63 @@ Every category except Border has a slim **"<Category> - Footer"** that goes with
 | Venue | Closed, Logo, Meeting (dark), Meeting (light), Welcome |
 
 **Venue - Logo** and **Venue - Welcome** use **Screensaver logo** as the header, so each screensaver shows its own logo (set its Logo source; the Logo position can stay Not shown).
+
+## Template export and import
+
+Build a template for a client and send it to them as a file or a code.
+
+- **Managers (dashboard, no admin):** open the **Template preview link** (Message Templates device) on a computer on the home network.
+  - **Download template** saves the template being edited as a file (`Name.template.json`) to email.
+  - **Import template** loads a template file into the editor as a new, unsaved template. Press **Template save** to keep it. A file with several templates asks which one to load.
+- **Admins:** Settings > Devices & services > HA Local Screensaver > **Configure > Message templates**:
+  - **Export a template** and **Export all templates** give a copy-and-paste code (starts with `HALS1:`) and a link to download the file (works for an hour, home network).
+  - **Import templates**: paste a code or a file's text, then pick which templates to add.
+- Custom header and footer images (a client's logo, for example) go inside the file and land in `/media/Screensaver Images`; the starter images are on every install, so they're referenced by name. An image that's already there is never replaced.
+- An import never replaces or removes a saved template: a name that's taken gets " (2)".
+
+[![Preview link page with Download and Import](docs/screens/preview_page.jpg)](docs/screens/preview_page.jpg)
+
+## Gallery: starter templates
+
+The 29 starter templates, each shown with the clock, the Now and Next calendar and Room Controls. Tap a picture for the full size.
+
+### Event
+
+| | | |
+|---|---|---|
+| [![Event - Anniversary](docs/templates/event-anniversary_thumb.jpg)](docs/templates/event-anniversary.jpg)<br>Event - Anniversary | [![Event - Awards Night](docs/templates/event-awards-night_thumb.jpg)](docs/templates/event-awards-night.jpg)<br>Event - Awards Night | [![Event - Baby Shower](docs/templates/event-baby-shower_thumb.jpg)](docs/templates/event-baby-shower.jpg)<br>Event - Baby Shower |
+| [![Event - Birthday](docs/templates/event-birthday_thumb.jpg)](docs/templates/event-birthday.jpg)<br>Event - Birthday | [![Event - Game Night (sports)](docs/templates/event-game-night-sports_thumb.jpg)](docs/templates/event-game-night-sports.jpg)<br>Event - Game Night (sports) | [![Event - Game Night (video games)](docs/templates/event-game-night-video-games_thumb.jpg)](docs/templates/event-game-night-video-games.jpg)<br>Event - Game Night (video games) |
+| [![Event - Graduation](docs/templates/event-graduation_thumb.jpg)](docs/templates/event-graduation.jpg)<br>Event - Graduation | [![Event - Kids' Party](docs/templates/event-kids-party_thumb.jpg)](docs/templates/event-kids-party.jpg)<br>Event - Kids' Party | [![Event - Live Music](docs/templates/event-live-music_thumb.jpg)](docs/templates/event-live-music.jpg)<br>Event - Live Music |
+| [![Event - Memorial](docs/templates/event-memorial_thumb.jpg)](docs/templates/event-memorial.jpg)<br>Event - Memorial | [![Event - Sports Banquet](docs/templates/event-sports-banquet_thumb.jpg)](docs/templates/event-sports-banquet.jpg)<br>Event - Sports Banquet | [![Event - Wedding](docs/templates/event-wedding_thumb.jpg)](docs/templates/event-wedding.jpg)<br>Event - Wedding |
+| [![Event - Western Night](docs/templates/event-western-night_thumb.jpg)](docs/templates/event-western-night.jpg)<br>Event - Western Night |  |  |
+
+### Holiday
+
+| | | |
+|---|---|---|
+| [![Holiday - 4th of July](docs/templates/holiday-4th-of-july_thumb.jpg)](docs/templates/holiday-4th-of-july.jpg)<br>Holiday - 4th of July | [![Holiday - 4th of July (color)](docs/templates/holiday-4th-of-july-color_thumb.jpg)](docs/templates/holiday-4th-of-july-color.jpg)<br>Holiday - 4th of July (color) | [![Holiday - 4th of July (light)](docs/templates/holiday-4th-of-july-light_thumb.jpg)](docs/templates/holiday-4th-of-july-light.jpg)<br>Holiday - 4th of July (light) |
+| [![Holiday - Christmas Trees](docs/templates/holiday-christmas-trees_thumb.jpg)](docs/templates/holiday-christmas-trees.jpg)<br>Holiday - Christmas Trees | [![Holiday - Diwali](docs/templates/holiday-diwali_thumb.jpg)](docs/templates/holiday-diwali.jpg)<br>Holiday - Diwali | [![Holiday - Fall Harvest](docs/templates/holiday-fall-harvest_thumb.jpg)](docs/templates/holiday-fall-harvest.jpg)<br>Holiday - Fall Harvest |
+| [![Holiday - Halloween](docs/templates/holiday-halloween_thumb.jpg)](docs/templates/holiday-halloween.jpg)<br>Holiday - Halloween | [![Holiday - Hanukkah](docs/templates/holiday-hanukkah_thumb.jpg)](docs/templates/holiday-hanukkah.jpg)<br>Holiday - Hanukkah | [![Holiday - Lunar New Year](docs/templates/holiday-lunar-new-year_thumb.jpg)](docs/templates/holiday-lunar-new-year.jpg)<br>Holiday - Lunar New Year |
+| [![Holiday - New Year](docs/templates/holiday-new-year_thumb.jpg)](docs/templates/holiday-new-year.jpg)<br>Holiday - New Year | [![Holiday - Spring](docs/templates/holiday-spring_thumb.jpg)](docs/templates/holiday-spring.jpg)<br>Holiday - Spring |  |
+
+### Venue
+
+| | | |
+|---|---|---|
+| [![Venue - Closed](docs/templates/venue-closed_thumb.jpg)](docs/templates/venue-closed.jpg)<br>Venue - Closed | [![Venue - Logo](docs/templates/venue-logo_thumb.jpg)](docs/templates/venue-logo.jpg)<br>Venue - Logo | [![Venue - Meeting (dark)](docs/templates/venue-meeting-dark_thumb.jpg)](docs/templates/venue-meeting-dark.jpg)<br>Venue - Meeting (dark) |
+| [![Venue - Meeting (light)](docs/templates/venue-meeting-light_thumb.jpg)](docs/templates/venue-meeting-light.jpg)<br>Venue - Meeting (light) | [![Venue - Welcome](docs/templates/venue-welcome_thumb.jpg)](docs/templates/venue-welcome.jpg)<br>Venue - Welcome |  |
+
+## Gallery: headers and footers
+
+Every starter image on a dark and a light background, by category. Tap a sheet for the full size, or open the [images folder](custom_components/ha_local_screensaver/images) to see each SVG on its own.
+
+| | | |
+|---|---|---|
+| [![Animal](docs/images/animal_thumb.jpg)](docs/images/animal.jpg)<br>**Animal** | [![Border](docs/images/border_thumb.jpg)](docs/images/border.jpg)<br>**Border** | [![Event](docs/images/event_thumb.jpg)](docs/images/event.jpg)<br>**Event** |
+| [![Fantasy](docs/images/fantasy_thumb.jpg)](docs/images/fantasy.jpg)<br>**Fantasy** | [![Farm](docs/images/farm_thumb.jpg)](docs/images/farm.jpg)<br>**Farm** | [![Geek](docs/images/geek_thumb.jpg)](docs/images/geek.jpg)<br>**Geek** |
+| [![Hero](docs/images/hero_thumb.jpg)](docs/images/hero.jpg)<br>**Hero** | [![Holiday](docs/images/holiday_thumb.jpg)](docs/images/holiday.jpg)<br>**Holiday** | [![Music](docs/images/music_thumb.jpg)](docs/images/music.jpg)<br>**Music** |
+| [![Outdoors](docs/images/outdoors_thumb.jpg)](docs/images/outdoors.jpg)<br>**Outdoors** | [![School](docs/images/school_thumb.jpg)](docs/images/school.jpg)<br>**School** | [![Season](docs/images/season_thumb.jpg)](docs/images/season.jpg)<br>**Season** |
+| [![Sports](docs/images/sports_thumb.jpg)](docs/images/sports.jpg)<br>**Sports** | [![Western](docs/images/western_thumb.jpg)](docs/images/western.jpg)<br>**Western** |  |
 
 ## Logo
 

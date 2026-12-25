@@ -7,10 +7,12 @@ screensaver picked for it in Home Assistant.
 """
 from __future__ import annotations
 
+import hmac
 import os
 import time
 import re
 from ipaddress import ip_address
+from urllib.parse import quote
 
 from aiohttp import web
 
@@ -20,6 +22,7 @@ from homeassistant.helpers.network import is_cloud_connection
 from homeassistant.util.network import is_local
 
 from .const import ACCESS_PAIRING, COOKIE_MAX_AGE, DEFAULT_KEY, DOMAIN, MESSAGE_FONTS, VERSION
+from . import transfer
 from .manager import DataUnavailable, tablet_key
 
 NO_STORE = {"Cache-Control": "no-store, max-age=0"}
@@ -323,5 +326,55 @@ class PreviewView(_Base):
                                  headers=NO_STORE)
 
 
+class TemplateExportView(_Base):
+    """Download a template file: the template a preview link shows (?token=<preview token>), or a Configure export
+    (?token=<export token>). Home network only."""
+    url = "/api/ha_local_screensaver/template_export"
+    name = "api:ha_local_screensaver:template_export"
+
+    async def get(self, request: web.Request) -> web.Response:
+        if not _local_only(self.hass, request):
+            return web.Response(status=404)
+        mgr = _manager(self.hass)
+        data = await mgr.async_export_for_token(request.query.get("token", "")) if mgr else None
+        if not data:
+            return web.json_response({"error": "expired"}, status=404, headers=NO_STORE)
+        fname = transfer.file_name([t["name"] for t in data["templates"]])
+        return web.Response(text=transfer.to_file(data), content_type="application/json", headers={
+            **NO_STORE, "Content-Disposition": f"attachment; filename*=UTF-8''{quote(fname)}"})
+
+
+class TemplateImportView(_Base):
+    """Import a template file or code into the Message Templates editor (unsaved until Template save). Only with the
+    editor's preview token; home network only. A file with several templates: ?pick=<index>."""
+    url = "/api/ha_local_screensaver/template_import"
+    name = "api:ha_local_screensaver:template_import"
+
+    async def post(self, request: web.Request) -> web.Response:
+        if not _local_only(self.hass, request):
+            return web.Response(status=404)
+        mgr = _manager(self.hass)
+        token = request.query.get("token", "")
+        if not mgr or not token or not hmac.compare_digest(token, mgr.draft_token):
+            return web.json_response({"error": "expired"}, status=404, headers=NO_STORE)
+        if (request.content_length or 0) > transfer.MAX_TEXT:
+            return web.json_response({"error": "That's too big to be a template file."}, status=413, headers=NO_STORE)
+        try:
+            parsed = transfer.parse(await request.text())
+        except transfer.TransferError as err:
+            return web.json_response({"error": str(err)}, status=400, headers=NO_STORE)
+        names = [t["name"] for t in parsed["templates"]]
+        pick = request.query.get("pick")
+        if len(names) > 1 and pick is None:
+            return web.json_response({"choose": names}, headers=NO_STORE)
+        try:
+            idx = int(pick or 0)
+        except ValueError:
+            idx = 0
+        loaded = await mgr.async_import(parsed, [idx], into_draft=True)
+        return web.json_response({"loaded": loaded[0] if loaded else None}, headers=NO_STORE)
+
+
 ALL_VIEWS = [PageView, ConfigView, ByeView, PhotosView, PhotoView, SyncView, LogoView, ImageView, FontView, AgendaView,
-             WeatherView, PairStartView, PairStatusView, PreviewView]
+             WeatherView, PairStartView, PairStatusView, PreviewView,
+             TemplateExportView, TemplateImportView]

@@ -1222,7 +1222,7 @@ async def test_diagnostics_have_no_secrets(hass, media, hass_client_no_auth):
     text = str(diag)
     rec = entry.runtime_data.tablets["lobby_door"]
     assert rec["hash"] not in text and rec["cookie"] not in text
-    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.5.4"
+    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.5.5"
 
 
 # ---------------------------------------------------------------- 0.4.6 ----------------------------------------------------------------
@@ -1627,7 +1627,8 @@ async def test_templates_configure_wizard(hass, media, hass_client_no_auth):
     flow = await hass.config_entries.options.async_init(entry.entry_id)
     assert "templates" in flow["menu_options"]
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "templates"})
-    assert flow["menu_options"] == ["template_add", "template_pick", "template_remove"]   # the starter templates
+    assert flow["menu_options"] == ["template_add", "template_pick", "template_remove", "template_export",
+                                    "template_export_all", "template_import"]                # the starter templates
     starters = set(mgr.templates)
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "template_add"})
     assert flow["step_id"] == "template_look"
@@ -1656,7 +1657,7 @@ async def test_templates_configure_wizard(hass, media, hass_client_no_auth):
     # a second one with the same name: refused
     flow = await hass.config_entries.options.async_init(entry.entry_id)
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "templates"})
-    assert flow["menu_options"] == ["template_add", "template_pick", "template_remove"]
+    assert flow["menu_options"][:3] == ["template_add", "template_pick", "template_remove"]
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "template_add"})
     bad = await hass.config_entries.options.async_configure(flow["flow_id"], {**form, "name": "holiday party"})
     assert bad["errors"] == {"name": "template_name_taken"}
@@ -1861,3 +1862,73 @@ async def test_footer_position_and_message_card(hass, media, hass_client_no_auth
     assert d["settings"]["board"]["footer_pos"] == "bottom" and d["settings"]["message_card"] == "rotate"
     assert d["messages"][0]["look"]["color"] == "#f4efe6" and d["messages"][0]["look"]["footer_pos"] == "under"
     assert d["messages"][0]["sub"] == ""                        # the template line is hidden
+
+
+
+# ---------------------------------------------------------------- 0.5.5 ----------------------------------------------------------------
+async def test_template_export_import(hass, media, hass_client_no_auth):
+    """Export (preview page file, Configure code / export all) and import (Configure, preview page into the editor):
+    custom images travel inside, starter images by name; names that are taken get (2); nothing is replaced."""
+    from custom_components.ha_local_screensaver import transfer
+    entry = await _setup(hass, {"calendars": [], "screensavers": {}})
+    mgr = entry.runtime_data
+    client = await hass_client_no_auth()
+    images = media / "Screensaver Images"
+    Image.new("RGB", (400, 100), (200, 30, 30)).save(images / "Client logo.png")
+    await _call(hass, "button", "press", "button.default_screensaver_photo_rescan"); await _rescanned(hass, entry)
+    tid = mgr.save_template("Client Gala", {"board_color": "#112233", "header_file": "Client logo.png",
+                                            "footer_file": "Border - Dots.svg", "header_color": ""})
+    data = await mgr.async_export(mgr.export_items([tid]))
+    assert data["format"] == "ha_local_screensaver.templates" and data["templates"][0]["name"] == "Client Gala"
+    assert list(data["images"]) == ["Client logo.png"]                   # starter image: by name only
+    code = transfer.to_code(data)
+    assert code.startswith("HALS1:") and transfer.parse(code)["templates"][0]["board_color"] == "#112233"
+    # the editor's preview link downloads the draft as a file
+    T = "message_templates"
+    await _call(hass, "select", "select_option", f"select.{T}_template", option="Client Gala")
+    token = mgr.draft_token
+    r = await client.get(f"/api/ha_local_screensaver/template_export?token={token}")
+    assert r.status == 200 and "Client%20Gala.template.json" in r.headers["Content-Disposition"]
+    file_text = await r.text()
+    assert (await client.get("/api/ha_local_screensaver/template_export?token=nope")).status == 404
+    # import that file on "another install": the image arrives, the name is taken here so it gets (2), into the draft
+    (images / "Client logo.png").unlink()
+    await _call(hass, "select", "select_option", f"select.{T}_template", option="New")
+    r = await client.post(f"/api/ha_local_screensaver/template_import?token={token}", data=file_text)
+    assert r.status == 200 and (await r.json())["loaded"] == "Client Gala (2)"
+    assert (images / "Client logo.png").exists() and "Client logo.png" in mgr.image_files
+    assert mgr.draft["name"] == "Client Gala (2)" and mgr.draft["board_color"] == "#112233" and mgr.draft["id"] is None
+    assert mgr.template_id("Client Gala (2)") is None                     # unsaved until Template save
+    assert (await client.post("/api/ha_local_screensaver/template_import?token=nope", data=file_text)).status == 404
+    bad = await client.post(f"/api/ha_local_screensaver/template_import?token={token}", data="{}")
+    assert bad.status == 400 and "error" in await bad.json()
+    # a file with several templates: choose one
+    many = transfer.to_file(await mgr.async_export(mgr.export_items(None)))
+    d = await (await client.post(f"/api/ha_local_screensaver/template_import?token={token}", data=many)).json()
+    assert len(d["choose"]) == 30
+    d = await (await client.post(f"/api/ha_local_screensaver/template_import?token={token}&pick=0", data=many)).json()
+    assert d["loaded"] == "Client Gala (2)"
+    # Configure: export all (code and a download link), then import two of them
+    count = len(mgr.templates)
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "templates"})
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "template_export_all"})
+    assert flow["step_id"] == "template_code"
+    code = next(k.default() for k in flow["data_schema"].schema if str(k) == "code")
+    link = flow["description_placeholders"]["link"]
+    assert code.startswith("HALS1:") and "template_export?token=" in link
+    r = await client.get(link[link.index("/api/"):])
+    assert r.status == 200 and len(transfer.parse(await r.text())["templates"]) == 30
+    done = await hass.config_entries.options.async_configure(flow["flow_id"], {"code": code})
+    assert done["type"] == "create_entry"
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "templates"})
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "template_import"})
+    bad = await hass.config_entries.options.async_configure(flow["flow_id"], {"code": "hello"})
+    assert bad["errors"] == {"code": "import_invalid"}
+    pick = await hass.config_entries.options.async_configure(flow["flow_id"], {"code": code})
+    assert pick["step_id"] == "template_import_pick"
+    done = await hass.config_entries.options.async_configure(flow["flow_id"], {"templates": ["0", "1"]})
+    assert done["type"] == "create_entry" and len(mgr.templates) == count + 2
+    names = sorted(t["name"] for t in mgr.templates.values())
+    assert "Client Gala (2)" in names and mgr.templates[tid]["name"] == "Client Gala"      # nothing replaced

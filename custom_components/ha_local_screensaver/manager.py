@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import base64
 import hashlib
 import hmac
 import json
@@ -36,6 +37,7 @@ from homeassistant.helpers.event import async_call_later, async_track_time_chang
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from . import transfer
 from .const import (
     ACCESS_OPEN,
     ACCESS_PAIRING,
@@ -250,6 +252,8 @@ class ScreensaverManager:
         self._preview_unsub: Callable[[], None] | None = None
         self.starter_copied: list[str] = []          # starter images copied once (a deleted one stays deleted)
         self.starter_templates: list[str] = []       # starter templates added once (by name)
+        self.starter_image_names: set[str] = set()   # the starter images that come with the integration
+        self.exports: dict[str, dict] = {}           # Configure export download links: {token: {"data", "until"}}
         self.rename_ids_051 = False
 
     # ---------------- setup ----------------
@@ -557,6 +561,7 @@ class ScreensaverManager:
             names = sorted(n for n in os.listdir(src_dir) if n.endswith(".svg"))
         except OSError:
             return
+        self.starter_image_names = set(names)
         for name in names:
             if name in done:
                 continue
@@ -1349,6 +1354,100 @@ class ScreensaverManager:
             self.draft["id"] = None
         self._changed("message_template")
 
+    # ---------------- Template export / import (0.5.5) ----------------
+    async def async_export(self, items: list[dict]) -> dict:
+        """[{"name", look...}] -> a template file's data. Custom header/footer images go inside the file (starter
+        images and Screensaver logo by name only)."""
+        templates = [{"name": t.get("name") or "Template", **transfer.clean_look(t)} for t in items]
+        wanted = {n for t in templates for n in (t["header_file"], t["footer_file"])
+                  if n and n != LOGO_HEADER and n not in self.starter_image_names}
+        root = self._media_root()
+
+        def read() -> dict[str, str]:
+            out = {}
+            for name in sorted(wanted):
+                path = os.path.join(root, IMAGES_FOLDER, name) if root else ""
+                try:
+                    if path and os.path.getsize(path) <= transfer.MAX_IMAGE:
+                        with open(path, "rb") as f:
+                            out[name] = base64.b64encode(f.read()).decode()
+                except OSError:
+                    pass
+            return out
+        return transfer.build(templates, await self.hass.async_add_executor_job(read) if wanted else {})
+
+    def export_items(self, tids: list[str] | None) -> list[dict]:
+        """Saved templates by id (None = all), sorted by name."""
+        ids = list(self.templates) if tids is None else [t for t in tids if t in self.templates]
+        items = [{"name": self.templates[t]["name"], **self.template_look(t)} for t in ids]
+        return sorted(items, key=lambda t: t["name"].lower())
+
+    def add_export(self, data: dict) -> str:
+        """A download link for Configure's export (an hour)."""
+        now = time.monotonic()
+        self.exports = {t: e for t, e in self.exports.items() if e["until"] > now}
+        token = secrets.token_urlsafe(12)
+        self.exports[token] = {"data": data, "until": now + WIZARD_PREVIEW_SECONDS}
+        return token
+
+    async def async_export_for_token(self, token: str) -> dict | None:
+        """What a download link exports: a Configure export, or the template a preview link shows."""
+        if (e := self.exports.get(token or "")) and e["until"] > time.monotonic():
+            return e["data"]
+        if token and hmac.compare_digest(token, self.draft_token):
+            return await self.async_export([{"name": self.draft.get("name") or "Template",
+                                             **{f: self.draft.get(f) for f in LOOK_FIELDS if f in self.draft}}])
+        if (p := self.previews.get(token or "")) and p["until"] > time.monotonic():
+            return await self.async_export([{"name": p["name"] or "Template", **p["look"]}])
+        return None
+
+    async def async_import(self, parsed: dict, pick: list[int] | None = None, into_draft: bool = False) -> list[str]:
+        """Add templates from a parsed file (all, or the ones picked). Into the draft: only the first one, unsaved.
+        Images in the file go into the Images folder (an existing file is never replaced). Never replaces or
+        removes a saved template: a name that's taken gets " (2)"."""
+        templates = parsed["templates"]
+        chosen = [templates[i] for i in (pick if pick is not None else range(len(templates))) if 0 <= i < len(templates)]
+        if not chosen:
+            return []
+        if into_draft:
+            chosen = chosen[:1]
+        root = self._media_root()
+        images = parsed.get("images") or {}
+
+        def write() -> list[str]:
+            added = []
+            for name, blob in images.items():
+                path = os.path.join(root, IMAGES_FOLDER, name)
+                try:
+                    if not os.path.exists(path):
+                        os.makedirs(os.path.dirname(path), exist_ok=True)
+                        with open(path, "wb") as f:
+                            f.write(blob)
+                        added.append(name)
+                except OSError as err:
+                    _LOGGER.warning("Could not save the imported image %s: %s", name, err)
+            return added
+        if root and images:
+            new = await self.hass.async_add_executor_job(write)
+            self.image_files = sorted(set(self.image_files) | set(new), key=str.lower)
+        taken = {t["name"] for t in self.templates.values()}
+        names = []
+        for t in chosen:
+            name = transfer.unique_name(t["name"], taken)
+            taken.add(name)
+            look = {f: t[f] for f in LOOK_FIELDS}
+            if into_draft:
+                self.draft = {"id": None, "name": name, **look}
+                self._notify(TEMPLATES_KEY)
+            else:
+                self.templates[uuid.uuid4().hex[:8]] = {"name": name, **look}
+            names.append(name)
+        if not into_draft:
+            self._save()
+        self._notify_all()                       # new templates and images show in the pick lists
+        self._refresh_images()
+        return names
+
     def preview_message(self, name: str) -> dict:
         return {"text": name or "Your message title",
                 "sub": "This is the message content. A calendar event's description shows here."}
@@ -1374,7 +1473,7 @@ class ScreensaverManager:
             return None
         board = self.page_board(s)
         board["empty"] = "default"
-        return {"name": name, "board": board}
+        return {"name": name, "board": board, "editor": bool(token and hmac.compare_digest(token, self.draft_token))}
 
     @callback
     def set_preview_on(self, key: str | None) -> None:

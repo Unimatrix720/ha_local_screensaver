@@ -221,7 +221,18 @@
   #bmsg { width: 100%; }
   #bmsg.out { opacity: 0; }
   #bmsg .bt { line-height: 1.08; text-wrap: balance; } #bmsg .bs { text-wrap: balance; } #bmsg .bs { opacity: .85; margin-top: 1.6vh; line-height: 1.25; }
-  #bdots { display: flex; gap: .8vh; justify-content: center; margin-top: 2.4vh; }
+  /* Which message is up: fixed at the bottom of the message area, level with the corner button */
+  #bdots { position: absolute; left: 0; right: 0; bottom: 3.2vh; display: flex; gap: .8vh; justify-content: center; }
+  #board.dots > #bftr { bottom: max(var(--bbot, 1vh), 6.5vh); }
+  /* Preview link page: Download template / Import template (a manager's computer) */
+  body.previewing { cursor: auto; }
+  #pvbar { position: fixed; left: var(--pad); bottom: 3.5vh; z-index: 9; display: flex; gap: 10px; align-items: center;
+    font: 500 14px Roboto, "Segoe UI", sans-serif; }
+  #pvbar button, #pvbar a { cursor: pointer; border: 1px solid rgba(255,255,255,.25); background: rgba(14,18,28,.78);
+    color: #fff; padding: 8px 14px; border-radius: 8px; text-decoration: none; font: inherit; }
+  #pvbar button:hover, #pvbar a:hover { background: rgba(40,50,70,.9); }
+  #pvmsg { color: #fff; background: rgba(14,18,28,.78); padding: 8px 12px; border-radius: 8px; max-width: 46vw; }
+  #pvmsg:empty { display: none; }
   #bdots i { width: 1.1vh; height: 1.1vh; border-radius: 50%; background: currentColor; opacity: .35; }
   #bdots i.on { opacity: 1; }
   #msg .mt { font-family: var(--mfont, inherit); }
@@ -259,7 +270,7 @@
 <div class="zone" id="photos"><img id="img0" alt=""><img id="img1" alt=""></div>
 <div id="fill"><div></div><div></div></div>
 <div class="zone hidden" id="board"><div id="bmain"><div id="bhdr" class="hidden"></div><div id="bmsg"></div>
-  <div id="bdots"></div></div><div id="bftr" class="hidden"></div></div>
+  </div><div id="bftr" class="hidden"></div><div id="bdots"></div></div>
 <div class="zone" id="clockzone"></div>
 <div id="side">
   <div class="card" id="clock"><div id="time"></div><div id="date"></div></div>
@@ -275,7 +286,7 @@
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.5.4";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.5.5";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const SCREEN = (P.get("screensaver") || P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
@@ -407,6 +418,42 @@ const PREVIEW_S = { card_side: "right", show_clock: true, clock_over_photo: true
   alarm: false, controls: false, logo: { show: false }, photo_sync: false, background: "board", card_look: "dark",
   clock_24h: false, clock_weather: false, edge_fade: 0, corner_radius: 0, photo_order: "random", screen_label: "",
   message_fade: .8 };
+/* Download the template shown (a file to email), or import one into the Message Templates editor */
+const PreviewBar = {
+  show(editor) {
+    if (!$("pvbar")) {
+      document.body.classList.add("previewing");
+      const bar = document.createElement("div");
+      bar.id = "pvbar";
+      bar.innerHTML = `<a id="pvdl">Download template</a><button id="pvim">Import template</button>
+        <input id="pvfile" type="file" accept=".json,application/json,text/plain" hidden><span id="pvmsg"></span>`;
+      document.body.appendChild(bar);
+      $("pvdl").href = API + "template_export?" + new URLSearchParams({ token: PREVIEW });
+      $("pvim").onclick = () => $("pvfile").click();
+      $("pvfile").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) f.text().then(t => this.send(t)); };
+    }
+    $("pvim").hidden = !editor;                          // Configure's test links can download, not import
+  },
+  say(t) { $("pvmsg").textContent = t; },
+  async send(text, pick) {
+    const qs = { token: PREVIEW }; if (pick !== undefined) qs.pick = pick;
+    try {
+      const r = await fetch(API + "template_import?" + new URLSearchParams(qs), { method: "POST", body: text });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { this.say(d.error === "expired" ? "This preview link has expired." : (d.error || "Couldn't import that file.")); return; }
+      if (d.choose) {                                    // several templates in the file: pick one
+        this.say("");
+        const m = $("pvmsg");
+        m.append("Pick one: ");
+        d.choose.forEach((n, i) => { const b = document.createElement("button"); b.textContent = n; b.style.marginLeft = "6px";
+          b.onclick = () => this.send(text, i); m.append(b); });
+        return;
+      }
+      this.say(`Loaded "${d.loaded}" into the Message Templates editor. Press Template save on the dashboard to keep it.`);
+      pollPreview();
+    } catch (e) { this.say("Can't reach Home Assistant."); }
+  },
+};
 async function pollPreview() {
   try {
     const r = await fetch(API + "preview?" + new URLSearchParams({ token: PREVIEW }), { cache: "no-store" });
@@ -416,6 +463,7 @@ async function pollPreview() {
     S = Object.assign({}, PREVIEW_S, { board: d.board, message_font: d.board.font, content_font: d.board.cfont });
     MESSAGES = d.messages || [];
     status.set("pv", "Preview" + (d.name ? ": " + d.name : ""));
+    PreviewBar.show(d.editor);
     applyLayout();
   } catch (e) { status.set("pv", "Can't reach Home Assistant - retrying"); }
 }
@@ -726,10 +774,12 @@ const Board = {
     // Keep the bottom as clear as the top (+6vh); the footer and the corner button sit in that space
     const T = parseFloat(el.style.getPropertyValue("--btop")) || 1, bb = parseFloat(el.style.getPropertyValue("--bbot")) || 1;
     const under = B.footer_pos !== "bottom", ftr = $("bftr");
-    if (under && ftr.parentElement !== $("bmain")) $("bmain").insertBefore(ftr, $("bdots"));
-    if (!under && ftr.parentElement !== el) el.appendChild(ftr);
-    const fs = B.footer && !under ? Math.min(45, B.footer.size) : 0;
-    el.style.setProperty("--bpb", Math.max(T + 6, fs ? bb + fs + 2.5 : bb) + "vh");
+    if (under && ftr.parentElement !== $("bmain")) $("bmain").appendChild(ftr);
+    if (!under && ftr.parentElement !== el) el.insertBefore(ftr, $("bdots"));
+    el.classList.toggle("dots", this.items.length > 1);
+    const fs = B.footer && !under ? Math.min(45, B.footer.size) : 0, many = this.items.length > 1;
+    const bbf = many ? Math.max(bb, 6.5) : bb;                         // the footer at the bottom sits above the dots
+    el.style.setProperty("--bpb", Math.max(T + 6, fs ? bbf + fs + 2.5 : bb, many ? 7 : 0) + "vh");
     ["left", "center", "right"].forEach(a => el.classList.toggle("al-" + a, B.align === a));
     this.img("bhdr", B.header, B.header_color, this.mode_ === "frame" ? 2 : 1);   // alone in the middle: twice the size
     this.img("bftr", B.footer, footerColor(B), 1);
