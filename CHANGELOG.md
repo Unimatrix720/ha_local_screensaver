@@ -2,6 +2,9 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.5.3
+- **No font swap at the end of a fade.** The fonts every message uses are loaded as soon as the messages arrive, and the fade waits for the next message's fonts before fading back in (at most 2 seconds), so text never switches fonts or resizes on screen.
+
 ## 0.5.2
 - **The title always lands in the same spot.** The header sits above it and the content below it, so a message with or without content, header or footer (or the Controls button) no longer moves the title. The footer sits at the bottom on its own.
 - **Message height** (0–100, default 47: just above the middle) sets where the title sits. Part of templates; applies to every message, including the Default message.
