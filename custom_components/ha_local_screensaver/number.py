@@ -22,8 +22,8 @@ NUMBERS = [
      "mdi:rounded-corner"),
     ("logo_size", "Logo size", 3, 20, 0.5, PERCENTAGE, NumberMode.SLIDER, "mdi:resize"),
     ("message_rotate", "Message rotate", 3, 120, 1, UnitOfTime.SECONDS, NumberMode.BOX, "mdi:rotate-right"),
-    ("header_size", "Message header size", 3, 40, 0.5, PERCENTAGE, NumberMode.SLIDER, "mdi:arrow-expand-vertical"),
-    ("footer_size", "Message footer size", 3, 30, 0.5, PERCENTAGE, NumberMode.SLIDER, "mdi:arrow-expand-vertical"),
+    ("header_size", "Message image 1 header size", 3, 40, 0.5, PERCENTAGE, NumberMode.SLIDER, "mdi:arrow-expand-vertical"),
+    ("footer_size", "Message image 2 footer size", 3, 30, 0.5, PERCENTAGE, NumberMode.SLIDER, "mdi:arrow-expand-vertical"),
 ]
 
 

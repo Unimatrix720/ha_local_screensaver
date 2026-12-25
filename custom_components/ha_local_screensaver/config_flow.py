@@ -39,6 +39,8 @@ from .const import (
     MESSAGE_SIZE,
     SAME_AS_TITLE,
     TINT_GOLD,
+    LOGO_HEADER,
+    SCREENSAVER_LOGO,
 )
 from .manager import clean_color, clean_folder
 
@@ -450,8 +452,9 @@ def _look_schema(name: str, look: dict, images: list[str]) -> vol.Schema:
     get = lambda f: look.get(f, DEFAULT_SETTINGS[f])     # noqa: E731
     imgs = [selector.SelectOptionDict(value=NONE_IMAGE, label=NONE_IMAGE)] + [
         selector.SelectOptionDict(value=f, label=os.path.splitext(f)[0]) for f in images]
+    head = [imgs[0], selector.SelectOptionDict(value=LOGO_HEADER, label=SCREENSAVER_LOGO)] + imgs[1:]
     for which in ("header_file", "footer_file"):
-        if get(which) and get(which) not in images:
+        if get(which) and get(which) not in images and get(which) != LOGO_HEADER:
             imgs.append(selector.SelectOptionDict(value=get(which), label=get(which)))
     pct = lambda lo, hi: selector.NumberSelector(selector.NumberSelectorConfig(   # noqa: E731
         min=lo, max=hi, step=0.5, unit_of_measurement="%", mode=selector.NumberSelectorMode.SLIDER))
@@ -468,7 +471,8 @@ def _look_schema(name: str, look: dict, images: list[str]) -> vol.Schema:
     fields[vol.Required("message_align", default=get("message_align"))] = _list(MESSAGE_ALIGN)
     for which, hi in (("header", 40), ("footer", 30)):
         fields[vol.Required(f"{which}_file", default=get(f"{which}_file") or NONE_IMAGE)] = selector.SelectSelector(
-            selector.SelectSelectorConfig(options=imgs, mode=selector.SelectSelectorMode.DROPDOWN))
+            selector.SelectSelectorConfig(options=head if which == "header" else imgs,
+                                          mode=selector.SelectSelectorMode.DROPDOWN))
         fields[vol.Required(f"{which}_size", default=float(get(f"{which}_size")))] = pct(3, hi)
         f, on, fb = next(c for c in _COLORS if c[0] == f"{which}_color")
         fields[vol.Required(on, default=bool(clean_color(get(f))))] = selector.BooleanSelector()
