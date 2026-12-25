@@ -43,6 +43,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         data["views"] = True
     if not hass.services.has_service(DOMAIN, "reset"):
         hass.services.async_register(DOMAIN, "reset", _reset_service(hass), schema=RESET_SCHEMA)
+    if not hass.services.has_service(DOMAIN, "set_calendars"):
+        hass.services.async_register(DOMAIN, "set_calendars", _calendars_service(hass), schema=CALENDARS_SCHEMA)
 
     # Devices: the Default, each screensaver, each paired tablet (Pairing mode) and Message templates. Drop the rest.
     keep = {(DOMAIN, k) for k in screen_keys(mgr) + tablet_keys(mgr) + [TEMPLATES_KEY, EDITOR_KEY]}
@@ -131,6 +133,26 @@ def _reset_service(hass: HomeAssistant):
         if mgr is None or key is None or key not in mgr.screensavers:
             raise ServiceValidationError("Pick a screensaver device (not the Default or a tablet).")
         mgr.reset(key, call.data.get("setting"))
+    return handle
+
+
+CALENDARS_SCHEMA = vol.Schema({
+    vol.Required("device_id"): cv.string,
+    vol.Optional("calendars", default=[]): vol.All(cv.ensure_list, [cv.entity_id]),
+})
+
+
+def _calendars_service(hass: HomeAssistant):
+    """Set calendars (0.5.8): the calendars a screensaver (or the Default) shows, in color order. Only calendars
+    picked in Configure > Calendars are used."""
+    async def handle(call: ServiceCall) -> None:
+        mgr = hass.data.get(DOMAIN, {}).get("manager")
+        device = dr.async_get(hass).async_get(call.data["device_id"])
+        key = next((i[1] for i in (device.identifiers if device else ()) if i[0] == DOMAIN), None)
+        if mgr is None or key not in mgr.screen_keys():
+            raise ServiceValidationError("Pick the Default Screensaver or a screensaver device.")
+        pool = set(mgr.calendars)
+        mgr.set(key, "calendars_on", [c for c in dict.fromkeys(call.data["calendars"]) if c in pool])
     return handle
 
 

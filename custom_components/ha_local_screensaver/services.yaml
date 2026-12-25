@@ -28,7 +28,7 @@ reset:
               value: calendar_position
             - label: Calendar range
               value: agenda_days
-            - label: Calendar show (all calendar switches)
+            - label: Calendars shown
               value: calendars_on
             - label: Calendar style
               value: calendar_style
@@ -118,3 +118,17 @@ reset:
               value: weather_entity
             - label: Weather style
               value: weather_card
+
+set_calendars:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: ha_local_screensaver
+    calendars:
+      required: false
+      selector:
+        entity:
+          domain: calendar
+          multiple: true

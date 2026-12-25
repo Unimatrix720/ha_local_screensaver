@@ -1,4 +1,4 @@
-"""Switches: clock weather, 24-hour clock, photo sync, one per calendar, and nightly rescan."""
+"""Switches: clock weather, 24-hour clock, photo sync, and nightly rescan. (Calendars: Calendar add / remove, 0.5.8.)"""
 from __future__ import annotations
 
 from homeassistant.components.switch import SwitchEntity
@@ -9,7 +9,6 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DEFAULT_KEY, EDITOR_KEY
 from .entity import ScreensaverEntity, screen_keys
-from .manager import slugify
 
 SHOW = [
     ("clock_weather", "Clock weather", "mdi:weather-cloudy-clock"),
@@ -23,10 +22,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     ents: list[SwitchEntity] = []
     for key in screen_keys(mgr) + [EDITOR_KEY]:
         ents += [ShowSwitch(mgr, key, f, n, i) for f, n, i in SHOW]
-        for cal in mgr.calendars:
-            st = hass.states.get(cal)
-            label = (st.attributes.get("friendly_name") if st else None) or cal.split(".", 1)[1].replace("_", " ").title()
-            ents.append(CalendarSwitch(mgr, key, cal, label))
     ents.append(NightlyRescanSwitch(mgr, DEFAULT_KEY, "nightly_rescan", "Nightly rescan"))
     add(ents)
 
@@ -63,25 +58,3 @@ class ShowSwitch(ScreensaverEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs) -> None:
         self.mgr.set(self.key, self.field, False)
 
-
-class CalendarSwitch(ScreensaverEntity, SwitchEntity):
-    """Show this calendar on this screensaver. All of a screensaver's calendar switches share one Calendar reset."""
-    _attr_entity_category = EntityCategory.CONFIG
-    _attr_icon = "mdi:calendar-check"
-
-    def __init__(self, mgr, key, calendar: str, label: str) -> None:
-        obj = calendar.split(".", 1)[1]
-        super().__init__(mgr, key, f"calendar_{obj}", f"Calendar show {label}")
-        self.calendar = calendar
-        # ID from the calendar's entity ID, so renaming the calendar in HA doesn't change it
-        self.entity_id = f"switch.{slugify(mgr.device_name(key))}_calendar_{obj}"
-
-    @property
-    def is_on(self) -> bool:
-        return self.calendar in (self.mgr.get(self.key, "calendars_on") or [])
-
-    async def async_turn_on(self, **kwargs) -> None:
-        self.mgr.set_calendar(self.key, self.calendar, True)
-
-    async def async_turn_off(self, **kwargs) -> None:
-        self.mgr.set_calendar(self.key, self.calendar, False)

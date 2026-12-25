@@ -21,7 +21,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.network import is_cloud_connection
 from homeassistant.util.network import is_local
 
-from .const import ACCESS_PAIRING, COOKIE_MAX_AGE, DEFAULT_KEY, DOMAIN, EDITOR_KEY, TEMPLATES_KEY, UPLOAD_KINDS, MESSAGE_FONTS, VERSION
+from .const import ACCESS_PAIRING, COOKIE_MAX_AGE, DEFAULT_KEY, DOMAIN, EDITOR_KEY, TEMPLATES_KEY, UPLOAD_KINDS, PHOTO_UPLOAD_MAX, MESSAGE_FONTS, VERSION
 from . import transfer
 from .manager import DataUnavailable, tablet_key
 
@@ -458,8 +458,17 @@ class UploadView(_Base):
             key = TEMPLATES_KEY
         else:
             return web.json_response({"error": "expired"}, status=404, headers=NO_STORE)
-        if kind not in UPLOAD_KINDS or (kind == "logo" and key != EDITOR_KEY):
-            return web.json_response({"error": "Pick logo, header or footer."}, status=400, headers=NO_STORE)
+        if kind not in UPLOAD_KINDS or (kind in ("logo", "photo") and key != EDITOR_KEY):
+            return web.json_response({"error": "Pick logo, header, footer or photo."}, status=400, headers=NO_STORE)
+        if kind == "photo":                              # Add photos: shrunk and saved in the photo folder
+            if (request.content_length or 0) > PHOTO_UPLOAD_MAX:
+                return web.json_response({"error": "That photo is too big (up to 40 MB)."}, status=413, headers=NO_STORE)
+            try:
+                saved = await mgr.async_add_photo(q.get("name", ""), await request.read())
+            except ValueError as err:
+                return web.json_response({"error": str(err)}, status=400, headers=NO_STORE)
+            return web.json_response({"saved": saved, "kind": kind, "folder": mgr.get(EDITOR_KEY, "photo_folder")},
+                                     headers=NO_STORE)
         if (request.content_length or 0) > transfer.MAX_IMAGE:
             return web.json_response({"error": "That file is too big (up to 8 MB)."}, status=413, headers=NO_STORE)
         try:

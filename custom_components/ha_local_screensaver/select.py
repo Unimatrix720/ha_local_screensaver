@@ -9,7 +9,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import (EDITOR_KEY, SAMPLE_COUNT, FOOTER_POSITION, MESSAGE_CARD, LOGO_HEADER, SCREENSAVER_LOGO, NEW_TEMPLATE, NO_TEMPLATE, PREVIEW_OFF, TEMPLATES_KEY, BACKGROUND, BOARD_EMPTY, BOARD_STYLE, CALENDAR_STYLE, CARD_LOOK, CARD_SIDE, CLOCK_STYLE, DEFAULT_KEY,
+from .const import (CALENDAR_ADD_PICK, CALENDAR_REMOVE_PICK, EDITOR_KEY, SAMPLE_COUNT, FOOTER_POSITION, MESSAGE_CARD, LOGO_HEADER, SCREENSAVER_LOGO, NEW_TEMPLATE, NO_TEMPLATE, PREVIEW_OFF, TEMPLATES_KEY, BACKGROUND, BOARD_EMPTY, BOARD_STYLE, CALENDAR_STYLE, CARD_LOOK, CARD_SIDE, CLOCK_STYLE, DEFAULT_KEY,
                     IMAGES_FOLDER, LOGO_BACKING, MESSAGE_ALIGN, MESSAGE_FONTS, MESSAGE_SIZE, NO_CALENDAR, NO_WEATHER,
                     NOT_SHOWN, PHOTO_ORDER, POSITIONS, SAME_AS_TITLE, STACK_NUMBERS, TABLET_PREFIX, WEATHER_CARD)
 import os
@@ -57,9 +57,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
                  ImageSelect(mgr, key, "footer_file", "Message image 2 footer"),
                  MessageCalendarSelect(mgr, key, "message_calendar", "Message calendar")]
         ents.append(TemplateSelect(mgr, key, "message_template", "Message template"))
+        ents += [CalendarPickSelect(mgr, key, "calendar_add", "Calendar show add", True),
+                 CalendarPickSelect(mgr, key, "calendar_remove", "Calendar show remove", False)]
     ents += [EditorPickSelect(mgr, EDITOR_KEY, "editor_screensaver", "Screensaver"),
              EditorPreviewOnSelect(mgr, EDITOR_KEY, "editor_preview_on", "Preview on")]
     ents += [SampleTemplateSelect(mgr, EDITOR_KEY, i) for i in range(SAMPLE_COUNT)]
+    ents.append(NewStartSelect(mgr, EDITOR_KEY, "new_start", "New screensaver start"))
     if mgr.dashboard_pairing:
         ents.append(PairScreensaverSelect(mgr, EDITOR_KEY, "pair_screensaver", "Pairing screensaver"))
     ents += [TabletScreensaverSelect(mgr, key, "screensaver", "Screensaver") for key in tablet_keys(mgr)]
@@ -397,4 +400,56 @@ class PairScreensaverSelect(EditorPickSelect):
 
     async def async_select_option(self, option: str) -> None:
         self.mgr.pair_form["screensaver"] = self._labels().get(option, DEFAULT_KEY)
+        self.mgr._notify(self.key)
+
+
+class CalendarPickSelect(ScreensaverEntity, SelectEntity):
+    """Calendar add / Calendar remove (0.5.8): pick a calendar to add to this screen (from the ones picked in Configure
+    > Calendars) or to take off it. The list goes back to "Pick to add" / "Pick to remove" right after. Calendars shown
+    (sensor) lists what it shows. Scales to any number of calendars."""
+
+    def __init__(self, mgr, key, field, name, add: bool) -> None:
+        super().__init__(mgr, key, field, name)
+        self.add = add
+        self._attr_icon = "mdi:calendar-plus" if add else "mdi:calendar-remove"
+        self._attr_entity_category = None if key == EDITOR_KEY else EntityCategory.CONFIG
+
+    def _labels(self) -> dict[str, str]:
+        shown = self.mgr.calendars_for(self.key)
+        cals = [c for c in self.mgr.calendars if c not in shown] if self.add else shown
+        return self.mgr.calendar_labels(cals)
+
+    @property
+    def options(self) -> list[str]:
+        return [CALENDAR_ADD_PICK if self.add else CALENDAR_REMOVE_PICK] + list(self._labels())
+
+    @property
+    def current_option(self) -> str | None:
+        return CALENDAR_ADD_PICK if self.add else CALENDAR_REMOVE_PICK
+
+    async def async_select_option(self, option: str) -> None:
+        cal = self._labels().get(option)
+        if cal:
+            self.mgr.set_calendar(self.key, cal, self.add)
+        self.async_write_ha_state()
+
+
+class NewStartSelect(ScreensaverEntity, SelectEntity):
+    """New screensaver start (Screensaver Editor): Start fresh (follows the Default) or Copy of <the screensaver being
+    edited> (unsaved changes included). Used by Create screensaver."""
+    _attr_icon = "mdi:content-copy"
+
+    def _copy(self) -> str:
+        return f"Copy of {self.mgr.screen_label(self.mgr.ed_key)}"
+
+    @property
+    def options(self) -> list[str]:
+        return ["Start fresh", self._copy()]
+
+    @property
+    def current_option(self) -> str | None:
+        return self._copy() if self.mgr.ed_new_copy else "Start fresh"
+
+    async def async_select_option(self, option: str) -> None:
+        self.mgr.ed_new_copy = option.startswith("Copy")
         self.mgr._notify(self.key)

@@ -1,7 +1,7 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.5.7"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.5.8"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
 PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text", "time", "datetime", "light"]
 
@@ -186,7 +186,7 @@ SETTING_NAMES = {
     "message_card": "Message card style",
     "message_size": "Message size",
     "agenda_days": "Calendar range",
-    "calendars_on": "Calendar show",
+    "calendars_on": "Calendars",
     "calendar_position": "Calendar position",
     "calendar_style": "Calendar style",
     "card_side": "Card side",
@@ -275,7 +275,14 @@ EXPORT_SKIP = ("photo_folder", "message_calendar", "calendars_on", "message_text
 # 0.5.7
 SAMPLE_COUNT = 3               # sample messages the Screensaver Editor's previews rotate through
 NEW_NAME_MAX = 40
-UPLOAD_KINDS = ("logo", "header", "footer")
+UPLOAD_KINDS = ("logo", "header", "footer", "photo")
 OPT_DASHBOARD_PAIRING = "dashboard_pairing"   # Configure > Access: tablets can be paired on the Screensaver Editor
 PAIR_FAIL_MAX = 5              # wrong codes on the dashboard before pairing there pauses
 PAIR_FAIL_PAUSE = 300          # seconds it pauses
+
+# 0.5.8 calendars: a list on each screen (Calendar add / remove), not a switch per calendar
+CALENDAR_ADD_PICK = "Pick to add"
+CALENDAR_REMOVE_PICK = "Pick to remove"
+NEW_START = ["Start fresh", "Copy"]   # New screensaver start: follows the Default, or a copy of the one being edited
+PHOTO_UPLOAD_MAX = 40 * 1024 * 1024    # one photo from Add photos (before it's shrunk)
+PHOTO_UPLOAD_TYPES = (".jpg", ".jpeg", ".png", ".webp")

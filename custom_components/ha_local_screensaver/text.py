@@ -133,6 +133,7 @@ class NewScreensaverName(ScreensaverEntity, TextEntity):
 
     async def async_set_value(self, value: str) -> None:
         self.mgr.ed_new_name = (value or "").strip()[:NEW_NAME_MAX]
+        self.mgr.created = ""                     # a new one is being named: the last "is ready" goes
         self.mgr._notify(self.key)
 
 

@@ -95,10 +95,18 @@ Any touch on the screensaver ends it, and Fully shows its start URL, so the cont
 
 ## Calendars
 
-- **Configure → Choose calendars** picks the calendars the screensavers may use. Each gets a switch on every screensaver device, e.g. **Calendar Family**, **Calendar Gallery**.
-- The Default's switches decide what screensavers that follow it show. A screensaver's switches count as one setting with one **Calendar reset**.
-- A calendar added in Configure starts on for the Default and off on screensavers that picked their own calendars.
-- Each calendar keeps the same color everywhere, in the order picked in Configure.
+Built for venues with many rooms: each screen keeps a list of calendars, so 30 calendars don't mean 30 switches on every device.
+
+- **Configure → Calendars** picks the calendars the screensavers may use (the pool; pick as many as you like). A dashboard user can only put calendars from the pool on a screen.
+- Each screen shows its own list. A screensaver with no list of its own follows the Default's (one **Calendars reset** button while it has its own).
+- **Calendar show add** / **Calendar show remove**: pick a calendar to add to the screen or take off it (the list goes back to "Pick to add" / "Pick to remove"). On the Default, every screensaver and the Screensaver Editor.
+- **Calendars shown** (sensor): how many, with attributes `calendars` (names, in color order), `entity_ids` and `follows_default`.
+- **Configure → Screensaver calendars**: pick a screensaver, then tick its calendars in one box.
+- **Set calendars** action (`ha_local_screensaver.set_calendars`) for automations: a screensaver device and its calendars.
+- **Colors follow each screen's own order**: its first calendar gets the first color. A room screen with one calendar always gets the first color.
+- Calendars added to the pool start on for the Default only while the Default shows none.
+
+**Add rooms from calendars** (Configure): pick the room calendars (20 breakout rooms, say). Each becomes a screensaver named after its calendar, showing just that calendar in **Now and next** style; everything else follows the Default. Calendars not in the pool yet are added to it (but not to the Default). A name that's already a screensaver is skipped.
 
 ## Weather
 
@@ -244,6 +252,8 @@ One device for a dashboard that edits **any** screensaver, so a dashboard doesn'
 - **Photo next** and **Page reload** act on the picked screensaver's tablets right away (on the Default: every tablet).
 - **New screensaver name** + **Add screensaver** (follows the Default) or **Save as new screensaver** (a copy of what's in the editor, unsaved changes included). The integration reloads for a few seconds and the editor opens the new one. Removing a screensaver stays in Configure.
 - **Pairing** (Pairing mode, with **Pair from the dashboard** on in Configure > Access): **Pairing waiting** shows how many tablets show a code (and their addresses, never the codes). Type the code from the tablet in **Pairing code**, a **Pairing tablet name** and its **Pairing screensaver**, then **Pair tablet**. Five wrong codes pause it for 5 minutes. **Pairing clear requests** clears old codes. Unpairing stays admin-only.
+- **New screensaver start** + **Create screensaver**: Start fresh or Copy of the screensaver being edited, in one button. The Status sensor's `new_name` / `new_name_error` show whether the typed name can be used, and `created` names the one just made.
+- **Add photos** on the preview page: pick photos on the computer; each is turned upright, shrunk to the Photo size (Configure → Photo size) and saved as a JPEG in the edited screensaver's photo folder (the full-size file isn't kept), then the folder is rescanned. JPG, PNG and WebP, up to 40 MB each.
 - **Sample 1–3 title / content / template**: sample messages the previews rotate through instead of the real ones, each with its own template (like a calendar event's). Never shown on the screens.
 - **Background colors swap**: Color 1 and Color 2 trade places (a draft change; waits for Save).
 - **Upload logo / header / footer** on the preview page: the picture goes into Screensaver Logos or Screensaver Images (a taken name gets " (2)") and is picked in the draft.
@@ -351,7 +361,8 @@ Change it under **Configure → Access**.
 | Alarm position | Default, screensavers (once a panel is set) | Not shown, Bottom corner (of the photo, away from the cards), or 1–7 in the card stack (with the state written out) |
 | Calendar position | Default, screensavers | Not shown or 1–7 (default 2) |
 | Calendar range | Default, screensavers | How many days of events to show (1–14) |
-| Calendar show *name* | Default, screensavers | Show this calendar (one switch per calendar picked in Configure) |
+| Calendar show add / Calendar show remove | Default, screensavers, Screensaver Editor | Pick a calendar (from Configure → Calendars) to add to this screen, or one to take off it |
+| Calendars shown | Default, screensavers, Screensaver Editor | Sensor: how many calendars the screen shows; attributes `calendars` (in color order), `entity_ids`, `follows_default` |
 | Calendar style | Default, screensavers | Agenda (default), or Now and next (what's on now or "Available until …", next, and the rest of today; the header shows the screensaver's name) |
 | Clock position | Default, screensavers | Not shown, Over photo (default), or 1–7 in the card stack |
 | Clock style | Default, screensavers | Shadow, Darker shadow, Glow, or Panel |

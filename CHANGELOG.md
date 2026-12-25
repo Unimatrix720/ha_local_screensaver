@@ -2,6 +2,16 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.5.8
+- **Calendars scale to big venues.** Each screen keeps a list of calendars instead of a switch per calendar: **Calendar show add** and **Calendar show remove** pick lists plus a **Calendars shown** sensor on the Default, every screensaver and the Screensaver Editor. Every screen shows the same calendars as before the update.
+- **Configure → Screensaver calendars**: pick a screensaver and tick its calendars. **Set calendars** action for automations.
+- **Configure → Add rooms from calendars**: one screensaver per room calendar, named after it, showing just that calendar in Now and next.
+- **Colors** follow each screen's own order (its first calendar gets the first color), instead of the order across the whole install.
+- Calendars added in Configure start on for the Default only while it shows none.
+- **Add photos from the preview page**: the Screensaver Editor's preview page has **Add photos** (several at once). Each photo is turned upright, shrunk to the install's Photo size and saved as a JPEG in the edited screensaver's photo folder (only that copy is kept; a taken name gets " (2)"), then the folder is rescanned. No NAS or share needed. JPG, PNG and WebP, up to 40 MB each.
+- **Create screensaver**: **New screensaver start** (Start fresh, or Copy of the screensaver being edited) and a **Create screensaver** button on the Screensaver Editor, for a one-button New screensaver page. The Status sensor adds `created` (the one just made), `new_name` and `new_name_error` (the typed name, or why it can't be used).
+- **Upgrade note:** the Calendar show *name* switches are removed (Calendar show reset is now **Calendars reset**). Automations that flipped them can use Calendar show add / remove or the Set calendars action.
+
 ## 0.5.7
 - **New screensavers from the dashboard**: type a **New screensaver name** on the Screensaver Editor, then **Add screensaver** (follows the Default) or **Save as new screensaver** (a copy of what's in the editor, unsaved changes included; the screensaver being edited isn't changed). The integration reloads for a few seconds and the editor opens the new one. Removing a screensaver stays in Configure.
 - **Sample messages**: up to 3 sample messages on the Screensaver Editor (title, content and template each). The preview link and Preview on tablets rotate through them instead of the real messages; the screens never show them.
