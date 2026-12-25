@@ -44,6 +44,7 @@ from .const import (
     CARD_LOOK,
     FOOTER_POSITION,
 )
+from . import transfer
 from .manager import clean_color, clean_folder
 
 ACCESS_OPTIONS = [
@@ -356,6 +357,7 @@ class ScreensaverOptionsFlow(OptionsFlow):
     async def async_step_templates(self, user_input=None) -> ConfigFlowResult:
         mgr = self._mgr()
         menu = ["template_add"] + (["template_pick", "template_remove"] if mgr and mgr.templates else [])
+        menu += (["template_export", "template_export_all"] if mgr and mgr.templates else []) + ["template_import"]
         return self.async_show_menu(step_id="templates", menu_options=menu)
 
     async def async_step_template_add(self, user_input=None) -> ConfigFlowResult:
@@ -429,6 +431,71 @@ class ScreensaverOptionsFlow(OptionsFlow):
             vol.Required("templates", default=[]): self._template_selector(True)}))
 
 
+# ---------------- export / import (0.5.5): methods of the options flow ----------------
+async def _step_template_export(self, user_input=None) -> ConfigFlowResult:
+    mgr = self._mgr()
+    if user_input is not None and mgr and user_input.get("template") in mgr.templates:
+        return await self._show_code(await mgr.async_export(mgr.export_items([user_input["template"]])))
+    return self.async_show_form(step_id="template_export", data_schema=vol.Schema({
+        vol.Required("template"): self._template_selector(False)}))
+
+
+async def _step_template_export_all(self, user_input=None) -> ConfigFlowResult:
+    mgr = self._mgr()
+    return await self._show_code(await mgr.async_export(mgr.export_items(None)))
+
+
+async def _show_code(self, data: dict) -> ConfigFlowResult:
+    from .sensor import local_url
+    mgr = self._mgr()
+    self._code = transfer.to_code(data)
+    base = (local_url(self.hass) or "").rstrip("/")
+    self._export_link = f"{base}/api/ha_local_screensaver/template_export?token={mgr.add_export(data)}"
+    self._export_names = ", ".join(t["name"] for t in data["templates"])
+    return await self.async_step_template_code()
+
+
+async def _step_template_code(self, user_input=None) -> ConfigFlowResult:
+    if user_input is not None:
+        return self.async_create_entry(data=dict(self.config_entry.options))
+    return self.async_show_form(
+        step_id="template_code",
+        description_placeholders={"link": self._export_link, "names": self._export_names},
+        data_schema=vol.Schema({vol.Optional("code", default=self._code): selector.TextSelector(
+            selector.TextSelectorConfig(multiline=True))}))
+
+
+async def _step_template_import(self, user_input=None) -> ConfigFlowResult:
+    mgr = self._mgr()
+    errors, reason = {}, ""
+    if user_input is not None and mgr:
+        try:
+            self._parsed = transfer.parse(user_input.get("code", ""))
+        except transfer.TransferError as err:
+            errors["code"], reason = "import_invalid", str(err)
+        else:
+            if len(self._parsed["templates"]) == 1:
+                await mgr.async_import(self._parsed)
+                return self.async_create_entry(data=dict(self.config_entry.options))
+            return await self.async_step_template_import_pick()
+    return self.async_show_form(step_id="template_import", errors=errors, description_placeholders={"reason": reason},
+                                data_schema=vol.Schema({vol.Required("code", default=""): selector.TextSelector(
+                                    selector.TextSelectorConfig(multiline=True))}))
+
+
+async def _step_template_import_pick(self, user_input=None) -> ConfigFlowResult:
+    mgr = self._mgr()
+    names = [t["name"] for t in self._parsed["templates"]]
+    if user_input is not None and mgr:
+        await mgr.async_import(self._parsed, [int(i) for i in user_input.get("templates", [])])
+        return self.async_create_entry(data=dict(self.config_entry.options))
+    return self.async_show_form(step_id="template_import_pick", data_schema=vol.Schema({
+        vol.Required("templates", default=[str(i) for i in range(len(names))]): selector.SelectSelector(
+            selector.SelectSelectorConfig(options=[selector.SelectOptionDict(value=str(i), label=n)
+                                                   for i, n in enumerate(names)],
+                                          multiple=True, mode=selector.SelectSelectorMode.LIST))}))
+
+
 def _rgb(color: str | None, fallback: str) -> list[int]:
     c = clean_color(color) or fallback
     return [int(c[i:i + 2], 16) for i in (1, 3, 5)]
@@ -500,3 +567,12 @@ def _look_from_form(data: dict) -> dict:
         size = float(data.get(f"{which}_size", DEFAULT_SETTINGS[f"{which}_size"]))
         look[f"{which}_size"] = int(size) if size.is_integer() else size
     return look
+
+
+# attach the export / import steps to the options flow
+for _n, _f in (("async_step_template_export", _step_template_export),
+               ("async_step_template_export_all", _step_template_export_all),
+               ("_show_code", _show_code), ("async_step_template_code", _step_template_code),
+               ("async_step_template_import", _step_template_import),
+               ("async_step_template_import_pick", _step_template_import_pick)):
+    setattr(ScreensaverOptionsFlow, _n, _f)

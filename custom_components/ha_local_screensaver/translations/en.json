@@ -122,7 +122,10 @@
         "menu_options": {
           "template_add": "Add a template",
           "template_pick": "Change a template",
-          "template_remove": "Remove templates"
+          "template_remove": "Remove templates",
+          "template_export": "Export a template",
+          "template_export_all": "Export all templates",
+          "template_import": "Import templates"
         }
       },
       "template_pick": {
@@ -184,6 +187,33 @@
         "data": {
           "templates": "Templates"
         }
+      },
+      "template_export": {
+        "title": "Export a template",
+        "data": {
+          "template": "Template"
+        }
+      },
+      "template_code": {
+        "title": "Template code",
+        "description": "Templates: {names}\n\n[Download the template file]({link}) (works for an hour, on your home network), or copy the code below. Email either one; import it in Configure (Message templates, Import templates) or with Import template on the Template preview link page.\n\nCustom header and footer images are inside; the starter images are on every install.",
+        "data": {
+          "code": "Code"
+        }
+      },
+      "template_import": {
+        "title": "Import templates",
+        "description": "Paste a template code (starts with HALS1:) or the text of a template file. Imported templates never replace a saved one: a name that's taken gets (2). Images in it go into the Screensaver Images folder (an existing file is kept).\n\n{reason}",
+        "data": {
+          "code": "Template code or file text"
+        }
+      },
+      "template_import_pick": {
+        "title": "Import templates",
+        "description": "Pick the templates to add.",
+        "data": {
+          "templates": "Templates"
+        }
       }
     },
     "error": {
@@ -194,7 +224,8 @@
       "invalid_folder": "Type a folder under /media, e.g. Photos/Screensavers.",
       "folder_missing": "That folder doesn't exist under /media.",
       "template_name_missing": "Give the template a name (not New or None).",
-      "template_name_taken": "There is already a template with that name."
+      "template_name_taken": "There is already a template with that name.",
+      "import_invalid": "That isn't a template code or file."
     },
     "abort": {
       "paired": "{name} ({ip}) is paired and shows {screensaver}. Its screensaver starts within a few seconds.",
