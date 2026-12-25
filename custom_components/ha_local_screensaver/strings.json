@@ -31,7 +31,9 @@
           "alarm": "Alarm",
           "templates": "Message templates",
           "screensaver_export": "Export a screensaver",
-          "screensaver_import": "Import a screensaver"
+          "screensaver_import": "Import a screensaver",
+          "screensaver_calendars": "Screensaver calendars",
+          "add_rooms": "Add rooms from calendars"
         }
       },
       "install_name": {
@@ -43,7 +45,7 @@
       },
       "calendars": {
         "title": "Calendars",
-        "description": "The calendars the screensavers may use. Each one gets a switch on every screensaver device (Calendar Family, Calendar Gallery ...). A calendar added here starts on for the Default Screensaver and off on screensavers that have their own calendar choice. Each calendar keeps the same color everywhere, in the order picked here.",
+        "description": "The calendars the screensavers may use (pick as many as you like). Each screensaver then picks its own from these: Calendar show add / remove on its device or the Screensaver Editor, Screensaver calendars here, or the Set calendars action. Calendars added here start on for the Default only while it shows none.",
         "data": {
           "calendars": "Calendars"
         }
@@ -243,6 +245,31 @@
       "screensaver_import_done": {
         "title": "Imported",
         "description": "Imported onto {screensaver}.\n\n{notes}"
+      },
+      "screensaver_calendars": {
+        "title": "Screensaver calendars",
+        "description": "Pick the screensaver, then its calendars on the next page.",
+        "data": {
+          "screensaver": "Screensaver"
+        }
+      },
+      "screensaver_calendars_pick": {
+        "title": "Calendars for {screensaver}",
+        "description": "The calendars {screensaver} shows. The first one gets the first color, and so on. {follows}",
+        "data": {
+          "calendars": "Calendars"
+        }
+      },
+      "add_rooms": {
+        "title": "Add rooms from calendars",
+        "description": "Pick room calendars: each one becomes a screensaver named after it, showing just that calendar in Now and next style (everything else follows the Default). Calendars not picked under Calendars yet are added there. A room whose name is already a screensaver is skipped.",
+        "data": {
+          "calendars": "Room calendars"
+        }
+      },
+      "add_rooms_done": {
+        "title": "Rooms added",
+        "description": "Added: {added}\n\n{skipped}Pair or point each room's tablet at its screensaver (its Screensaver address)."
       }
     },
     "error": {
@@ -298,6 +325,20 @@
         "setting": {
           "name": "Setting",
           "description": "The setting to reset. Empty resets all."
+        }
+      }
+    },
+    "set_calendars": {
+      "name": "Set calendars",
+      "description": "Sets the calendars a screensaver (or the Default) shows, in order: the first gets the first color. Only calendars picked in Configure, Calendars are used. An empty list shows none.",
+      "fields": {
+        "device_id": {
+          "name": "Screensaver",
+          "description": "The Default Screensaver or a screensaver device."
+        },
+        "calendars": {
+          "name": "Calendars",
+          "description": "The calendars to show, in color order."
         }
       }
     }

@@ -125,8 +125,8 @@ class ScreensaverOptionsFlow(OptionsFlow):
         return self.hass.data.get(DOMAIN, {}).get("manager")
 
     async def async_step_init(self, user_input=None) -> ConfigFlowResult:
-        menu = ["install_name", "calendars", "photos", "photo_library", "access", "add_screensaver", "templates",
-                "screensaver_export", "screensaver_import"]
+        menu = ["install_name", "calendars", "screensaver_calendars", "photos", "photo_library", "access",
+                "add_screensaver", "add_rooms", "templates", "screensaver_export", "screensaver_import"]
         if self.config_entry.options.get(OPT_SCREENSAVERS):
             menu.append("remove_screensaver")
         if self.config_entry.options.get(OPT_ACCESS) == ACCESS_PAIRING:
@@ -320,6 +320,63 @@ class ScreensaverOptionsFlow(OptionsFlow):
             vol.Optional(OPT_CALENDARS, default=opts[OPT_CALENDARS]): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="calendar", multiple=True)),
         }))
+
+    # ---------------- calendars per screensaver, rooms from calendars (0.5.8) ----------------
+    _cal_key = DEFAULT_KEY
+
+    async def async_step_screensaver_calendars(self, user_input=None) -> ConfigFlowResult:
+        mgr = self._mgr()
+        if mgr is None:
+            return self.async_abort(reason="not_ready")
+        if user_input is not None and user_input.get("screensaver") in mgr.screen_keys():
+            self._cal_key = user_input["screensaver"]
+            return await self.async_step_screensaver_calendars_pick()
+        return self.async_show_form(step_id="screensaver_calendars", data_schema=vol.Schema({
+            vol.Required("screensaver", default=DEFAULT_KEY): self._screen_selector()}))
+
+    async def async_step_screensaver_calendars_pick(self, user_input=None) -> ConfigFlowResult:
+        mgr = self._mgr()
+        key = self._cal_key
+        if user_input is not None:
+            pool = set(mgr.calendars)
+            mgr.set(key, "calendars_on", [c for c in user_input.get("calendars", []) if c in pool])
+            return self.async_create_entry(data=dict(self.config_entry.options))
+        labels = mgr.calendar_labels(mgr.calendars)
+        follows = ("It follows the Default now: saving gives it its own list."
+                   if key != DEFAULT_KEY and "calendars_on" not in mgr.overrides(key) else "")
+        return self.async_show_form(
+            step_id="screensaver_calendars_pick",
+            description_placeholders={"screensaver": mgr.screen_label(key), "follows": follows},
+            data_schema=vol.Schema({vol.Optional("calendars", default=mgr.calendars_for(key)): selector.SelectSelector(
+                selector.SelectSelectorConfig(options=[selector.SelectOptionDict(value=c, label=n)
+                                                       for n, c in labels.items()],
+                                              multiple=True, mode=selector.SelectSelectorMode.DROPDOWN))}))
+
+    async def async_step_add_rooms(self, user_input=None) -> ConfigFlowResult:
+        mgr = self._mgr()
+        if mgr is None:
+            return self.async_abort(reason="not_ready")
+        if user_input is not None and user_input.get("calendars"):
+            cals = list(dict.fromkeys(user_input["calendars"]))
+            added, skipped = mgr.add_rooms(cals)
+            opts = self._opts()
+            opts[OPT_CALENDARS] = list(dict.fromkeys([*opts[OPT_CALENDARS], *cals]))
+            opts[OPT_SCREENSAVERS] = {**opts[OPT_SCREENSAVERS], **mgr.new_rooms}
+            self._rooms_opts = opts
+            self._rooms_done = (", ".join(added) or "none",
+                                f"Skipped (already a screensaver with that name): {', '.join(skipped)}\n\n" if skipped
+                                else "")
+            return await self.async_step_add_rooms_done()
+        return self.async_show_form(step_id="add_rooms", data_schema=vol.Schema({
+            vol.Required("calendars", default=[]): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="calendar", multiple=True))}))
+
+    async def async_step_add_rooms_done(self, user_input=None) -> ConfigFlowResult:
+        if user_input is not None:
+            return self.async_create_entry(data=self._rooms_opts)
+        added, skipped = self._rooms_done
+        return self.async_show_form(step_id="add_rooms_done", data_schema=vol.Schema({}),
+                                    description_placeholders={"added": added, "skipped": skipped})
 
     async def async_step_add_screensaver(self, user_input=None) -> ConfigFlowResult:
         opts = self._opts()

@@ -161,6 +161,7 @@ EDITOR_BUTTONS = [("editor_save", "Save", "mdi:content-save"),
                   ("editor_reset", "Reset to default", "mdi:restore"),
                   ("editor_add", "Add screensaver", "mdi:tablet-dashboard"),
                   ("editor_save_as_new", "Save as new screensaver", "mdi:content-save-plus"),
+                  ("editor_create", "Create screensaver", "mdi:tablet-dashboard"),
                   ("editor_photo_next", "Photo next", "mdi:skip-next"),
                   ("editor_page_reload", "Page reload", "mdi:refresh")]
 
@@ -190,9 +191,10 @@ class EditorButton(ScreensaverEntity, ButtonEntity):
             if mgr.ed_key == DEFAULT_KEY:
                 raise ServiceValidationError("The Default has nothing to reset: pick a screensaver first.")
             mgr.editor_reset()
-        elif self.field in ("editor_add", "editor_save_as_new"):
+        elif self.field in ("editor_add", "editor_save_as_new", "editor_create"):
             try:
-                mgr.add_screensaver(copy=self.field == "editor_save_as_new")
+                mgr.add_screensaver(copy=self.field == "editor_save_as_new" or (
+                    self.field == "editor_create" and mgr.ed_new_copy))
             except ValueError as err:
                 raise ServiceValidationError(str(err)) from err
         elif self.field == "pair_tablet":

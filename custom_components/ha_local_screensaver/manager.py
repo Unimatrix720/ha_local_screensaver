@@ -101,6 +101,8 @@ from .const import (
     LIVE_FIELDS,
     EXPORT_SKIP,
     OLD_DIAGONAL,
+    PHOTO_UPLOAD_MAX,
+    PHOTO_UPLOAD_TYPES,
     OPT_DASHBOARD_PAIRING,
     PAIR_FAIL_MAX,
     PAIR_FAIL_PAUSE,
@@ -276,6 +278,9 @@ class ScreensaverManager:
         self.pair_form = {"code": "", "name": "", "screensaver": DEFAULT_KEY}   # dashboard pairing (0.5.7)
         self.pair_fails: list[float] = []
         self.pair_note = hass.data.get(DOMAIN, {}).pop("pair_note", "")   # result of the last dashboard pairing
+        self.new_rooms: dict[str, str] = {}          # Add rooms from calendars: {slug: name} for the options
+        self.ed_new_copy = False                     # New screensaver start: Copy (True) or Start fresh
+        self.created = hass.data.get(DOMAIN, {}).pop("created", "")   # name of the screensaver just made here
         self.ed_new_name = ""                        # New screensaver name (Add screensaver / Save as new screensaver)
         # Sample messages for the editor's previews: [{"text", "sub", "template"}] (0.5.7)
         self.samples: list[dict] = [{"text": "", "sub": "", "template": ""} for _ in range(SAMPLE_COUNT)]
@@ -510,12 +515,13 @@ class ScreensaverManager:
         self.default.update(new_default)
 
     def _sync_calendars(self) -> None:
-        """A calendar added in Configure starts on for the Default and off on screensavers with their own choice;
-        a removed one drops out everywhere."""
+        """Calendars added in Configure start on for the Default only while it shows none yet (a venue adding 30
+        room calendars doesn't put them all on the Default); a removed one drops out everywhere. Lists keep their
+        order (it sets the colors on each screen)."""
         cals = self.calendars
         added = [c for c in cals if c not in self.known_calendars]
-        shown = set(self.default.get("calendars_on", [])) | set(added)
-        self.default["calendars_on"] = [c for c in cals if c in shown]
+        own_default = [c for c in self.default.get("calendars_on", []) if c in cals]
+        self.default["calendars_on"] = own_default or [c for c in cals if c in added]
         for own in self.screens.values():
             if "calendars_on" in own:
                 own["calendars_on"] = [c for c in own["calendars_on"] if c in cals]
@@ -788,8 +794,41 @@ class ScreensaverManager:
 
     @callback
     def set_calendar(self, key: str, calendar: str, on: bool) -> None:
-        shown = [c for c in self.get(key, "calendars_on") if c != calendar] + ([calendar] if on else [])
-        self.set(key, "calendars_on", [c for c in self.calendars if c in shown])
+        """Calendar add / remove: added ones go at the end (the next color), only calendars from the pool."""
+        shown = [c for c in self.get(key, "calendars_on") or [] if c != calendar] + ([calendar] if on else [])
+        self.set(key, "calendars_on", [c for c in shown if c in self.calendars])
+
+    def calendar_label(self, cal: str) -> str:
+        st = self.hass.states.get(cal)
+        return (st.attributes.get("friendly_name") if st else None) or cal.split(".", 1)[-1].replace("_", " ").title()
+
+    def calendar_labels(self, cals: list[str]) -> dict[str, str]:
+        """Pick list label -> calendar (the entity ID added when two calendars share a name)."""
+        names = [self.calendar_label(c) for c in cals]
+        return {(n if names.count(n) == 1 else f"{n} ({c})"): c for n, c in zip(names, cals)}
+
+    @callback
+    def add_rooms(self, cals: list[str]) -> tuple[list[str], list[str]]:
+        """Configure > Add rooms from calendars: one screensaver per calendar, named after it, showing just that
+        calendar in Now and next. Returns (added names, skipped names); the caller saves the options (reload)."""
+        added, skipped, new = [], [], {}
+        taken = set(self.screensavers)
+        for cal in cals:
+            name = self.calendar_label(cal)[:NEW_NAME_MAX].strip()
+            slug = slugify(name)
+            if not slug or slug == DEFAULT_KEY or slug in taken:
+                skipped.append(name)
+                continue
+            taken.add(slug)
+            new[slug] = name
+            self.screens[slug] = {"calendars_on": [cal], "calendar_style": "Now and next",
+                                  **({} if self.get(DEFAULT_KEY, "calendar_position") != NOT_SHOWN
+                                     else {"calendar_position": "1"})}
+            added.append(name)
+        self.known_calendars = sorted(set(self.known_calendars) | set(cals))   # not new: stay off the Default
+        self._save()
+        self.new_rooms = new
+        return added, skipped
 
     @callback
     def reset(self, key: str, field: str | None = None) -> None:
@@ -1658,7 +1697,13 @@ class ScreensaverManager:
             own = [f for f in self.shown_overrides(self.ed_key) if f not in NOT_FOLLOWED]
             follows = len([f for f in SETTING_NAMES if f not in NOT_FOLLOWED
                            and (self.alarm_panel or f != "alarm_position")]) - len(own)
-        return {"screensaver": self.screen_label(self.ed_key),
+        try:
+            new_name = self.check_new_name(self.ed_new_name)[0] if self.ed_new_name.strip() else ""
+            new_error = ""
+        except ValueError as err:
+            new_name, new_error = "", str(err)
+        return {"screensaver": self.screen_label(self.ed_key), "created": self.created or None,
+                "new_name": new_name or None, "new_name_error": new_error or None,
                 "unsaved": sorted(SETTING_NAMES.get(f, f) for f in self.ed_edits),
                 "own": sorted(SETTING_NAMES[f] for f in own), "follows_default": follows, "note": self.ed_note or None}
 
@@ -1706,7 +1751,7 @@ class ScreensaverManager:
         return name, slug
 
     @callback
-    def add_screensaver(self, copy: bool) -> str:
+    def add_screensaver(self, copy: bool) -> str:  # noqa: C901
         """Add screensaver (follows the Default) or Save as new screensaver (a copy of what's in the editor, unsaved
         changes included; the screensaver being edited isn't changed). The integration reloads to make the device;
         the editor opens the new one. Raises ValueError for a missing or taken name."""
@@ -1719,6 +1764,7 @@ class ScreensaverManager:
         self.ed_edits, self.ed_new_name, self.ed_note = {}, "", ""
         self._save()
         self.hass.data.setdefault(DOMAIN, {})["editor_pick"] = slug
+        self.hass.data[DOMAIN]["created"] = name
         opts = dict(self.entry.options)
         opts[OPT_SCREENSAVERS] = {**self.screensavers, slug: name}
         self.hass.config_entries.async_update_entry(self.entry, options=opts)   # reloads the integration
@@ -1751,6 +1797,45 @@ class ScreensaverManager:
                 msg["look"] = self.page_board(self.look(EDITOR_KEY, smp["template"]))
             out.append(msg)
         return out or None
+
+    async def async_add_photo(self, filename: str, blob: bytes) -> str:
+        """Add photos (editor preview page): turned upright, shrunk to the install's Photo size (shape kept) and saved
+        as a JPEG in the edited screensaver's photo folder. Only that copy is kept; the folder is rescanned."""
+        stem, ext = os.path.splitext(os.path.basename(filename or ""))
+        if ext.lower() not in PHOTO_UPLOAD_TYPES:
+            raise ValueError("Pick JPG, PNG or WebP photos.")
+        if not blob or len(blob) > PHOTO_UPLOAD_MAX:
+            raise ValueError(f"That photo is too big (up to {PHOTO_UPLOAD_MAX // (1024 * 1024)} MB).")
+        folder = self.get(EDITOR_KEY, "photo_folder")
+        path = self._folder_path(folder) if folder else None
+        if not path:
+            raise ValueError("The photo folder isn't available.")
+        box = PHOTO_SIZES[self.photo_size]
+        stem = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", stem).strip()[:100] or "Photo"
+
+        def save() -> str:
+            from PIL import Image, ImageOps            # noqa: PLC0415
+            try:
+                with Image.open(io.BytesIO(blob)) as im:
+                    im = ImageOps.exif_transpose(im)
+                    if im.mode not in ("RGB", "L"):
+                        im = im.convert("RGBA")
+                        bg = Image.new("RGB", im.size, (0, 0, 0))
+                        bg.paste(im, mask=im.getchannel("A"))
+                        im = bg
+                    im.thumbnail(box, Image.LANCZOS)
+                    os.makedirs(path, exist_ok=True)
+                    final, n = f"{stem}.jpg", 2
+                    while os.path.exists(os.path.join(path, final)):
+                        final = f"{stem} ({n}).jpg"
+                        n += 1
+                    im.convert("RGB").save(os.path.join(path, final), "JPEG", quality=90)
+                    return final
+            except OSError as err:
+                raise ValueError("That file isn't a photo that can be read.") from err
+        final = await self.hass.async_add_executor_job(save)
+        self.start_rescan([folder])
+        return final
 
     async def async_upload(self, kind: str, filename: str, blob: bytes) -> str:
         """Save an uploaded logo (Screensaver Logos) or header/footer image (Screensaver Images) and return the name
@@ -2488,8 +2573,8 @@ class ScreensaverManager:
     # ---------------- calendar + weather ----------------
     def calendars_for(self, key: str) -> list[str]:
         """The calendars this screensaver shows, in the order picked in Configure (which sets their colors)."""
-        shown = set(self.get(key, "calendars_on") or [])
-        return [c for c in self.calendars if c in shown]
+        pool = set(self.calendars)
+        return [c for c in (self.get(key, "calendars_on") or []) if c in pool]
 
     async def async_agenda(self, key: str) -> dict:
         days = int(self.get(key, "agenda_days"))
@@ -2513,7 +2598,7 @@ class ScreensaverManager:
                 _LOGGER.debug("Calendar read failed: %s", err)
                 raise DataUnavailable("calendar") from err
             for cal in cals:
-                color = self.calendars.index(cal)       # one color per calendar everywhere
+                color = cals.index(cal)                 # colors in the order this screen lists its calendars
                 for ev in (resp or {}).get(cal, {}).get("events", []):
                     s, e = str(ev.get("start", "")), str(ev.get("end", ""))
                     events.append({

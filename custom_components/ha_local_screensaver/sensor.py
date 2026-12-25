@@ -37,6 +37,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     ents += [FullyRemoteLink(mgr, key, "fully_remote_link", "Fully Kiosk Remote Link") for key in tablet_keys(mgr)]
     ents += [ScreensaverAddress(mgr, key, "address", "Screensaver address") for key in screen_keys(mgr)]
     ents += [PhotoShare(mgr, key, "photo_share", "Photo share") for key in screen_keys(mgr)]
+    ents += [CalendarsShown(mgr, key, "calendars_shown", "Calendars shown") for key in screen_keys(mgr) + [EDITOR_KEY]]
     ents.append(CacheSize(mgr, DEFAULT_KEY, "cache_size", "Photo cache size"))
     ents.append(RescanStatus(mgr, DEFAULT_KEY, "rescan_status", "Photo rescan status"))
     ents.append(TemplatePreviewLink(mgr, TEMPLATES_KEY, "template_preview_link", "Template preview link"))
@@ -259,3 +260,23 @@ class PairWaiting(ScreensaverEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict:
         return {"waiting": [f"a screen at {r['ip']}" for r in self.mgr.pending_list()], "note": self.mgr.pair_note or None}
+
+
+class CalendarsShown(ScreensaverEntity, SensorEntity):
+    """Calendars shown (0.5.8): how many calendars this screen shows. Attributes calendars (names, in color order),
+    entity_ids, follows_default (no list of its own)."""
+    _attr_icon = "mdi:calendar-multiple"
+    _attr_native_unit_of_measurement = "calendars"
+
+    @property
+    def native_value(self) -> int:
+        return len(self.mgr.calendars_for(self.key))
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        cals = self.mgr.calendars_for(self.key)
+        key = self.mgr.ed_key if self.key == EDITOR_KEY else self.key
+        follows = key != DEFAULT_KEY and "calendars_on" not in self.mgr.overrides(key) and not (
+            self.key == EDITOR_KEY and "calendars_on" in self.mgr.ed_edits)
+        return {"calendars": [self.mgr.calendar_label(c) for c in cals], "entity_ids": cals,
+                "follows_default": follows}

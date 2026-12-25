@@ -435,7 +435,8 @@ async def test_device_names_and_per_setting_following(hass, media, hass_client_n
     assert (await (await client.get("/api/ha_local_screensaver/config")).json())["next"] == 1
     # Configure: add / remove screensaver
     flow = await hass.config_entries.options.async_init(entry.entry_id)
-    assert flow["menu_options"][:6] == ["install_name", "calendars", "photos", "photo_library", "access", "add_screensaver"]
+    assert flow["menu_options"][:7] == ["install_name", "calendars", "screensaver_calendars", "photos", "photo_library",
+                                        "access", "add_screensaver"]
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "add_screensaver"})
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"name": "Breakout 1"})
     await hass.async_block_till_done()
@@ -497,35 +498,77 @@ async def test_per_screensaver_calendars(hass, media, hass_client_no_auth):
     hass.services.async_register("calendar", "get_events", get_events, supports_response=SupportsResponse.ONLY)
     entry = await _setup(hass, {"calendars": ["calendar.family", "calendar.gallery"], "screensavers": {"gallery": "Gallery"}})
     G, D = "screensaver_gallery", "default_screensaver"
-    for dev in (G, D):
-        assert st(hass, f"switch.{dev}_calendar_family").state == "on"      # picked calendars start on
-        assert st(hass, f"switch.{dev}_calendar_gallery").state == "on"
-    assert st(hass, f"switch.{G}_calendar_family").attributes["friendly_name"] == "Screensaver Gallery Calendar show Family"
+    mgr = entry.runtime_data
+    for dev in (G, D):                                                         # picked calendars start on the Default
+        assert st(hass, f"sensor.{dev}_calendars_shown").attributes["calendars"] == ["Family", "Gallery"]
+    assert st(hass, f"sensor.{G}_calendars_shown").attributes["follows_default"] is True
+    assert st(hass, f"switch.{G}_calendar_family") is None                     # no switch per calendar (0.5.8)
+    assert st(hass, f"select.{G}_calendar_show_add").attributes["options"] == ["Pick to add"]
     client = await hass_client_no_auth()
     agenda = lambda q: client.get(f"/api/ha_local_screensaver/agenda{q}")
-    # Gallery shows only its own calendar; one Calendar reset for all its calendar switches
-    await _call(hass, "switch", "turn_off", f"switch.{G}_calendar_family")
+    # Gallery shows only its own calendar: first on its list = first color
+    await _call(hass, "select", "select_option", f"select.{G}_calendar_show_remove", option="Family")
+    assert st(hass, f"select.{G}_calendar_show_remove").state == "Pick to remove"
     j = await (await agenda("?screensaver=gallery")).json()
-    assert [(e["title"], e["cal"]) for e in j["events"]] == [("calendar.gallery", 1)]   # same color as everywhere
+    assert [(e["title"], e["cal"]) for e in j["events"]] == [("calendar.gallery", 0)]
     assert len((await (await agenda("")).json())["events"]) == 2
-    assert st(hass, f"button.{G}_calendar_show_reset") is not None
-    # a calendar added in Configure: on for the Default, off where a screensaver picked its own
+    assert st(hass, f"button.{G}_calendars_reset") is not None
+    await _call(hass, "select", "select_option", f"select.{G}_calendar_show_add", option="Family")   # added at the end
+    assert mgr.calendars_for("gallery") == ["calendar.gallery", "calendar.family"]
+    # a calendar added in Configure: not on the Default (it already shows some), not on Gallery
     flow = await hass.config_entries.options.async_init(entry.entry_id)
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "calendars"})
     await hass.config_entries.options.async_configure(
         flow["flow_id"], {"calendars": ["calendar.family", "calendar.gallery", "calendar.lobby"]})
     await hass.async_block_till_done()
-    assert st(hass, f"switch.{D}_calendar_lobby").state == "on"
-    assert st(hass, f"switch.{G}_calendar_lobby").state == "off"
-    # removed in Configure: its switches go, and it drops out everywhere
+    mgr = entry.runtime_data
+    assert mgr.calendars_for("default") == ["calendar.family", "calendar.gallery"]
+    assert "Lobby" in st(hass, f"select.{G}_calendar_show_add").attributes["options"]
+    # Configure > Screensaver calendars: a multi-pick, in color order
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "screensaver_calendars"})
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"screensaver": "gallery"})
+    assert flow["step_id"] == "screensaver_calendars_pick"
+    await hass.config_entries.options.async_configure(flow["flow_id"], {"calendars": ["calendar.lobby", "calendar.gallery"]})
+    await hass.async_block_till_done()
+    mgr = entry.runtime_data
+    assert mgr.calendars_for("gallery") == ["calendar.lobby", "calendar.gallery"]
+    # Set calendars action (for automations)
+    dev = next(d for d in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+               if (DOMAIN, "gallery") in d.identifiers)
+    await hass.services.async_call(DOMAIN, "set_calendars", {"device_id": dev.id, "calendars": [
+        "calendar.family", "calendar.nope"]}, blocking=True)
+    assert mgr.calendars_for("gallery") == ["calendar.family"]
+    # removed in Configure: it drops out everywhere
     flow = await hass.config_entries.options.async_init(entry.entry_id)
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "calendars"})
-    await hass.config_entries.options.async_configure(flow["flow_id"], {"calendars": ["calendar.family", "calendar.lobby"]})
+    await hass.config_entries.options.async_configure(flow["flow_id"], {"calendars": ["calendar.gallery", "calendar.lobby"]})
     await hass.async_block_till_done()
-    assert st(hass, f"switch.{G}_calendar_gallery") is None
     assert (await (await agenda("?screensaver=gallery")).json())["events"] == []      # nothing left: Nothing scheduled
-    await _call(hass, "button", "press", f"button.{G}_calendar_show_reset")
-    assert st(hass, f"switch.{G}_calendar_family").state == "on"
+    await _call(hass, "button", "press", f"button.{G}_calendars_reset")
+    assert entry.runtime_data.calendars_for("gallery") == ["calendar.gallery"]
+
+
+async def test_add_rooms_from_calendars(hass, media):
+    """Configure > Add rooms from calendars: one screensaver per calendar (Now and next, its own calendar), added to
+    the pool without landing on the Default; a name already used is skipped."""
+    for cal, name in (("calendar.room_101", "Room 101"), ("calendar.room_102", "Room 102"), ("calendar.lobby", "Lobby")):
+        hass.states.async_set(cal, "off", {"friendly_name": name})
+    entry = await _setup(hass, {"calendars": ["calendar.lobby"], "screensavers": {"lobby": "Lobby"}})
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    assert "add_rooms" in flow["menu_options"] and "screensaver_calendars" in flow["menu_options"]
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "add_rooms"})
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"calendars": [
+        "calendar.room_101", "calendar.room_102", "calendar.lobby"]})
+    assert flow["step_id"] == "add_rooms_done" and "Lobby" in flow["description_placeholders"]["skipped"]
+    await hass.config_entries.options.async_configure(flow["flow_id"], {})
+    await hass.async_block_till_done()
+    mgr = entry.runtime_data
+    assert mgr.screensavers == {"lobby": "Lobby", "room_101": "Room 101", "room_102": "Room 102"}
+    assert mgr.calendars_for("room_101") == ["calendar.room_101"]
+    assert mgr.get("room_102", "calendar_style") == "Now and next"
+    assert mgr.calendars_for("default") == ["calendar.lobby"]                  # rooms stay off the Default
+    assert st(hass, "sensor.screensaver_room_101_calendars_shown").state == "1"
 
 
 async def test_weather_picked_and_repair(hass, media):
@@ -717,7 +760,7 @@ async def test_upgrade_from_036(hass, media, hass_client_no_auth, hass_storage):
     assert st(hass, "select.hall_screensaver_card_side") is None
     assert not [e for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id) if e.unique_id.endswith("_custom")]
     assert st(hass, "button.screensaver_hall_card_side_reset") is not None
-    assert st(hass, "switch.screensaver_hall_calendar_family").state == "on"
+    assert st(hass, "sensor.screensaver_hall_calendars_shown").attributes["entity_ids"] == ["calendar.family"]
     assert st(hass, "select.tablet_hall_screensaver").state == "Hall"
     # the tablet paired in 0.3.x keeps working with its old cookie and address
     client = await hass_client_no_auth()
@@ -1223,7 +1266,7 @@ async def test_diagnostics_have_no_secrets(hass, media, hass_client_no_auth):
     text = str(diag)
     rec = entry.runtime_data.tablets["lobby_door"]
     assert rec["hash"] not in text and rec["cookie"] not in text
-    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.5.7"
+    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.5.8"
 
 
 # ---------------------------------------------------------------- 0.4.6 ----------------------------------------------------------------
@@ -1233,7 +1276,7 @@ async def test_settings_order_names(hass, media):
     ent_reg = er.async_get(hass)
     names = sorted(e.original_name for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)
                    if e.entity_category == "config" and e.original_name.split()[0] in ("Calendar", "Clock", "Logo", "Weather"))
-    assert names == ["Calendar position", "Calendar range", "Calendar style",
+    assert names == ["Calendar position", "Calendar range", "Calendar show add", "Calendar show remove", "Calendar style",
                      "Clock position", "Clock style", "Clock time 24-hour", "Clock weather",
                      "Logo position", "Logo size", "Logo source", "Logo style",
                      "Weather position", "Weather source", "Weather style"]
@@ -2216,3 +2259,49 @@ async def test_057_dashboard_pairing(hass, media, hass_client_no_auth):
     await hass.config_entries.options.async_configure(r["flow_id"], {"access": "open", "dashboard_pairing": True})
     await hass.async_block_till_done()
     assert hass.states.get(f"button.{E}_pair_tablet") is None or hass.states.get(f"button.{E}_pair_tablet").state == "unavailable"
+
+
+async def test_058_create_flow_and_add_photos(hass, media, hass_client_no_auth):
+    """0.5.8: Create screensaver (Start fresh / Copy of ...) with a ready note and name check; Add photos shrinks and
+    saves into the edited screensaver's folder (only the shrunk copy), then rescans it."""
+    entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}, "photo_size": "1080p"})
+    mgr = entry.runtime_data
+    client = await hass_client_no_auth()
+    E = "screensaver_editor"
+    # name check shows on the Status sensor
+    await _call(hass, "text", "set_value", f"text.{E}_new_screensaver_name", value="Lobby")
+    assert "already" in hass.states.get(f"sensor.{E}_status").attributes["new_name_error"]
+    await _call(hass, "text", "set_value", f"text.{E}_new_screensaver_name", value="Patio")
+    st = hass.states.get(f"sensor.{E}_status").attributes
+    assert st["new_name"] == "Patio" and st["new_name_error"] is None
+    # Copy of Lobby
+    await _call(hass, "select", "select_option", f"select.{E}_screensaver", option="Lobby")
+    await _call(hass, "select", "select_option", f"select.{E}_card_side", option="Left")
+    assert hass.states.get(f"select.{E}_new_screensaver_start").attributes["options"] == ["Start fresh", "Copy of Lobby"]
+    await _call(hass, "select", "select_option", f"select.{E}_new_screensaver_start", option="Copy of Lobby")
+    await _call(hass, "button", "press", f"button.{E}_create_screensaver")
+    await hass.async_block_till_done()
+    mgr = entry.runtime_data
+    assert mgr.ed_key == "patio" and mgr.get("patio", "card_side") == "Left"
+    assert hass.states.get(f"sensor.{E}_status").attributes["created"] == "Patio"
+    assert hass.states.get(f"select.{E}_screensaver").state == "Patio"
+    # Add photos: into Patio's folder, shrunk to 1080p, JPEG
+    await _call(hass, "text", "set_value", f"text.{E}_photo_folder_path", value="Wallpapers")
+    big = io.BytesIO()
+    Image.new("RGB", (4000, 3000), (10, 200, 30)).save(big, "PNG")
+    r = await client.post(f"/api/ha_local_screensaver/upload?kind=photo&name=Beach.png&editor={mgr.ed_token}",
+                          data=big.getvalue())
+    d = await r.json()
+    assert r.status == 200 and d["saved"] == "Beach.jpg" and d["folder"] == "Wallpapers"
+    with Image.open(media / "Wallpapers" / "Beach.jpg") as im:
+        assert im.size == (1440, 1080) and im.format == "JPEG"
+    assert not (media / "Wallpapers" / "Beach.png").exists()
+    await _rescanned(hass, entry)
+    assert "Beach.jpg" in mgr.index.get("Wallpapers", {})
+    r = await client.post(f"/api/ha_local_screensaver/upload?kind=photo&name=Beach.png&editor={mgr.ed_token}",
+                          data=big.getvalue())
+    assert (await r.json())["saved"] == "Beach (2).jpg"
+    bad = await client.post(f"/api/ha_local_screensaver/upload?kind=photo&name=x.gif&editor={mgr.ed_token}", data=b"x")
+    assert bad.status == 400
+    assert (await client.post(f"/api/ha_local_screensaver/upload?kind=photo&name=a.jpg&token={mgr.draft_token}",
+                              data=big.getvalue())).status == 400               # templates: no photos

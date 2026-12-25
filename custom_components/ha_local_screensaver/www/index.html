@@ -290,7 +290,7 @@
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.5.7";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.5.8";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const SCREEN = (P.get("screensaver") || P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
@@ -497,8 +497,31 @@ const EditorBar = {
       $("pvim").onclick = () => $("pvfile").click();
       $("pvfile").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) f.text().then(t => this.send(t)); };
       $("pvim").after(uploadButtons(["logo", "header", "footer"], { editor: EDITOR }, t => this.say(t), () => pollSettings()));
+      $("pvbar").appendChild(this.photoButton());
     }
     status.set("pv", "Preview: " + ed.screensaver + (ed.unsaved ? "  ·  unsaved changes" : ""));
+  },
+  /* Add photos: several at once, one after another; each is shrunk and saved in the screensaver's photo folder */
+  photoButton() {
+    const input = document.createElement("input"); input.type = "file"; input.multiple = true; input.hidden = true;
+    input.accept = ".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp";
+    const b = document.createElement("button"); b.textContent = "Add photos"; b.onclick = () => input.click();
+    input.onchange = async e => {
+      const files = [...e.target.files]; e.target.value = ""; if (!files.length) return;
+      let ok = 0, folder = "", last = "";
+      for (const [i, f] of files.entries()) {
+        this.say(`Adding photo ${i + 1} of ${files.length}: ${f.name}…`);
+        try {
+          const r = await fetch(API + "upload?" + new URLSearchParams({ kind: "photo", name: f.name, editor: EDITOR }), { method: "POST", body: f });
+          const d = await r.json().catch(() => ({}));
+          if (r.ok) { ok++; folder = d.folder || folder; } else last = `${f.name}: ${d.error === "expired" ? "this preview link has expired" : (d.error || "couldn't add it")}`;
+        } catch (err) { last = "Can't reach Home Assistant."; }
+      }
+      this.say(`Added ${ok} of ${files.length} photo${files.length === 1 ? "" : "s"}${folder ? " to " + folder : ""}. They show up in a moment.` + (last ? "  " + last : ""));
+      [3000, 10000, 30000].forEach(ms => setTimeout(safe(() => Photos.refreshList()), ms));   // after the rescan
+    };
+    const wrap = document.createElement("span"); wrap.className = "pvup"; wrap.append(input, b);
+    return wrap;
   },
   say(t) { $("pvmsg").textContent = t; clearTimeout(this.t); if (t) this.t = setTimeout(() => { $("pvmsg").textContent = ""; }, 15000); },
   async send(text) {
