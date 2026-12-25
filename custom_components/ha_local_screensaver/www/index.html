@@ -178,9 +178,11 @@
   #status { position: absolute; left: var(--pad); bottom: 1vh; font-size: 1.5vh; color: rgba(255,255,255,.45); z-index: 3; }
 
   /* Background: Message board (messages big in the photo area) or Solid color (no photos) */
-  .bgfill #photos, .bgfill .bg { visibility: hidden; }
+  /* Message board / Color background: two layers over the photos that crossfade (Message fade) */
+  #fill, #fill div { position: fixed; inset: 0; pointer-events: none; }
+  #fill div { opacity: 0; }
   #board { z-index: 1; display: flex; flex-direction: column; align-items: center; text-align: center;
-    padding: var(--btop, 2vh) 0 var(--bbot, 2vh); color: var(--btext, #fff); font-family: var(--mfont, inherit); }
+    padding: var(--btop, 2vh) 0 var(--bpb, 2vh); color: var(--btext, #fff); font-family: var(--mfont, inherit); }
   #board.al-left { align-items: flex-start; text-align: left; } #board.al-right { align-items: flex-end; text-align: right; }
   #bmain { flex: 1 1 auto; min-height: 0; width: 100%; display: flex; flex-direction: column; justify-content: safe center;
     align-items: inherit; overflow: hidden; }
@@ -188,8 +190,16 @@
      it is when that color is off */
   #bhdr, #bftr { flex: 0 0 auto; display: block; max-width: 100%; aspect-ratio: 4 / 1;
     background: center / contain no-repeat; -webkit-mask: center / contain no-repeat; mask: center / contain no-repeat; }
-  #bhdr { margin-bottom: 2.4vh; } #bftr { margin-top: 2vh; }
-  #bmsg { width: 100%; transition: opacity .8s ease; }
+  #bhdr { margin-bottom: 2.4vh; }
+  /* The footer sits at the bottom on its own, so it never moves the message */
+  #bftr { position: absolute; bottom: var(--bbot, 1vh); left: 0; right: 0; margin: 0 auto; }
+  #board.al-left #bftr { margin-left: 0; } #board.al-right #bftr { margin-right: 0; }
+  /* Message fade: the board, header, footer and message fade out and in; cards and the clock change color softly */
+  #board, #bhdr, #bftr, #bmsg { transition: opacity var(--mfade, .8s) ease; }
+  #bhdr.out, #bftr.out { opacity: 0; }
+  .card, #ctl, #clockzone #clock, #clockzone #date { transition: background-color var(--mfade, .8s), color var(--mfade, .8s),
+    border-color var(--mfade, .8s), box-shadow var(--mfade, .8s); }
+  #bmsg { width: 100%; }
   #bmsg.out { opacity: 0; }
   #bmsg .bt { line-height: 1.08; text-wrap: balance; } #bmsg .bs { text-wrap: balance; } #bmsg .bs { opacity: .85; margin-top: 1.6vh; line-height: 1.25; }
   #bdots { display: flex; gap: .8vh; justify-content: center; margin-top: 2.4vh; }
@@ -228,6 +238,7 @@
 <body>
 <div class="bg" id="bg0"></div><div class="bg" id="bg1"></div>
 <div class="zone" id="photos"><img id="img0" alt=""><img id="img1" alt=""></div>
+<div id="fill"><div></div><div></div></div>
 <div class="zone hidden" id="board"><div id="bmain"><div id="bhdr" class="hidden"></div><div id="bmsg"></div>
   <div id="bdots"></div></div><div id="bftr" class="hidden"></div></div>
 <div class="zone" id="clockzone"></div>
@@ -245,7 +256,7 @@
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.5.1";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.5.2";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const SCREEN = (P.get("screensaver") || P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
@@ -343,6 +354,7 @@ const DEMO_S = { card_side: P.get("side") === "left" ? "left" : "right", show_cl
   order: demoOrder(), calendar_style: P.get("cal_style") || "agenda", screen_label: P.get("room") || "",
   clock_24h: P.get("h24") === "1", photo_sync: false, show_message: P.get("bg") !== "board",
   background: P.get("bg") || "photos", card_look: P.get("look") || "dark", message_font: P.get("font") || "",
+  message_fade: P.get("fade") === null ? .8 : +P.get("fade"),
   content_font: P.get("cfont") === null ? null : P.get("cfont"),
   board: { style: P.get("bstyle") || "radial", color: "#" + (P.get("bcolor") || "1f3350"),
     color2: P.get("bcolor2") ? "#" + P.get("bcolor2") : null,
@@ -353,7 +365,8 @@ const DEMO_S = { card_side: P.get("side") === "left" ? "left" : "right", show_cl
     footer: P.get("ftr") ? { src: P.get("ftr"), size: +(P.get("ftr_size") || 6) } : null,
     header_color: P.get("hcolor") === "off" ? null : "#" + (P.get("hcolor") || "d9b76a"),
     footer_color: P.get("fcolor") === "off" ? null : "#" + (P.get("fcolor") || "d9b76a"),
-    font: P.get("font") || "", cfont: P.get("cfont") === null ? null : P.get("cfont") },
+    font: P.get("font") || "", cfont: P.get("cfont") === null ? null : P.get("cfont"),
+    height: P.get("mheight") === null ? 47 : +P.get("mheight"), card_look: P.get("blook") || undefined },
   logo: P.get("logo") ? { show: true, card: P.get("logo") === "card", v: "demo", size: +(P.get("logo_size") || 7),
     backing: P.get("logo_backing") || "dark" } : { show: false } };
 let MESSAGES = DEMO ? (P.get("msg") || "").split("|").filter(Boolean).map(m => { const [text, sub] = m.split("~"); return { text, sub: sub || "" }; }) : [];
@@ -372,7 +385,8 @@ async function pollSettings() {
 const PREVIEW_S = { card_side: "right", show_clock: true, clock_over_photo: true, clock_style: 3, show_weather: false,
   show_calendar: false, show_message: false, order: {}, card_width: 32, interval: 60, days: 7, folder: "", weather: "",
   alarm: false, controls: false, logo: { show: false }, photo_sync: false, background: "board", card_look: "dark",
-  clock_24h: false, clock_weather: false, edge_fade: 0, corner_radius: 0, photo_order: "random", screen_label: "" };
+  clock_24h: false, clock_weather: false, edge_fade: 0, corner_radius: 0, photo_order: "random", screen_label: "",
+  message_fade: .8 };
 async function pollPreview() {
   try {
     const r = await fetch(API + "preview?" + new URLSearchParams({ token: PREVIEW }), { cache: "no-store" });
@@ -518,9 +532,27 @@ function boardFill(B) {
 /* Light board: both colors (or the one) are light, so the clock goes dark */
 const boardLight = B => isLight(B.color) && (!B.color2 || isLight(B.color2) || B.style === "solid");
 let wasFilled = false;
+/* The two background layers: the new one fades in on top of the old (no dip to the photo in between) */
+const Fill = {
+  css: "", top: 0, z: 1,
+  set(css, secs) {
+    if (css === this.css) return;
+    const L = $("fill").children, t = secs === undefined ? fadeSecs() : secs;
+    this.css = css;
+    if (!css) { for (const d of L) { d.style.transition = `opacity ${t}s ease`; d.style.opacity = 0; } return; }
+    const next = L[1 - this.top], old = L[this.top];
+    next.style.transition = "none"; next.style.opacity = 0; next.style.background = css; next.style.zIndex = ++this.z;
+    void next.offsetWidth;                               // start from 0
+    next.style.transition = `opacity ${t}s ease`; next.style.opacity = 1;
+    this.top = 1 - this.top;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => { if (this.css === css) { old.style.transition = "none"; old.style.opacity = 0; } }, t * 1000 + 50);
+  },
+};
+const fadeSecs = () => (S && S.message_fade !== undefined ? +S.message_fade : .8);
 function renderBackground() {
   const mode = Board.mode();
-  document.body.classList.toggle("lightcards", S.card_look === "light");
+  document.documentElement.style.setProperty("--mfade", fadeSecs() + "s");
   Board.render(mode);
   const fill = S.background === "solid" || (S.background === "board" && mode !== "photos");
   if (wasFilled && !fill) safe(() => Photos.show())();          // back to photos: show one right away
@@ -528,12 +560,15 @@ function renderBackground() {
 }
 /* The look on screen now: the message's own (a calendar event that named a template), else the screensaver's
    (its Message template's, or its own settings) */
-function applyLook(B, mode) {
+function applyLook(B, mode, secs) {
   const b = document.body.classList, root = document.documentElement.style;
   const fill = S.background === "solid" || (S.background === "board" && mode !== "photos");
   b.toggle("bgfill", fill);
-  document.body.style.background = fill ? boardFill(B) : "";
+  Fill.set(fill ? boardFill(B) : "", secs);
   b.toggle("ink", fill && boardLight(B));
+  // Card look: the template's while its look shows (Match background: light cards on a light board), else its own
+  const cl = fill && B.card_look ? B.card_look : S.card_look;
+  b.toggle("lightcards", cl === "light" || (cl === "auto" && fill && boardLight(B)));
   root.setProperty("--btext", B.text_color || "#fff");
   if (B.content_color) root.setProperty("--ctext", B.content_color); else root.removeProperty("--ctext");
   useFont(B.font !== undefined ? B.font : (S.message_font || ""), "--mfont");
@@ -550,12 +585,25 @@ const Board = {
     if (B.empty === "default" && B.default) return "default";
     return B.empty === "photos" ? "photos" : "frame";
   },
-  look() { const m = this.items[this.idx]; return (m && m.look) || S.board || {}; },
+  look(i) { const m = this.items[i === undefined ? this.idx : i]; return (m && m.look) || S.board || {}; },
+  /* the board fades in when messages start and out when they end */
+  zone(on) {
+    const el = $("board");
+    clearTimeout(this.zoneTimer);
+    if (on) {
+      if (el.classList.contains("hidden") || el.style.opacity === "0") {
+        el.classList.remove("hidden"); el.style.opacity = 0; void el.offsetWidth; el.style.opacity = 1;
+      }
+    } else if (!el.classList.contains("hidden")) {
+      el.style.opacity = 0;
+      this.zoneTimer = setTimeout(() => el.classList.add("hidden"), fadeSecs() * 1000);
+    }
+  },
   render(mode) {
     const el = $("board"), B0 = S.board || {};
     const on = ["msgs", "default", "frame"].includes(mode);
     this.mode_ = mode;
-    el.classList.toggle("hidden", !on);
+    this.zone(on);
     if (!on) { clearInterval(this.timer); this.timer = null; this.key = ""; this.items = []; applyLook(B0, mode); return; }
     // Keep clear of the clock over the photo (top) and the alarm / controls in the corner (bottom)
     const clockTop = S.show_clock && $("clock").parentElement === $("clockzone") && !$("clock").classList.contains("hidden");
@@ -568,13 +616,17 @@ const Board = {
     if (this.idx >= items.length) this.idx = 0;
     this.show(false);
     clearInterval(this.timer); this.timer = null;
-    if (items.length > 1) this.timer = setInterval(() => { this.idx = (this.idx + 1) % this.items.length; this.show(true); },
+    if (items.length > 1) this.timer = setInterval(() => { this.prev = this.idx; this.idx = (this.idx + 1) % this.items.length; this.show(true); },
       Math.max(3, B0.rotate || 10) * 1000);
   },
   /* the current look: background, colors, fonts, alignment, header and footer */
-  dress() {
+  dress(secs) {
     const B = this.look(), el = $("board");
-    applyLook(B, this.mode_);
+    applyLook(B, this.mode_, secs);
+    // Keep the bottom as clear as the top (+6vh); the footer and the corner button sit in that space
+    const T = parseFloat(el.style.getPropertyValue("--btop")) || 1, bb = parseFloat(el.style.getPropertyValue("--bbot")) || 1;
+    const fs = B.footer ? Math.min(45, B.footer.size) : 0;
+    el.style.setProperty("--bpb", Math.max(T + 6, fs ? bb + fs + 2.5 : bb) + "vh");
     ["left", "center", "right"].forEach(a => el.classList.toggle("al-" + a, B.align === a));
     this.img("bhdr", B.header, B.header_color, this.mode_ === "frame" ? 2 : 1);   // alone in the middle: twice the size
     this.img("bftr", B.footer, B.footer_color, 1);
@@ -613,9 +665,19 @@ const Board = {
       this.fit();
       el.classList.remove("out");
     };
-    if (!fade) { put(); return; }
+    const t = fadeSecs();
+    if (!fade || t <= 0) { put(); return; }
+    // what changes fades out; the background starts its crossfade now and takes the whole fade (out + in)
+    const now = this.look(this.prev === undefined ? this.idx : this.prev), next = this.look();
+    const sig = (i, c) => JSON.stringify([i && (i.v || i.src), i && i.size, c]);
+    const hdr = sig(now.header, now.header_color) !== sig(next.header, next.header_color);
+    const ftr = sig(now.footer, now.footer_color) !== sig(next.footer, next.footer_color);
     el.classList.add("out");
-    setTimeout(put, 800);
+    $("bhdr").classList.toggle("out", hdr); $("bftr").classList.toggle("out", ftr);
+    const fill = S.background === "solid" || (S.background === "board" && this.mode_ !== "photos");
+    if (fill) Fill.set(boardFill(next), t * 2);
+    clearTimeout(this.putTimer);
+    this.putTimer = setTimeout(() => { put(); $("bhdr").classList.remove("out"); $("bftr").classList.remove("out"); }, t * 1000);
   },
   fit() {                                             // shrink a long message until it fits its space
     const main = $("bmain"), el = $("bmsg"), parts = [...el.querySelectorAll("[data-fs]")];
@@ -624,6 +686,21 @@ const Board = {
       parts.forEach(p => { p.style.fontSize = (+p.dataset.fs * k) + "vh"; });
       if (main.scrollHeight <= main.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1) break;
     }
+    this.anchor();
+  },
+  /* Message height: the title's bottom at that height (0 = as low as fits, 100 = as high as fits; 47 = just under
+     the middle). The header sits above it and the content below it, so neither moves the title. */
+  anchor() {
+    const main = $("bmain"), t = $("bmsg").querySelector(".bt") || $("bmsg").firstElementChild;
+    main.style.transform = "";
+    if (!t) return;
+    const kids = [...main.children].filter(k => !k.classList.contains("hidden") && k.offsetHeight);
+    const top = Math.min(...kids.map(k => k.getBoundingClientRect().top));
+    const bot = Math.max(...kids.map(k => k.getBoundingClientRect().bottom));
+    const box = main.getBoundingClientRect(), r = t.getBoundingClientRect();
+    const h = this.look().height, y = window.innerHeight * (1 - (h === undefined ? 47 : h) / 100);
+    const dy = Math.max(box.top - top, Math.min(box.bottom - bot, y - r.bottom));
+    main.style.transform = `translateY(${dy}px)`;
   },
 };
 window.addEventListener("resize", () => Board.fit());

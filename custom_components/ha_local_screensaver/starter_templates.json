@@ -15,7 +15,9 @@
   "header_color": "#ffffff",
   "footer_file": "Border - Stars.svg",
   "footer_size": 5,
-  "footer_color": "#ffffff"
+  "footer_color": "#ffffff",
+  "card_look": "Dark",
+  "message_height": 47
  },
  {
   "name": "Holiday - 4th of July (color)",
@@ -33,7 +35,9 @@
   "header_color": "",
   "footer_file": "Border - Stars (color).svg",
   "footer_size": 6,
-  "footer_color": ""
+  "footer_color": "",
+  "card_look": "Dark",
+  "message_height": 47
  },
  {
   "name": "Holiday - 4th of July (light)",
@@ -51,7 +55,9 @@
   "header_color": "",
   "footer_file": "Border - Stars (color).svg",
   "footer_size": 6,
-  "footer_color": ""
+  "footer_color": "",
+  "card_look": "Light",
+  "message_height": 47
  },
  {
   "name": "Holiday - Christmas Trees",
@@ -69,7 +75,9 @@
   "header_color": "#d9b76a",
   "footer_file": "Holiday - Footer.svg",
   "footer_size": 5,
-  "footer_color": "#d9b76a"
+  "footer_color": "#d9b76a",
+  "card_look": "Dark",
+  "message_height": 47
  },
  {
   "name": "Holiday - Diwali",
@@ -87,7 +95,9 @@
   "header_color": "#f2b84e",
   "footer_file": "Border - Dots.svg",
   "footer_size": 3,
-  "footer_color": "#f2b84e"
+  "footer_color": "#f2b84e",
+  "card_look": "Dark",
+  "message_height": 47
  },
  {
   "name": "Holiday - Fall Harvest",
@@ -105,7 +115,9 @@
   "header_color": "#e8a04a",
   "footer_file": "Season - Footer.svg",
   "footer_size": 5,
-  "footer_color": "#e8a04a"
+  "footer_color": "#e8a04a",
+  "card_look": "Dark",
+  "message_height": 47
  },
  {
   "name": "Holiday - Halloween",
@@ -123,7 +135,9 @@
   "header_color": "#f28a1e",
   "footer_file": "Border - Dots.svg",
   "footer_size": 3,
-  "footer_color": "#f28a1e"
+  "footer_color": "#f28a1e",
+  "card_look": "Dark",
+  "message_height": 47
  },
  {
   "name": "Holiday - Hanukkah",
@@ -141,7 +155,9 @@
   "header_color": "#cfd8e6",
   "footer_file": "Border - Stars.svg",
   "footer_size": 5,
-  "footer_color": "#cfd8e6"
+  "footer_color": "#cfd8e6",
+  "card_look": "Dark",
+  "message_height": 47
  },
  {
   "name": "Holiday - Lunar New Year",
@@ -159,7 +175,9 @@
   "header_color": "#f2c14e",
   "footer_file": "Border - Line and diamond.svg",
   "footer_size": 4,
-  "footer_color": "#f2c14e"
+  "footer_color": "#f2c14e",
+  "card_look": "Dark",
+  "message_height": 47
  },
  {
   "name": "Holiday - New Year",
@@ -177,7 +195,9 @@
   "header_color": "#d9b76a",
   "footer_file": "Border - Stars.svg",
   "footer_size": 5,
-  "footer_color": "#d9b76a"
+  "footer_color": "#d9b76a",
+  "card_look": "Dark",
+  "message_height": 47
  },
  {
   "name": "Holiday - Spring",
@@ -195,7 +215,9 @@
   "header_color": "#e07aa0",
   "footer_file": "Season - Footer.svg",
   "footer_size": 5,
-  "footer_color": "#6fb07f"
+  "footer_color": "#6fb07f",
+  "card_look": "Light",
+  "message_height": 47
  },
  {
   "name": "Event - Anniversary",
@@ -213,7 +235,9 @@
   "header_color": "#d9b76a",
   "footer_file": "Border - Line and diamond.svg",
   "footer_size": 4,
-  "footer_color": "#d9b76a"
+  "footer_color": "#d9b76a",
+  "card_look": "Dark",
+  "message_height": 47
  },
  {
   "name": "Event - Awards Night",
@@ -231,7 +255,9 @@
   "header_color": "#d9b76a",
   "footer_file": "Border - Star line.svg",
   "footer_size": 4,
-  "footer_color": "#d9b76a"
+  "footer_color": "#d9b76a",
+  "card_look": "Dark",
+  "message_height": 47
  },
  {
   "name": "Event - Baby Shower",
@@ -249,7 +275,9 @@
   "header_color": "#e48fae",
   "footer_file": "Border - Dots.svg",
   "footer_size": 3,
-  "footer_color": "#7fb0dd"
+  "footer_color": "#7fb0dd",
+  "card_look": "Light",
+  "message_height": 47
  },
  {
   "name": "Event - Birthday",
@@ -267,7 +295,9 @@
   "header_color": "#f4a6c8",
   "footer_file": "Event - Footer.svg",
   "footer_size": 5,
-  "footer_color": "#f4a6c8"
+  "footer_color": "#f4a6c8",
+  "card_look": "Dark",
+  "message_height": 47
  },
  {
   "name": "Event - Game Night (sports)",
@@ -285,7 +315,9 @@
   "header_color": "#f2a541",
   "footer_file": "Sports - Footer.svg",
   "footer_size": 5,
-  "footer_color": "#f2a541"
+  "footer_color": "#f2a541",
+  "card_look": "Dark",
+  "message_height": 47
  },
  {
   "name": "Event - Game Night (video games)",
@@ -303,7 +335,9 @@
   "header_color": "#4fe3ff",
   "footer_file": "Geek - Footer.svg",
   "footer_size": 5,
-  "footer_color": "#4fe3ff"
+  "footer_color": "#4fe3ff",
+  "card_look": "Dark",
+  "message_height": 47
  },
  {
   "name": "Event - Graduation",
@@ -321,7 +355,9 @@
   "header_color": "#d9b76a",
   "footer_file": "Border - Star line.svg",
   "footer_size": 4,
-  "footer_color": "#d9b76a"
+  "footer_color": "#d9b76a",
+  "card_look": "Dark",
+  "message_height": 47
  },
  {
   "name": "Event - Kids' Party",
@@ -339,7 +375,9 @@
   "header_color": "#e86a5a",
   "footer_file": "Event - Footer.svg",
   "footer_size": 5,
-  "footer_color": "#e86a5a"
+  "footer_color": "#e86a5a",
+  "card_look": "Light",
+  "message_height": 47
  },
  {
   "name": "Event - Live Music",
@@ -357,7 +395,9 @@
   "header_color": "#c58cff",
   "footer_file": "Music - Footer.svg",
   "footer_size": 5,
-  "footer_color": "#c58cff"
+  "footer_color": "#c58cff",
+  "card_look": "Dark",
+  "message_height": 47
  },
  {
   "name": "Event - Memorial",
@@ -375,7 +415,9 @@
   "header_color": "#c0c6cf",
   "footer_file": "Border - Line and diamond.svg",
   "footer_size": 4,
-  "footer_color": "#c0c6cf"
+  "footer_color": "#c0c6cf",
+  "card_look": "Dark",
+  "message_height": 47
  },
  {
   "name": "Event - Sports Banquet",
@@ -393,7 +435,9 @@
   "header_color": "#d9b76a",
   "footer_file": "Sports - Footer.svg",
   "footer_size": 5,
-  "footer_color": "#d9b76a"
+  "footer_color": "#d9b76a",
+  "card_look": "Dark",
+  "message_height": 47
  },
  {
   "name": "Event - Wedding",
@@ -411,7 +455,9 @@
   "header_color": "#b08d4a",
   "footer_file": "Event - Footer.svg",
   "footer_size": 5,
-  "footer_color": "#b08d4a"
+  "footer_color": "#b08d4a",
+  "card_look": "Light",
+  "message_height": 47
  },
  {
   "name": "Event - Western Night",
@@ -429,7 +475,9 @@
   "header_color": "#d9a86a",
   "footer_file": "Western - Footer.svg",
   "footer_size": 5,
-  "footer_color": "#d9a86a"
+  "footer_color": "#d9a86a",
+  "card_look": "Dark",
+  "message_height": 47
  },
  {
   "name": "Venue - Closed",
@@ -447,7 +495,9 @@
   "header_color": "#9fb3cc",
   "footer_file": "Border - Line and diamond.svg",
   "footer_size": 4,
-  "footer_color": "#9fb3cc"
+  "footer_color": "#9fb3cc",
+  "card_look": "Dark",
+  "message_height": 47
  },
  {
   "name": "Venue - Logo",
@@ -465,7 +515,9 @@
   "header_color": "",
   "footer_file": "Border - Flourish.svg",
   "footer_size": 6,
-  "footer_color": "#d9b76a"
+  "footer_color": "#d9b76a",
+  "card_look": "Dark",
+  "message_height": 47
  },
  {
   "name": "Venue - Meeting (dark)",
@@ -483,7 +535,9 @@
   "header_color": "#4a90d9",
   "footer_file": "Border - Line and diamond.svg",
   "footer_size": 4,
-  "footer_color": "#4a90d9"
+  "footer_color": "#4a90d9",
+  "card_look": "Dark",
+  "message_height": 47
  },
  {
   "name": "Venue - Meeting (light)",
@@ -501,7 +555,9 @@
   "header_color": "#d9b76a",
   "footer_file": "Border - Dots.svg",
   "footer_size": 3,
-  "footer_color": "#2f6fb3"
+  "footer_color": "#2f6fb3",
+  "card_look": "Light",
+  "message_height": 47
  },
  {
   "name": "Venue - Welcome",
@@ -519,6 +575,8 @@
   "header_color": "",
   "footer_file": "Border - Flourish.svg",
   "footer_size": 6,
-  "footer_color": "#b08d4a"
+  "footer_color": "#b08d4a",
+  "card_look": "Light",
+  "message_height": 47
  }
 ]

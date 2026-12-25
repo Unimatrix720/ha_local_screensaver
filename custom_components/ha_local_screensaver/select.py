@@ -60,12 +60,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     t = TEMPLATES_KEY
     ents += [DraftSelect(mgr, t, "template", "Template"), PreviewOnSelect(mgr, t, "template_preview_on",
                                                                             "Template preview on")]
-    ents += [FixedSelect(mgr, t, f, n, o, i) for f, n, o, i in FIXED if f in LOOK_SELECTS]
+    ents += [FixedSelect(mgr, t, f, n, o, i) for f, n, o, i in FIXED + CONTROLS if f in LOOK_SELECTS]
     ents += [ImageSelect(mgr, t, "header_file", "Message image 1 header"),
              ImageSelect(mgr, t, "footer_file", "Message image 2 footer")]
     add(ents)
 
-LOOK_SELECTS = ("board_style", "message_font", "message_content_font", "message_size", "message_align")
+LOOK_SELECTS = ("board_style", "message_font", "message_content_font", "message_size", "message_align", "card_look")
 
 
 class FixedSelect(ScreensaverEntity, SelectEntity):

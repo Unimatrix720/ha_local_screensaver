@@ -1,6 +1,6 @@
 # HA Local Screensaver
 
-**Version 0.5.1**
+**Version 0.5.2**
 
 A free, local screensaver for wall tablets running Fully Kiosk Browser. It shows rotating photos, a clock, the weather and a calendar agenda. Every setting is a Home Assistant entity, so you can change it from a dashboard or an automation.
 
@@ -160,7 +160,7 @@ For a screen that shows a message instead of photos (a venue's welcome sign, a r
 
 ![Message templates](docs/message_templates.jpg)
 
-A template is a named look for the Message board, shared by the whole install: Background color 1 / 2 and style, Message font 1 title / 2 content, Message color 1 title / 2 content, Message size, Message align, Message image 1 header / 2 footer with their sizes and colors. Photos, card positions, the clock, weather and calendar are not part of a template.
+A template is a named look for the Message board, shared by the whole install: Background color 1 / 2 and style, Message font 1 title / 2 content, Message color 1 title / 2 content, Message size, Message align, Message height, Message image 1 header / 2 footer with their sizes and colors, and Card look (the cards and Controls button while the template shows). Photos, card positions, the clock, weather, calendar and Message fade are not part of a template.
 
 **Using a template**
 - **Message template** (Controls, next to Background) on the Default or a screensaver: **None** (its own look, as before) or a template. It follows the Default like any other setting.
@@ -276,6 +276,8 @@ Change it under **Configure → Access**.
 | Message image 1 header size / Message image 2 footer size | Default, screensavers | Height, % of the screen (footer 6 %, header 12 % by default) |
 | Message position | Default, screensavers | Not shown or 1–7 (default 3). The card only shows while a message is active |
 | Message rotate | Default, screensavers | Seconds each message shows when several are active (3–120, default 10) |
+| Message height | Default, screensavers, Message Templates | Where the title sits, 0 (as low as fits) to 100 (as high as fits). Default 47: the bottom of the title just under the screen's middle. The header sits above the title and the content below it, so the title stays put with or without content, header or footer |
+| Message fade | Default, screensavers | Seconds to fade between messages, 0–3 in 0.1 steps (default 0.8; 0 = instant). The background crossfades and the header, footer and message fade out and in; the board also fades in and out when messages start and end |
 | Message size | Default, screensavers | Small, Medium, Large (default) or Extra large; long messages shrink to fit |
 | Message image 1 header color / Message image 2 footer color | Default, screensavers, Message Templates | Color wheel (a light). On (default gold): one-color images drawn in this color; off: the image's own colors |
 | Offline repair after | tablets (Open mode: screensavers) | Minutes without a check-in before Settings → Repairs lists the screen (default 30, 0 = never) |
@@ -296,7 +298,7 @@ Change it under **Configure → Access**.
 | Background | Default, screensavers | Photos (default), Message board (messages big instead of photos), or Color |
 | Background when no message | Default, screensavers | Photos (default), Color (with header and footer), or Default message |
 | Message template | Default, screensavers | None (default: its own look) or a template |
-| Card look | Default, screensavers | Dark (default) or Light glass cards and Controls button |
+| Card look | Default, screensavers, Message Templates | Dark (default), Light, or Match background (light cards on a light Message board or Color background) for the cards and the Controls button. A template's Card look is used while its look shows; the screensaver's own on photos |
 | Card side | Default, screensavers | Right or Left |
 | Card width | Default, screensavers | Width of the card column (20–50 %) |
 | Message calendar | Default, screensavers | A calendar (Google, Outlook, Local Calendar…) whose current events show as messages |

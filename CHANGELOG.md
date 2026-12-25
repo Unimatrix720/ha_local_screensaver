@@ -2,6 +2,12 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.5.2
+- **The title always lands in the same spot.** The header sits above it and the content below it, so a message with or without content, header or footer (or the Controls button) no longer moves the title. The footer sits at the bottom on its own.
+- **Message height** (0–100, default 47: just above the middle) sets where the title sits. Part of templates; applies to every message, including the Default message.
+- **Message fade** (0–3 seconds in 0.1 steps, default 0.8): the background crossfades (no flash), and the header, footer and message fade out and in together. A header or footer that stays the same doesn't blink. The board fades in and out when messages start and end. Cards and the Controls button change color softly.
+- **Card look in templates**, plus a new **Match background** choice (light cards on a light background). Starter templates: Light for Wedding, Baby Shower, Spring, Kids' Party, Meeting (light), Welcome and 4th of July (light); Dark for the rest (filled in on upgrade without touching your changes). On photos the screensaver's own Card look is used.
+
 ## 0.5.1
 - **29 starter templates**, added once at setup and named by category: Event (Anniversary, Awards Night, Baby Shower, Birthday, Game Night (sports), Game Night (video games), Graduation, Kids' Party, Live Music, Memorial, Sports Banquet, Wedding, Western Night), Holiday (4th of July, 4th of July (color), 4th of July (light), Christmas Trees, Diwali, Fall Harvest, Halloween, Hanukkah, Lunar New Year, New Year, Spring) and Venue (Closed, Logo, Meeting (dark), Meeting (light), Welcome). A template you've changed is never overwritten; one you remove isn't added again.
 - **Screensaver logo** as Message image 1 header: each screensaver's own Logo source, in its own colors (used by Venue - Logo and Venue - Welcome).
