@@ -166,6 +166,10 @@ def plain_text(html: str) -> str:
 _TEMPLATE_LINE = re.compile(r"(?im)^[ \t]*template[ \t]*:[ \t]*(.+?)[ \t]*$\n?")
 
 
+def _card_look(value: str | None) -> str:
+    return {"Light": "light", "Match background": "auto"}.get(value or "", "dark")
+
+
 def take_template(text: str) -> tuple[str, str]:
     """A calendar description's "template: Wedding" line: (the text without that line, the template name)."""
     m = _TEMPLATE_LINE.search(text or "")
@@ -385,6 +389,11 @@ class ScreensaverManager:
         done = set(self.starter_templates)
         for t in await self.hass.async_add_executor_job(read):
             name = t.get("name")
+            if (tid := self.template_id(name)) and name in done:
+                # settings added in a later version (0.5.2: Card look, Message height): fill in what's missing
+                for f in LOOK_FIELDS:
+                    if f not in self.templates[tid] and f in t:
+                        self.templates[tid][f] = t[f]
             if not name or name in done:
                 continue
             done.add(name)
@@ -1255,6 +1264,8 @@ class ScreensaverManager:
             "footer": self._page_image(s, "footer"),
             "header_color": clean_color(s.get("header_color")),   # None = the image's own colors
             "footer_color": clean_color(s.get("footer_color")),
+            "height": max(0.0, min(100.0, float(s.get("message_height", 47)))),   # where the title sits
+            "card_look": _card_look(s.get("card_look")),
             "font": MESSAGE_FONTS.get(s.get("message_font"), ""),
             "cfont": None if s.get("message_content_font") not in MESSAGE_FONTS
             else MESSAGE_FONTS[s["message_content_font"]],
@@ -1559,7 +1570,8 @@ class ScreensaverManager:
             "show_message": s["message_position"] != NOT_SHOWN and s.get("background") != MESSAGE_BOARD,
             "background": {MESSAGE_BOARD: "board", SOLID_COLOR: "solid"}.get(s.get("background"), "photos"),
             "board": self.page_board(s),
-            "card_look": "light" if s.get("card_look") == "Light" else "dark",
+            "card_look": _card_look(self.effective(key).get("card_look")),   # its own: photos, no template
+            "message_fade": max(0.0, min(3.0, float(s.get("message_fade", 0.8)))),
             "message_font": MESSAGE_FONTS.get(s.get("message_font"), ""),
             # None = same font as the title
             "content_font": None if s.get("message_content_font") not in MESSAGE_FONTS

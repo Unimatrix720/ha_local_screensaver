@@ -1,7 +1,7 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.5.1"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.5.2"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
 PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text", "time", "datetime", "light"]
 
@@ -41,9 +41,10 @@ POSITIONS = {   # setting: (entity name, special places, icon)
     "controls_position": ("Controls position", (BOTTOM_CORNER, BOTTOM_OF_CARDS), "mdi:gesture-tap-button"),
 }
 TIE_ORDER = ["clock", "logo", "weather", "calendar", "message", "alarm", "controls"]   # same number: this order
-LAYOUT = 6                   # stored settings layout: 3 = card positions (0.4.5), 4 = 0.4.10 names and IDs,
+LAYOUT = 7                   # stored settings layout: 3 = card positions (0.4.5), 4 = 0.4.10 names and IDs,
                              # 5 = 0.5.0 header/footer colors (images already picked keep their own colors),
-                             # 6 = 0.5.1 Message image 1 header / 2 footer names and IDs, starter templates
+                             # 6 = 0.5.1 Message image 1 header / 2 footer names and IDs, starter templates,
+                             # 7 = 0.5.2 starter templates get Card look and Message height
 OLD_LAYOUT_SETTINGS = ("show_clock", "show_calendar", "card_order", "show_alarm", "controls_visible")
 CALENDAR_STYLE = ["Agenda", "Now and next"]
 LOGO_BACKING = ["None", "Shadow", "Darker shadow", "Glow", "Dark card", "Light card"]   # Logo style
@@ -62,7 +63,7 @@ MESSAGE_FONTS = {"Standard": "", "Great Vibes": "great-vibes", "Dancing Script":
                  "Inter": "inter", "Comic Neue": "comic-neue", "Bebas Neue": "bebas-neue", "Caveat": "caveat"}
 MESSAGE_SIZE = ["Small", "Medium", "Large", "Extra large"]
 MESSAGE_ALIGN = ["Center", "Left", "Right"]
-CARD_LOOK = ["Dark", "Light"]
+CARD_LOOK = ["Dark", "Light", "Match background"]   # Match background: light cards on a light board
 COLOR_MAX = 30
 # Color names the color boxes take besides #hex codes
 COLOR_NAMES = {"white": "#ffffff", "black": "#000000", "navy": "#1f3350", "midnight": "#0e1a2e", "charcoal": "#2b2b2b",
@@ -139,7 +140,9 @@ DEFAULT_SETTINGS = {
     "header_size": 12,         # % of screen height
     "footer_file": "",         # image below the message
     "footer_size": 6,
-    "card_look": "Dark",       # Dark (as before) or Light glass cards
+    "card_look": "Dark",       # Dark (as before), Light glass cards, or Match background (by the board's colors)
+    "message_height": 47,      # where the title sits: 0 = as low as fits, 100 = as high as fits (47: just above middle)
+    "message_fade": 0.8,       # seconds to fade between messages (background, header, footer, message); 0 = instant
     "header_color": "#d9b76a", # Message header color: one-color images drawn in it ("" = off: the image's own colors)
     "footer_color": "#d9b76a",
     "message_template": "",    # id of the Message template the board uses ("" = None: this screensaver's own look)
@@ -174,6 +177,8 @@ SETTING_NAMES = {
     "message_content_font": "Message font 2 content",
     "message_font": "Message font 1 title",
     "message_rotate": "Message rotate",
+    "message_height": "Message height",
+    "message_fade": "Message fade",
     "message_size": "Message size",
     "agenda_days": "Calendar range",
     "calendars_on": "Calendar show",
@@ -233,7 +238,7 @@ RENAMED_0410 = {"message_text": "Message text 1 title", "message_content": "Mess
 TEMPLATES_KEY = "templates"    # device key of the Message templates device (the dashboard editor)
 LOOK_FIELDS = ("board_color", "board_color2", "board_style", "message_font", "message_content_font", "message_color",
                "message_color2", "message_size", "message_align", "header_file", "header_size", "header_color",
-               "footer_file", "footer_size", "footer_color")
+               "footer_file", "footer_size", "footer_color", "card_look", "message_height")
 TINT_GOLD = "#d9b76a"          # Message header / footer color when turned on
 NO_TEMPLATE = "None"           # Message template: this screensaver's own look
 NEW_TEMPLATE = "New"           # Template (editor): start a new one

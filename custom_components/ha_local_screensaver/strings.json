@@ -154,7 +154,9 @@
           "footer_file": "Message image 2 footer",
           "footer_size": "Message image 2 footer size",
           "footer_color_on": "Draw image 2 (footer) in a color",
-          "footer_color": "Message image 2 footer color"
+          "footer_color": "Message image 2 footer color",
+          "message_height": "Message height",
+          "card_look": "Card look"
         },
         "data_description": {
           "name": "Screensavers and calendar events pick the template by this name.",
@@ -162,7 +164,9 @@
           "message_color2_on": "Off: the content uses the title's color.",
           "header_file": "Screensaver logo: each screensaver's own logo (its Logo source). Or an image in /media/Screensaver Images, named by category (Holiday - Christmas trees).",
           "header_color_on": "On: one-color images (all the starter images) are drawn in this color. Turn it off for a full-color logo or photo, or the color versions (… (color)).",
-          "footer_color_on": "On: one-color images are drawn in this color. Off: the image's own colors."
+          "footer_color_on": "On: one-color images are drawn in this color. Off: the image's own colors.",
+          "message_height": "Where the title sits: 0 = as low as fits, 100 = as high as fits. 47: just above the middle.",
+          "card_look": "The calendar, weather and message cards and the Controls button while this template shows. Match background: light cards on a light background."
         }
       },
       "template_test": {

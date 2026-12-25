@@ -41,6 +41,7 @@ from .const import (
     TINT_GOLD,
     LOGO_HEADER,
     SCREENSAVER_LOGO,
+    CARD_LOOK,
 )
 from .manager import clean_color, clean_folder
 
@@ -469,6 +470,9 @@ def _look_schema(name: str, look: dict, images: list[str]) -> vol.Schema:
         [SAME_AS_TITLE] + list(MESSAGE_FONTS))
     fields[vol.Required("message_size", default=get("message_size"))] = _list(MESSAGE_SIZE)
     fields[vol.Required("message_align", default=get("message_align"))] = _list(MESSAGE_ALIGN)
+    fields[vol.Required("message_height", default=float(get("message_height")))] = selector.NumberSelector(
+        selector.NumberSelectorConfig(min=0, max=100, step=1, mode=selector.NumberSelectorMode.SLIDER))
+    fields[vol.Required("card_look", default=get("card_look"))] = _list(CARD_LOOK)
     for which, hi in (("header", 40), ("footer", 30)):
         fields[vol.Required(f"{which}_file", default=get(f"{which}_file") or NONE_IMAGE)] = selector.SelectSelector(
             selector.SelectSelectorConfig(options=head if which == "header" else imgs,
@@ -482,7 +486,8 @@ def _look_schema(name: str, look: dict, images: list[str]) -> vol.Schema:
 
 def _look_from_form(data: dict) -> dict:
     look = {f: data.get(f, DEFAULT_SETTINGS[f]) for f in ("board_style", "message_font", "message_content_font",
-                                                          "message_size", "message_align")}
+                                                          "message_size", "message_align", "card_look")}
+    look["message_height"] = int(float(data.get("message_height", DEFAULT_SETTINGS["message_height"])))
     for f, on, _fb in _COLORS:
         look[f] = _hex(data.get(f)) if (on is None or data.get(on)) else ""
     for which in ("header", "footer"):

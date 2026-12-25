@@ -68,10 +68,14 @@ reset:
               value: board_default
             - label: Message default 2 content
               value: board_default_content
+            - label: Message fade
+              value: message_fade
             - label: Message font 1 title
               value: message_font
             - label: Message font 2 content
               value: message_content_font
+            - label: Message height
+              value: message_height
             - label: Message image 1 header
               value: header_file
             - label: Message image 1 header color

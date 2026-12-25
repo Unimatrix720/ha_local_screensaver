@@ -1222,7 +1222,7 @@ async def test_diagnostics_have_no_secrets(hass, media, hass_client_no_auth):
     text = str(diag)
     rec = entry.runtime_data.tablets["lobby_door"]
     assert rec["hash"] not in text and rec["cookie"] not in text
-    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.5.1"
+    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.5.2"
 
 
 # ---------------------------------------------------------------- 0.4.6 ----------------------------------------------------------------
@@ -1786,3 +1786,42 @@ async def test_upgrade_from_050_image_names(hass, media, hass_storage):
         assert st(hass, eid) is not None, eid
     assert st(hass, "select.screensaver_lobby_message_header") is None
     assert st(hass, "select.screensaver_lobby_message_image_1_header").name == "Screensaver Lobby Message image 1 header"
+
+
+# ---------------------------------------------------------------- 0.5.2 ----------------------------------------------------------------
+async def test_message_height_fade_and_card_look(hass, media, hass_client_no_auth, hass_storage):
+    """Message height and Card look are part of templates (starter templates filled in on upgrade without touching
+    changes); Message fade is per screensaver; the screensaver's own Card look is used on photos."""
+    hass_storage["ha_local_screensaver.settings"] = {"version": 1, "minor_version": 1, "key": "ha_local_screensaver.settings",
+        "data": {"schema": 2, "layout": 6, "default": {}, "screens": {"lobby": {}}, "known_calendars": [],
+                 "starter_templates": ["Event - Wedding", "Venue - Closed"],
+                 "templates": {"w1": {"name": "Event - Wedding", "board_color": "#f4efe6"},           # from 0.5.1
+                               "c1": {"name": "Venue - Closed", "board_color": "#000000", "card_look": "Light"}}}}
+    entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}})
+    mgr = entry.runtime_data
+    assert mgr.templates["w1"]["card_look"] == "Light" and mgr.templates["w1"]["message_height"] == 47
+    assert mgr.templates["c1"]["card_look"] == "Light" and mgr.templates["c1"]["board_color"] == "#000000"  # kept
+    assert mgr.templates[mgr.template_id("Event - Birthday")]["card_look"] == "Dark"
+    assert st(hass, "select.default_screensaver_card_look").attributes["options"] == ["Dark", "Light", "Match background"]
+    n = st(hass, "number.screensaver_lobby_message_height")
+    assert n.state == "47.0" and n.attributes["min"] == 0 and n.attributes["max"] == 100
+    f = st(hass, "number.screensaver_lobby_message_fade")
+    assert f.state == "0.8" and f.attributes["step"] == 0.1 and f.attributes["max"] == 3
+    T = "message_templates"
+    assert st(hass, f"number.{T}_message_height") is not None and st(hass, f"select.{T}_card_look") is not None
+    assert st(hass, f"number.{T}_message_fade") is None                       # not part of a template
+    await _call(hass, "number", "set_value", "number.screensaver_lobby_message_fade", value=1.2)
+    await _call(hass, "select", "select_option", "select.screensaver_lobby_card_look", option="Match background")
+    client = await hass_client_no_auth()
+    get = lambda: client.get("/api/ha_local_screensaver/config?screensaver=lobby")
+    s = (await (await get()).json())["settings"]
+    assert s["message_fade"] == 1.2 and s["card_look"] == "auto" and s["board"]["height"] == 47
+    assert s["board"]["card_look"] == "auto"
+    # a template: its look (card look, height) on the board; the screensaver keeps its own card look for photos
+    await _call(hass, "select", "select_option", "select.screensaver_lobby_background", option="Message board")
+    await _call(hass, "select", "select_option", "select.screensaver_lobby_message_template", option="Event - Wedding")
+    s = (await (await get()).json())["settings"]
+    assert s["board"]["card_look"] == "light" and s["card_look"] == "auto" and s["board"]["height"] == 47
+    await _call(hass, "number", "set_value", f"number.{T}_message_height", value=60)
+    await _call(hass, "select", "select_option", f"select.{T}_card_look", option="Dark")
+    assert mgr.draft["message_height"] == 60 and mgr.draft["card_look"] == "Dark"

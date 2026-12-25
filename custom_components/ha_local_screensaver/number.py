@@ -22,6 +22,8 @@ NUMBERS = [
      "mdi:rounded-corner"),
     ("logo_size", "Logo size", 3, 20, 0.5, PERCENTAGE, NumberMode.SLIDER, "mdi:resize"),
     ("message_rotate", "Message rotate", 3, 120, 1, UnitOfTime.SECONDS, NumberMode.BOX, "mdi:rotate-right"),
+    ("message_height", "Message height", 0, 100, 1, None, NumberMode.SLIDER, "mdi:arrow-up-down"),
+    ("message_fade", "Message fade", 0, 3, 0.1, UnitOfTime.SECONDS, NumberMode.SLIDER, "mdi:transition"),
     ("header_size", "Message image 1 header size", 3, 40, 0.5, PERCENTAGE, NumberMode.SLIDER, "mdi:arrow-expand-vertical"),
     ("footer_size", "Message image 2 footer size", 3, 30, 0.5, PERCENTAGE, NumberMode.SLIDER, "mdi:arrow-expand-vertical"),
 ]
@@ -30,7 +32,8 @@ NUMBERS = [
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
     mgr = entry.runtime_data
     add([SettingNumber(mgr, key, *n) for key in screen_keys(mgr) for n in NUMBERS]
-        + [SettingNumber(mgr, TEMPLATES_KEY, *n) for n in NUMBERS if n[0] in ("header_size", "footer_size")]
+        + [SettingNumber(mgr, TEMPLATES_KEY, *n) for n in NUMBERS if n[0] in ("header_size", "footer_size",
+                                                                               "message_height")]
         + [OfflineAfter(mgr, key, "offline_after", "Offline repair after") for key in mgr.viewer_keys()])
 
 
@@ -53,7 +56,8 @@ class SettingNumber(ScreensaverEntity, NumberEntity):
         return float(self.mgr.get(self.key, self.field))
 
     async def async_set_native_value(self, value: float) -> None:
-        self.mgr.set(self.key, self.field, int(value) if float(value).is_integer() else value)
+        value = round(float(value), 2)
+        self.mgr.set(self.key, self.field, int(value) if value.is_integer() else value)
 
 
 class OfflineAfter(ScreensaverEntity, NumberEntity):
