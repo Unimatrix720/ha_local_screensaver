@@ -1265,6 +1265,7 @@ class ScreensaverManager:
             "header_color": clean_color(s.get("header_color")),   # None = the image's own colors
             "footer_color": clean_color(s.get("footer_color")),
             "height": max(0.0, min(100.0, float(s.get("message_height", 47)))),   # where the title sits
+            "footer_pos": "bottom" if s.get("footer_position") == "At the bottom" else "under",
             "card_look": _card_look(s.get("card_look")),
             "font": MESSAGE_FONTS.get(s.get("message_font"), ""),
             "cfont": None if s.get("message_content_font") not in MESSAGE_FONTS
@@ -1484,7 +1485,8 @@ class ScreensaverManager:
             if cal := own.get("message_calendar"):
                 for m in await self._calendar_messages(cal):
                     msg = {"text": m["text"], "sub": m["sub"]}
-                    if (tid := self.template_id(m.get("template"))) and self.get(key, "background") == MESSAGE_BOARD:
+                    shows_look = self.get(key, "background") == MESSAGE_BOARD or self.get(key, "message_card") == "Rotate"
+                    if (tid := self.template_id(m.get("template"))) and shows_look:
                         msg["look"] = self.page_board(self.look(key, tid))   # this event's own template
                     out.append(msg)
         return out
@@ -1572,6 +1574,7 @@ class ScreensaverManager:
             "board": self.page_board(s),
             "card_look": _card_look(self.effective(key).get("card_look")),   # its own: photos, no template
             "message_fade": max(0.0, min(3.0, float(s.get("message_fade", 0.8)))),
+            "message_card": "rotate" if s.get("message_card") == "Rotate" else "list",
             "message_font": MESSAGE_FONTS.get(s.get("message_font"), ""),
             # None = same font as the title
             "content_font": None if s.get("message_content_font") not in MESSAGE_FONTS

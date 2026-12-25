@@ -2,6 +2,11 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.5.4
+- **Message image 2 footer position**: **Under the message** (new default: right under the content, the same gap as between the header and the title, so the header, title, content and footer read as one group) or **At the bottom** (as before). Part of templates; the starter templates use Under the message.
+- **Footer color off follows the header**: the footer is drawn in the header's color (with the header's color off too, or no header, the images' own colors).
+- **Message card style: Rotate**: the message card can show a small Message board, one message at a time, with each message's template look (background, header, footer, fonts, colors), in a fixed 3:2 card so the cards below don't move. Uses Message rotate and Message fade. **List** (all messages, as before) stays the default.
+
 ## 0.5.3
 - **No font swap at the end of a fade.** The fonts every message uses are loaded as soon as the messages arrive, and the fade waits for the next message's fonts before fading back in (at most 2 seconds), so text never switches fonts or resizes on screen.
 

@@ -42,6 +42,7 @@ from .const import (
     LOGO_HEADER,
     SCREENSAVER_LOGO,
     CARD_LOOK,
+    FOOTER_POSITION,
 )
 from .manager import clean_color, clean_folder
 
@@ -481,12 +482,15 @@ def _look_schema(name: str, look: dict, images: list[str]) -> vol.Schema:
         f, on, fb = next(c for c in _COLORS if c[0] == f"{which}_color")
         fields[vol.Required(on, default=bool(clean_color(get(f))))] = selector.BooleanSelector()
         fields[vol.Required(f, default=_rgb(get(f), fb))] = selector.ColorRGBSelector()
+        if which == "footer":
+            fields[vol.Required("footer_position", default=get("footer_position"))] = _list(FOOTER_POSITION)
     return vol.Schema(fields)
 
 
 def _look_from_form(data: dict) -> dict:
     look = {f: data.get(f, DEFAULT_SETTINGS[f]) for f in ("board_style", "message_font", "message_content_font",
-                                                          "message_size", "message_align", "card_look")}
+                                                          "message_size", "message_align", "card_look",
+                                                          "footer_position")}
     look["message_height"] = int(float(data.get("message_height", DEFAULT_SETTINGS["message_height"])))
     for f, on, _fb in _COLORS:
         look[f] = _hex(data.get(f)) if (on is None or data.get(on)) else ""

@@ -1,6 +1,6 @@
 # HA Local Screensaver
 
-**Version 0.5.3**
+**Version 0.5.4**
 
 A free, local screensaver for wall tablets running Fully Kiosk Browser. It shows rotating photos, a clock, the weather and a calendar agenda. Every setting is a Home Assistant entity, so you can change it from a dashboard or an automation.
 
@@ -275,11 +275,13 @@ Change it under **Configure → Access**.
 | Message image 1 header / Message image 2 footer | Default, screensavers, Message Templates | None, an image in `/media/Screensaver Images` (above / below the message), or for the header **Screensaver logo**. Attributes `found`, `error` |
 | Message image 1 header size / Message image 2 footer size | Default, screensavers | Height, % of the screen (footer 6 %, header 12 % by default) |
 | Message position | Default, screensavers | Not shown or 1–7 (default 3). The card only shows while a message is active |
+| Message card style | Default, screensavers | **List** (default: all current messages in the card) or **Rotate**: a small Message board in the card (fixed 3:2 shape), one message at a time with its template's look (a calendar event's template, else the screensaver's Message template or own look), using Message rotate and Message fade |
 | Message rotate | Default, screensavers | Seconds each message shows when several are active (3–120, default 10) |
 | Message height | Default, screensavers, Message Templates | Where the title sits, 0 (as low as fits) to 100 (as high as fits). Default 47: the bottom of the title just under the screen's middle. The header sits above the title and the content below it, so the title stays put with or without content, header or footer |
 | Message fade | Default, screensavers | Seconds to fade between messages, 0–3 in 0.1 steps (default 0.8; 0 = instant). The background crossfades and the header, footer and message fade out and in; the board also fades in and out when messages start and end |
 | Message size | Default, screensavers | Small, Medium, Large (default) or Extra large; long messages shrink to fit |
-| Message image 1 header color / Message image 2 footer color | Default, screensavers, Message Templates | Color wheel (a light). On (default gold): one-color images drawn in this color; off: the image's own colors |
+| Message image 1 header color / Message image 2 footer color | Default, screensavers, Message Templates | Color wheel (a light). On (default gold): one-color images drawn in this color. Header off: the image's own colors. Footer off: the header's color (with the header's color off too, or no header: the image's own colors) |
+| Message image 2 footer position | Default, screensavers, Message Templates | **Under the message** (default: right under the content, the same gap as above the title) or **At the bottom** |
 | Offline repair after | tablets (Open mode: screensavers) | Minutes without a check-in before Settings → Repairs lists the screen (default 30, 0 = never) |
 | Pairing clear requests | Default (Pairing only) | Throws away every waiting pairing request |
 | Pairing unpair | tablets | Revokes the tablet's pairing right away |
