@@ -11,7 +11,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv, device_registry as dr, entity_registry as er
 
 from .const import (DEFAULT_KEY, DOMAIN, OPT_ALARM_PANEL, OPT_INSTALL_NAME, OPT_SCREENSAVERS, OPT_TABLETS_OLD,
-                    PLATFORMS, RENAMED_0410, SETTING_NAMES, TEMPLATES_KEY)
+                    PLATFORMS, RENAMED_0410, RENAMED_051, SETTING_NAMES, TEMPLATES_KEY)
 from .entity import screen_keys, tablet_keys
 from .manager import ScreensaverManager, slugify
 from .views import ALL_VIEWS
@@ -63,7 +63,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if mgr.upgraded:
         _rename_entity_ids(dev_reg, ent_reg, entry, before)
     if mgr.rename_ids:
-        _rename_0410(dev_reg, ent_reg, entry)
+        _rename_0410(dev_reg, ent_reg, entry, RENAMED_0410)
+    if mgr.rename_ids_051:
+        _rename_0410(dev_reg, ent_reg, entry, RENAMED_051)
 
     mgr.start_fully_link()                  # tablet devices exist now: link them to their Fully Kiosk devices
     entry.async_on_unload(entry.add_update_listener(_options_updated))
@@ -100,15 +102,16 @@ def _rename_entity_ids(dev_reg, ent_reg, entry: ConfigEntry, before: set[str]) -
             ent_reg.async_update_entity(ent.entity_id, new_entity_id=new_id)
 
 
-def _rename_0410(dev_reg, ent_reg, entry: ConfigEntry) -> None:
-    """0.4.10 renamed the message settings so title and content sit side by side; their entity IDs (and their reset
-    buttons') follow the new names, e.g. text.screensaver_lobby_message_text_1_title."""
+def _rename_0410(dev_reg, ent_reg, entry: ConfigEntry, renamed: dict) -> None:
+    """0.4.10 renamed the message settings so title and content sit side by side, 0.5.1 the header / footer settings
+    (Message image 1 header / 2 footer); their entity IDs (and their reset buttons') follow the new names once, e.g.
+    text.screensaver_lobby_message_text_1_title."""
     for ent in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
         device = dev_reg.async_get(ent.device_id) if ent.device_id else None
         if not device or not device.name:
             continue
         uid = ent.unique_id
-        for field, name in RENAMED_0410.items():
+        for field, name in renamed.items():
             if uid.endswith(f"_reset_{field}"):
                 name += " reset"
             elif not (uid.endswith(f"_{field}") or uid.endswith(f"_{field}_light")):

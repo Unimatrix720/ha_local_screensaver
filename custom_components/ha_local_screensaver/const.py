@@ -1,7 +1,7 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.5.0"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.5.1"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
 PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text", "time", "datetime", "light"]
 
@@ -30,18 +30,20 @@ OVER_PHOTO = "Over photo"
 BOTTOM_CORNER = "Bottom corner"
 BOTTOM_OF_CARDS = "Bottom of cards"
 STACK_NUMBERS = [str(n) for n in range(1, 8)]
-POSITIONS = {   # setting: (entity name, special place or None, icon)
-    "clock_position": ("Clock position", OVER_PHOTO, "mdi:clock-outline"),
-    "logo_position": ("Logo position", BOTTOM_OF_CARDS, "mdi:image-outline"),
-    "weather_position": ("Weather position", None, "mdi:weather-partly-cloudy"),
-    "calendar_position": ("Calendar position", None, "mdi:calendar"),
-    "message_position": ("Message position", None, "mdi:message-text-outline"),
-    "alarm_position": ("Alarm position", BOTTOM_CORNER, "mdi:shield-home-outline"),
-    "controls_position": ("Controls position", BOTTOM_CORNER, "mdi:gesture-tap-button"),
+POSITIONS = {   # setting: (entity name, special places, icon)
+    "clock_position": ("Clock position", (OVER_PHOTO,), "mdi:clock-outline"),
+    "logo_position": ("Logo position", (BOTTOM_OF_CARDS,), "mdi:image-outline"),
+    "weather_position": ("Weather position", (), "mdi:weather-partly-cloudy"),
+    "calendar_position": ("Calendar position", (), "mdi:calendar"),
+    "message_position": ("Message position", (), "mdi:message-text-outline"),
+    "alarm_position": ("Alarm position", (BOTTOM_CORNER,), "mdi:shield-home-outline"),
+    # Bottom corner: the photo side's bottom corner. Bottom of cards (0.5.1): under the cards, in the screen's corner
+    "controls_position": ("Controls position", (BOTTOM_CORNER, BOTTOM_OF_CARDS), "mdi:gesture-tap-button"),
 }
 TIE_ORDER = ["clock", "logo", "weather", "calendar", "message", "alarm", "controls"]   # same number: this order
-LAYOUT = 5                   # stored settings layout: 3 = card positions (0.4.5), 4 = 0.4.10 names and IDs,
-                             # 5 = 0.5.0 header/footer colors (images already picked keep their own colors)
+LAYOUT = 6                   # stored settings layout: 3 = card positions (0.4.5), 4 = 0.4.10 names and IDs,
+                             # 5 = 0.5.0 header/footer colors (images already picked keep their own colors),
+                             # 6 = 0.5.1 Message image 1 header / 2 footer names and IDs, starter templates
 OLD_LAYOUT_SETTINGS = ("show_clock", "show_calendar", "card_order", "show_alarm", "controls_visible")
 CALENDAR_STYLE = ["Agenda", "Now and next"]
 LOGO_BACKING = ["None", "Shadow", "Darker shadow", "Glow", "Dark card", "Light card"]   # Logo style
@@ -158,14 +160,14 @@ SETTING_NAMES = {
     "board_default": "Message default 1 title",
     "board_default_content": "Message default 2 content",
     "board_empty": "Background when no message",
-    "header_color": "Message header color",
-    "footer_color": "Message footer color",
+    "header_color": "Message image 1 header color",
+    "footer_color": "Message image 2 footer color",
     "message_template": "Message template",
     "card_look": "Card look",
-    "footer_file": "Message footer",
-    "footer_size": "Message footer size",
-    "header_file": "Message header",
-    "header_size": "Message header size",
+    "footer_file": "Message image 2 footer",
+    "footer_size": "Message image 2 footer size",
+    "header_file": "Message image 1 header",
+    "header_size": "Message image 1 header size",
     "message_align": "Message align",
     "message_color": "Message color 1 title",
     "message_color2": "Message color 2 content",
@@ -240,3 +242,12 @@ PREVIEW_SECONDS = 120          # how long tablets show the draft
 TEMPLATE_NAME_MAX = 40
 WIZARD_PREVIEW_SECONDS = 3600  # a Configure test link works this long
 STARTER_IMAGES = "images"      # folder in the integration with the starter headers/footers ("Category - Name.svg")
+
+# 0.5.1
+LOGO_HEADER = "@logo"          # Message image 1 header: the screensaver's own logo (its Logo source), in its own colors
+SCREENSAVER_LOGO = "Screensaver logo"
+STARTER_TEMPLATES = "starter_templates.json"   # templates added once at setup ("Category - Name")
+# Header before footer on the device page (A-Z): names and entity IDs change once on upgrade
+RENAMED_051 = {"header_file": "Message image 1 header", "header_size": "Message image 1 header size",
+               "header_color": "Message image 1 header color", "footer_file": "Message image 2 footer",
+               "footer_size": "Message image 2 footer size", "footer_color": "Message image 2 footer color"}

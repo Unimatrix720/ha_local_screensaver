@@ -165,6 +165,14 @@
   .side-left #clockzone #ctl { left: auto; right: calc(1.5vw + 7.5vh + 1.2vw); }
   .side-left.noalarm #clockzone #ctl { right: 1.5vw; }
   #side #ctl { gap: 1.2vw; padding-top: 1.6vh; padding-bottom: 1.6vh; }
+  /* Controls position Bottom of cards: the same button as in the corner, in the screen corner under the cards */
+  #side #ctl.under { margin-top: auto; align-self: flex-end; height: 6vh; padding: 0 1.2vw 0 1.3vw; gap: .9vw;
+    max-width: 100%; margin-bottom: .75vh; background: rgba(14,18,28,.62); border: 1px solid rgba(255,255,255,.16);
+    border-radius: 1.4vw; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    box-shadow: 0 4px 16px rgba(0,0,0,.45); }
+  .side-left #side #ctl.under { align-self: flex-start; }
+  #side #ctl.under svg:first-child { width: 3.4vh; height: 3.4vh; }
+  #side #ctl.under .t { flex: 0 1 auto; }
   #side #ctl svg:first-child { width: 5vh; height: 5vh; }
   #side #ctl .t { flex: 1; }
   #status { position: absolute; left: var(--pad); bottom: 1vh; font-size: 1.5vh; color: rgba(255,255,255,.45); z-index: 3; }
@@ -212,7 +220,7 @@
   .lightcards #agenda.fade::after { background: linear-gradient(transparent, rgba(246,246,246,.95)); }
   .lightcards #msg .m + .m { border-top-color: rgba(0,0,0,.12); }
   /* ... and the Controls button follows (light glass, dark text), in the corner or in the stack */
-  .lightcards #clockzone #ctl, .lightcards #side #ctl { background: rgba(255,255,255,.78);
+  .lightcards #clockzone #ctl, .lightcards #side #ctl, .lightcards #side #ctl.under { background: rgba(255,255,255,.78);
     border-color: rgba(0,0,0,.1); color: #1d2a44; box-shadow: 0 4px 16px rgba(0,0,0,.18); }
   .lightcards #ctl .t { color: #1d2a44; }
 </style>
@@ -237,7 +245,7 @@
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.5.0";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.5.1";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const SCREEN = (P.get("screensaver") || P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
@@ -327,7 +335,8 @@ const DEMO_S = { card_side: P.get("side") === "left" ? "left" : "right", show_cl
   weather_first: P.get("order") !== "calendar", card_width: +(P.get("cards") || 32), interval: 60, days: 7, folder: "", weather: "",
   alarm: !!P.get("alarm"), alarm_corner: P.get("alarm_pos") !== "cards",
   edge_fade: (P.get("edge") ? +P.get("edge") : 2) / 100, corner_radius: (P.get("corner") ? +P.get("corner") : 3.5) / 100,
-  controls: !!P.get("controls"), controls_corner: P.get("controls_pos") !== "cards",
+  controls: !!P.get("controls"), controls_corner: !["cards", "under"].includes(P.get("controls_pos")),
+  controls_under: P.get("controls_pos") === "under",
   controls_text: P.get("controls") || "Room Controls",
   photo_order: P.get("photo_order") || "random",
   weather_mode: P.get("wx_current") === "1" ? "current" : (P.get("wx_card") || "both"), clock_weather: P.get("cw") === "1",
@@ -708,9 +717,12 @@ function renderControls(cardsShown) {
   document.body.classList.toggle("noalarm", !alarm.classList.contains("on") || alarm.parentElement !== $("clockzone"));
   if (!S || !S.controls) { el.classList.remove("on"); ctlShown = ""; return; }
   const corner = S.controls_corner || !cardsShown;      // no cards on screen: use the corner
+  const under = !corner && S.controls_under;            // Bottom of cards: under the cards, same look as the corner
   const home = corner ? $("clockzone") : $("side");
-  if (el.parentElement !== home) home.appendChild(el);
-  el.classList.toggle("card", !corner);
+  if (el.parentElement !== home || (under && el !== home.lastElementChild)) home.appendChild(el);
+  el.classList.toggle("card", !corner && !under);
+  el.classList.toggle("under", under);
+  if (under) el.style.order = 1000;                     // after everything, the logo too
   const text = S.controls_text || "Room Controls";
   if (ctlShown !== text) { el.innerHTML = SLIDERS + `<span class="t">${esc(text)}</span>` + CHEV; ctlShown = text; }
   el.classList.add("on");

@@ -2,6 +2,14 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.5.1
+- **29 starter templates**, added once at setup and named by category: Event (Anniversary, Awards Night, Baby Shower, Birthday, Game Night (sports), Game Night (video games), Graduation, Kids' Party, Live Music, Memorial, Sports Banquet, Wedding, Western Night), Holiday (4th of July, 4th of July (color), 4th of July (light), Christmas Trees, Diwali, Fall Harvest, Halloween, Hanukkah, Lunar New Year, New Year, Spring) and Venue (Closed, Logo, Meeting (dark), Meeting (light), Welcome). A template you've changed is never overwritten; one you remove isn't added again.
+- **Screensaver logo** as Message image 1 header: each screensaver's own Logo source, in its own colors (used by Venue - Logo and Venue - Welcome).
+- **Controls position: Bottom of cards**: the Room Controls button in the screen's corner under the cards, with the same look as Bottom corner.
+- **Header before footer**: Message header / footer are now **Message image 1 header** and **Message image 2 footer** (with their color and size), so the header settings come first on the device page. Entity IDs follow the new names once on upgrade.
+- Two full-color images: Holiday - 4th of July bunting (color) and Border - Stars (color).
+- The Photo cache size sensor's `cached_photos` counts photos only (not logo and header images).
+
 ## 0.5.0
 - **Message templates.** Named looks for the Message board (background colors and style, title/content fonts and colors, size, align, header and footer with sizes and colors), shared by every screensaver.
   - **Configure > Message templates** (admins): Add, Change, Remove, with a test link to see the template before saving.

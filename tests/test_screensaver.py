@@ -131,7 +131,7 @@ async def test_photo_cache_rescan(hass, media, hass_client_no_auth):
     assert Image.open(io.BytesIO(data)).size == (3600, 2160)                 # the new, bigger file, resized
     assert not (cache / old_small).exists()                                    # old copy gone
     assert (await served("big.jpg"))[0] == 404                                 # deleted photo gone
-    files = sorted(f.name for f in cache.iterdir() if f.name != "index.json")
+    files = sorted(f.name for f in cache.iterdir() if f.name != "index.json" and not f.name.startswith("logo_"))
     assert len(files) == 2, files                                              # only folders in use are kept
 
     # NAS offline: the tablets keep getting the copies
@@ -151,7 +151,7 @@ async def test_photo_cache_rescan(hass, media, hass_client_no_auth):
     await _rescanned(hass, entry)
     st, data = await served("sub/small.png")
     assert Image.open(io.BytesIO(data)).size == (1800, 1080)
-    assert len([f for f in cache.iterdir() if f.name != "index.json"]) == 2
+    assert len([f for f in cache.iterdir() if f.name != "index.json" and not f.name.startswith("logo_")]) == 2
 
     # Rebuild photo cache: everything deleted and made again; originals untouched
     mgr = entry.runtime_data
@@ -1222,7 +1222,7 @@ async def test_diagnostics_have_no_secrets(hass, media, hass_client_no_auth):
     text = str(diag)
     rec = entry.runtime_data.tablets["lobby_door"]
     assert rec["hash"] not in text and rec["cookie"] not in text
-    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.5.0"
+    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.5.1"
 
 
 # ---------------------------------------------------------------- 0.4.6 ----------------------------------------------------------------
@@ -1292,8 +1292,8 @@ async def test_message_board(hass, media, hass_client_no_auth):
                 "text.default_screensaver_message_text_2_content",
                 "select.default_screensaver_background_when_no_message", "text.default_screensaver_message_default_1_title",
                 "text.default_screensaver_message_default_2_content",
-                "select.default_screensaver_message_header", "number.default_screensaver_message_header_size",
-                "select.default_screensaver_message_footer", "number.default_screensaver_message_footer_size",
+                "select.default_screensaver_message_image_1_header", "number.default_screensaver_message_image_1_header_size",
+                "select.default_screensaver_message_image_2_footer", "number.default_screensaver_message_image_2_footer_size",
                 "select.default_screensaver_card_look"):
         assert st(hass, eid) is not None, eid
     for gone in ("select.default_screensaver_background_fill", "text.default_screensaver_background_color",
@@ -1356,14 +1356,14 @@ async def test_message_board(hass, media, hass_client_no_auth):
     assert images.is_dir()
     Image.new("RGBA", (6000, 1500), (200, 160, 90, 255)).convert("CMYK").save(images / "crest.jpg")
     Image.new("RGBA", (800, 60), (200, 160, 90, 0)).save(images / "flourish.png")
-    sel = st(hass, "select.screensaver_lobby_message_header")
+    sel = st(hass, "select.screensaver_lobby_message_image_1_header")
     assert sel.attributes["options"][0] == "None" and "crest" not in sel.attributes["options"]   # new files: after a rescan
     assert "Holiday - Christmas trees" in sel.attributes["options"]          # 0.5.0 starter images, by category
     await _call(hass, "button", "press", "button.default_screensaver_photo_rescan"); await _rescanned(hass, entry)
-    opts = st(hass, "select.screensaver_lobby_message_header").attributes["options"]
-    assert "crest" in opts and "flourish" in opts and len(opts) == 155
-    await _call(hass, "select", "select_option", "select.screensaver_lobby_message_header", option="crest")
-    await _call(hass, "select", "select_option", "select.screensaver_lobby_message_footer", option="flourish")
+    opts = st(hass, "select.screensaver_lobby_message_image_1_header").attributes["options"]
+    assert "crest" in opts and "flourish" in opts and len(opts) == 158 and opts[:2] == ["None", "Screensaver logo"]
+    await _call(hass, "select", "select_option", "select.screensaver_lobby_message_image_1_header", option="crest")
+    await _call(hass, "select", "select_option", "select.screensaver_lobby_message_image_2_footer", option="flourish")
     assert mgr.get("lobby", "header_file") == "crest.jpg"
     await hass.async_block_till_done()
     b = (await (await cfg("?screensaver=lobby")).json())["settings"]["board"]
@@ -1372,7 +1372,7 @@ async def test_message_board(hass, media, hass_client_no_auth):
     assert r.status == 200 and Image.open(io.BytesIO(await r.read())).size == (2400, 600)   # shrunk like logos
     assert (await client.get("/api/ha_local_screensaver/image?v=0123456789ab")).status == 404
     assert (await client.get("/api/ha_local_screensaver/image?v=../../x")).status in (400, 404)
-    assert st(hass, "select.screensaver_lobby_message_header").attributes["found"] is True
+    assert st(hass, "select.screensaver_lobby_message_image_1_header").attributes["found"] is True
     share = st(hass, "sensor.default_screensaver_photo_share").attributes
     assert share["images_share"].endswith("\\media\\Screensaver Images")
     # back to Photos: survives a full rescan only while in use
@@ -1514,9 +1514,12 @@ async def test_templates_dashboard_editor(hass, media, hass_client_no_auth):
     T = "message_templates_venue"
     dev = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, "templates")})
     assert dev.name == "Message Templates Venue" and dev.model == "Message templates"
-    assert st(hass, f"select.{T}_template").attributes["options"] == ["New"]
-    for eid in (f"select.{T}_background_style", f"select.{T}_message_font_1_title", f"select.{T}_message_header",
-                f"light.{T}_background_color_1", f"light.{T}_message_header_color", f"number.{T}_message_header_size",
+    starters = sorted((t["name"] for t in mgr.templates.values()), key=str.lower)
+    assert len(starters) == 29 and "Event - Wedding" in starters and "Holiday - Halloween" in starters
+    assert st(hass, f"select.{T}_template").attributes["options"] == ["New"] + starters
+    names = lambda: sorted(t["name"] for t in mgr.templates.values() if t["name"] not in starters)
+    for eid in (f"select.{T}_background_style", f"select.{T}_message_font_1_title", f"select.{T}_message_image_1_header",
+                f"light.{T}_background_color_1", f"light.{T}_message_image_1_header_color", f"number.{T}_message_image_1_header_size",
                 f"text.{T}_template_name", f"button.{T}_template_save", f"button.{T}_template_save_as_new",
                 f"sensor.{T}_template_preview_link", f"select.{T}_template_preview_on"):
         assert st(hass, eid) is not None, eid
@@ -1528,9 +1531,9 @@ async def test_templates_dashboard_editor(hass, media, hass_client_no_auth):
     await _call(hass, "text", "set_value", f"text.{T}_template_name", value="Wedding")
     await _call(hass, "light", "turn_on", f"light.{T}_background_color_1", rgb_color=[244, 239, 230])
     await _call(hass, "select", "select_option", f"select.{T}_message_font_1_title", option="Great Vibes")
-    await _call(hass, "select", "select_option", f"select.{T}_message_header", option="Event - Wedding rings")
+    await _call(hass, "select", "select_option", f"select.{T}_message_image_1_header", option="Event - Wedding rings")
     await _call(hass, "light", "turn_on", f"light.{T}_message_color_1_title", rgb_color=[29, 42, 68])
-    assert mgr.templates == {}                                                    # nothing saved yet
+    assert names() == []                                                          # nothing saved yet
     # the preview link follows the draft (home network, no pairing needed)
     link = st(hass, f"sensor.{T}_template_preview_link").attributes["url"]
     token = link.split("preview=")[1]
@@ -1553,10 +1556,11 @@ async def test_templates_dashboard_editor(hass, media, hass_client_no_auth):
     assert (await (await cfg()).json())["settings"]["background"] == "photos"
     # save, then the screensaver picks it
     await _call(hass, "button", "press", f"button.{T}_template_save")
-    assert [t["name"] for t in mgr.templates.values()] == ["Wedding"]
+    assert names() == ["Wedding"]
     assert st(hass, f"select.{T}_template").state == "Wedding"
     sel = "select.screensaver_lobby_message_template"
-    assert st(hass, sel).attributes["options"] == ["None", "Wedding"] and st(hass, sel).state == "None"
+    assert st(hass, sel).attributes["options"] == ["None"] + sorted(starters + ["Wedding"], key=str.lower)
+    assert st(hass, sel).state == "None"
     assert er.async_get(hass).async_get(sel).entity_category is None
     await _call(hass, "select", "select_option", "select.screensaver_lobby_background", option="Message board")
     await _call(hass, "select", "select_option", sel, option="Wedding")
@@ -1573,8 +1577,8 @@ async def test_templates_dashboard_editor(hass, media, hass_client_no_auth):
         await _call(hass, "button", "press", f"button.{T}_template_save_as_new")
     await _call(hass, "text", "set_value", f"text.{T}_template_name", value="Gala")
     await _call(hass, "button", "press", f"button.{T}_template_save_as_new")
-    assert sorted(t["name"] for t in mgr.templates.values()) == ["Gala", "Wedding"]
-    assert st(hass, sel).attributes["options"] == ["None", "Gala", "Wedding"]
+    assert names() == ["Gala", "Wedding"]
+    assert "Gala" in st(hass, sel).attributes["options"]
     # load one, New starts over
     await _call(hass, "select", "select_option", f"select.{T}_template", option="Wedding")
     assert st(hass, f"text.{T}_template_name").state == "Wedding"
@@ -1582,7 +1586,7 @@ async def test_templates_dashboard_editor(hass, media, hass_client_no_auth):
     assert st(hass, f"text.{T}_template_name").state == "" and st(hass, f"select.{T}_template").state == "New"
     # kept over a restart
     await hass.config_entries.async_reload(entry.entry_id); await hass.async_block_till_done()
-    assert sorted(t["name"] for t in entry.runtime_data.templates.values()) == ["Gala", "Wedding"]
+    assert len(entry.runtime_data.templates) == 31                    # starters not added again
     assert st(hass, sel).state == "Wedding"
 
 
@@ -1623,7 +1627,8 @@ async def test_templates_configure_wizard(hass, media, hass_client_no_auth):
     flow = await hass.config_entries.options.async_init(entry.entry_id)
     assert "templates" in flow["menu_options"]
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "templates"})
-    assert flow["menu_options"] == ["template_add"]
+    assert flow["menu_options"] == ["template_add", "template_pick", "template_remove"]   # the starter templates
+    starters = set(mgr.templates)
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "template_add"})
     assert flow["step_id"] == "template_look"
     keys = {str(k): k for k in flow["data_schema"].schema}
@@ -1639,15 +1644,15 @@ async def test_templates_configure_wizard(hass, media, hass_client_no_auth):
     token = test["description_placeholders"]["link"].split("preview=")[1]
     d = await (await client.get(f"/api/ha_local_screensaver/preview?token={token}")).json()
     assert d["board"]["color"] == "#14283c" and d["board"]["color2"] == "#6b2d5c" and d["board"]["header_color"] is None
-    assert mgr.templates == {}
+    assert set(mgr.templates) == starters
     back = await hass.config_entries.options.async_configure(flow["flow_id"], {"next": "change"})
     assert back["step_id"] == "template_look"
     test = await hass.config_entries.options.async_configure(flow["flow_id"], form)
     done = await hass.config_entries.options.async_configure(flow["flow_id"], {"next": "save"})
     assert done["type"] == "create_entry"
-    (tid, t), = mgr.templates.items()
+    (tid, t), = ((k, v) for k, v in mgr.templates.items() if k not in starters)
     assert t["name"] == "Holiday Party" and t["header_file"] == "Holiday - Christmas trees.svg" and t["header_color"] == ""
-    assert st(hass, "select.screensaver_lobby_message_template").attributes["options"] == ["None", "Holiday Party"]
+    assert "Holiday Party" in st(hass, "select.screensaver_lobby_message_template").attributes["options"]
     # a second one with the same name: refused
     flow = await hass.config_entries.options.async_init(entry.entry_id)
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "templates"})
@@ -1663,7 +1668,7 @@ async def test_templates_configure_wizard(hass, media, hass_client_no_auth):
     assert flow["step_id"] == "template_look"
     await hass.config_entries.options.async_configure(flow["flow_id"], {**form, "message_size": "Small"})
     await hass.config_entries.options.async_configure(flow["flow_id"], {"next": "save"})
-    assert mgr.templates[tid]["message_size"] == "Small" and len(mgr.templates) == 1
+    assert mgr.templates[tid]["message_size"] == "Small" and len(mgr.templates) == 30
     # remove: a screensaver using it goes back to its own look
     await _call(hass, "select", "select_option", "select.screensaver_lobby_message_template", option="Holiday Party")
     flow = await hass.config_entries.options.async_init(entry.entry_id)
@@ -1671,7 +1676,7 @@ async def test_templates_configure_wizard(hass, media, hass_client_no_auth):
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "template_remove"})
     done = await hass.config_entries.options.async_configure(flow["flow_id"], {"templates": [tid]})
     await hass.async_block_till_done()
-    assert mgr.templates == {} and st(hass, "select.screensaver_lobby_message_template").state == "None"
+    assert set(mgr.templates) == starters and st(hass, "select.screensaver_lobby_message_template").state == "None"
     assert "message_template" not in mgr.overrides("lobby")
 
 
@@ -1687,7 +1692,7 @@ async def test_starter_images_and_header_colors(hass, media, hass_storage):
     entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}})
     mgr = entry.runtime_data
     files = sorted(p.name for p in images.iterdir())
-    assert len(files) == 152 and all(" - " in f for f in files)
+    assert len(files) == 154 and all(" - " in f for f in files)
     assert {f.split(" - ")[0] for f in files} == {"Animal", "Border", "Event", "Fantasy", "Farm", "Geek", "Hero",
                                                  "Holiday", "Music", "Outdoors", "School", "Season", "Sports", "Western"}
     assert (images / "Border - Flourish.svg").read_text() == "<svg xmlns='http://www.w3.org/2000/svg'/>"
@@ -1699,3 +1704,85 @@ async def test_starter_images_and_header_colors(hass, media, hass_storage):
     assert not (images / "Farm - Cow.svg").exists()
     assert entry.runtime_data.default["header_color"] == ""           # migrated once
 
+
+
+# ---------------------------------------------------------------- 0.5.1 ----------------------------------------------------------------
+async def test_starter_templates_once(hass, media, hass_storage):
+    """29 starter templates named by category, added once: one already there by that name is kept, one removed later
+    isn't added again."""
+    hass_storage["ha_local_screensaver.settings"] = {"version": 1, "minor_version": 1, "key": "ha_local_screensaver.settings",
+        "data": {"schema": 2, "layout": 5, "default": {}, "screens": {}, "known_calendars": [],
+                 "templates": {"mine1234": {"name": "Event - Wedding", "board_color": "#000000"}}}}
+    entry = await _setup(hass, {"calendars": [], "screensavers": {}})
+    mgr = entry.runtime_data
+    names = sorted(t["name"] for t in mgr.templates.values())
+    assert len(names) == 29 and len(mgr.starter_templates) == 29
+    assert {n.split(" - ")[0] for n in names} == {"Holiday", "Event", "Venue"}
+    assert mgr.templates["mine1234"]["board_color"] == "#000000"                # mine: kept as it was
+    assert "Holiday - 4th of July (color)" in names and "Venue - Meeting (light)" in names
+    hal = mgr.template_id("Holiday - Halloween")
+    assert mgr.templates[hal]["header_file"] == "Holiday - Halloween pumpkins.svg"
+    for t in mgr.templates.values():                                           # every image they use is there
+        for f in ("header_file", "footer_file"):
+            assert t.get(f, "") in ("", "@logo") or (media / "Screensaver Images" / t[f]).exists(), (t["name"], t[f])
+    mgr.remove_template(hal)
+    await hass.config_entries.async_reload(entry.entry_id); await hass.async_block_till_done()
+    assert entry.runtime_data.template_id("Holiday - Halloween") is None
+    assert len(entry.runtime_data.templates) == 28
+
+
+async def test_screensaver_logo_header_and_controls_under(hass, media, hass_client_no_auth):
+    """Message image 1 header = Screensaver logo: each screensaver's own Logo source, in its own colors (Venue - Logo);
+    Controls position Bottom of cards."""
+    logos = media / "Screensaver Logos"
+    logos.mkdir(parents=True, exist_ok=True)
+    Image.new("RGBA", (600, 200), (200, 160, 80, 255)).save(logos / "cedar.png")
+    entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}})
+    mgr = entry.runtime_data
+    await _call(hass, "button", "press", "button.default_screensaver_photo_rescan"); await _rescanned(hass, entry)
+    await _call(hass, "select", "select_option", "select.default_screensaver_logo_source", option="cedar.png")
+    await _call(hass, "select", "select_option", "select.screensaver_lobby_background", option="Message board")
+    await _call(hass, "select", "select_option", "select.screensaver_lobby_message_template", option="Venue - Logo")
+    await hass.async_block_till_done()
+    client = await hass_client_no_auth()
+    b = (await (await client.get("/api/ha_local_screensaver/config?screensaver=lobby")).json())["settings"]["board"]
+    assert b["header"] is not None and b["header_color"] is None and b["font"] == "playfair-display"
+    r = await client.get(f"/api/ha_local_screensaver/image?v={b['header']['v']}")
+    assert r.status == 200 and Image.open(io.BytesIO(await r.read())).size == (600, 200)
+    # the pick list offers it (header only)
+    hdr = st(hass, "select.screensaver_lobby_message_image_1_header").attributes["options"]
+    assert hdr[:2] == ["None", "Screensaver logo"]
+    assert "Screensaver logo" not in st(hass, "select.screensaver_lobby_message_image_2_footer").attributes["options"]
+    await _call(hass, "select", "select_option", "select.screensaver_lobby_message_image_1_header", option="Screensaver logo")
+    assert mgr.get("lobby", "header_file") == "@logo"
+    # Controls position: Bottom of cards
+    pos = st(hass, "select.screensaver_lobby_controls_position").attributes["options"]
+    assert pos[:3] == ["Not shown", "Bottom corner", "Bottom of cards"]
+    await _call(hass, "select", "select_option", "select.screensaver_lobby_controls_position", option="Bottom of cards")
+    s = (await (await client.get("/api/ha_local_screensaver/config?screensaver=lobby")).json())["settings"]
+    assert s["controls"] and s["controls_under"] and not s["controls_corner"]
+    assert (await (await client.get("/api/ha_local_screensaver/config")).json())["settings"]["controls_under"] is False
+
+
+async def test_upgrade_from_050_image_names(hass, media, hass_storage):
+    """0.5.1: Message image 1 header / 2 footer: the entity IDs follow the new names once."""
+    hass_storage["ha_local_screensaver.settings"] = {"version": 1, "minor_version": 1, "key": "ha_local_screensaver.settings",
+        "data": {"schema": 2, "layout": 5, "default": {}, "screens": {"lobby": {}}, "known_calendars": []}}
+    entry = MockConfigEntry(domain=DOMAIN, data={}, title="HA Local Screensaver",
+                            options={"calendars": [], "screensavers": {"lobby": "Lobby"}})
+    entry.add_to_hass(hass)
+    dev_reg, ent_reg = dr.async_get(hass), er.async_get(hass)
+    dev = dev_reg.async_get_or_create(config_entry_id=entry.entry_id, identifiers={(DOMAIN, "lobby")}, name="Screensaver Lobby")
+    for domain, uid, old in (("select", "lobby_header_file", "screensaver_lobby_message_header"),
+                             ("number", "lobby_footer_size", "screensaver_lobby_message_footer_size"),
+                             ("light", "lobby_header_color_light", "screensaver_lobby_message_header_color")):
+        ent_reg.async_get_or_create(domain, DOMAIN, uid, suggested_object_id=old, config_entry=entry, device_id=dev.id)
+    assert await async_setup_component(hass, "http", {})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    await _rescanned(hass, entry)
+    for eid in ("select.screensaver_lobby_message_image_1_header", "number.screensaver_lobby_message_image_2_footer_size",
+                "light.screensaver_lobby_message_image_1_header_color"):
+        assert st(hass, eid) is not None, eid
+    assert st(hass, "select.screensaver_lobby_message_header") is None
+    assert st(hass, "select.screensaver_lobby_message_image_1_header").name == "Screensaver Lobby Message image 1 header"

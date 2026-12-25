@@ -95,6 +95,8 @@ from .const import (
     TEMPLATE_NAME_MAX,
     TEMPLATES_KEY,
     WIZARD_PREVIEW_SECONDS,
+    LOGO_HEADER,
+    STARTER_TEMPLATES,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -243,6 +245,8 @@ class ScreensaverManager:
         self.preview_on: dict | None = None          # {"key": screensaver, "until": utc}: its tablets show the draft
         self._preview_unsub: Callable[[], None] | None = None
         self.starter_copied: list[str] = []          # starter images copied once (a deleted one stays deleted)
+        self.starter_templates: list[str] = []       # starter templates added once (by name)
+        self.rename_ids_051 = False
 
     # ---------------- setup ----------------
     @property
@@ -304,6 +308,9 @@ class ScreensaverManager:
             self._migrate_header_colors(set(data.get("default", {})))
         self.templates = {k: v for k, v in data.get("templates", {}).items() if isinstance(v, dict) and v.get("name")}
         self.starter_copied = list(data.get("starter_copied", []))
+        self.starter_templates = list(data.get("starter_templates", []))
+        self.rename_ids_051 = bool(data) and data.get("layout", 1) < 6   # 0.5.1: header/footer IDs (once)
+        await self._add_starter_templates()
         self.new_draft()
         self.offline = {k: v for k, v in data.get("offline", {}).items()}
         self.seen_once = set(data.get("seen_once", []))
@@ -364,6 +371,28 @@ class ScreensaverManager:
         for own in self.screens.values():                   # same as the Default's now: follow it
             if own.get("board_style") == self.default.get("board_style", DEFAULT_SETTINGS["board_style"]):
                 own.pop("board_style", None)
+
+    async def _add_starter_templates(self) -> None:
+        """0.5.1: the starter templates ("Holiday - Halloween", "Event - Wedding", "Venue - Logo"...), each added once.
+        A template with that name already there is left alone, and one removed later isn't added again."""
+        def read() -> list[dict]:
+            try:
+                with open(os.path.join(os.path.dirname(__file__), STARTER_TEMPLATES), encoding="utf-8") as f:
+                    return json.load(f)
+            except (OSError, ValueError) as err:
+                _LOGGER.warning("Could not read the starter templates: %s", err)
+                return []
+        done = set(self.starter_templates)
+        for t in await self.hass.async_add_executor_job(read):
+            name = t.get("name")
+            if not name or name in done:
+                continue
+            done.add(name)
+            if self.template_id(name):
+                continue
+            self.templates[uuid.uuid4().hex[:8]] = {"name": name, **{
+                f: t.get(f, DEFAULT_SETTINGS[f]) for f in LOOK_FIELDS}}
+        self.starter_templates = sorted(done)
 
     def _migrate_header_colors(self, stored_default: set[str]) -> None:
         """0.5.0 draws header/footer images in the Message header/footer color (gold). Images picked before keep
@@ -776,7 +805,7 @@ class ScreensaverManager:
         return {"schema": SCHEMA, "layout": LAYOUT, "default": self.default, "screens": self.screens,
                 "known_calendars": self.known_calendars, "install": self.install, "offline": self.offline,
                 "seen_once": sorted(self.seen_once), "templates": self.templates,
-                "starter_copied": self.starter_copied}
+                "starter_copied": self.starter_copied, "starter_templates": self.starter_templates}
 
     def _migrate_alarm_setting(self) -> str | None:
         """0.3.0 kept an 'alarm_entity' per device. 0.3.1 has one panel in Configure plus a Show alarm switch.
@@ -1123,8 +1152,12 @@ class ScreensaverManager:
 
     # ---------------- Logo ----------------
     def logos_in_use(self) -> list[str]:
+        """Logos shown as a logo, and every screensaver's logo while any template or screensaver uses Screensaver
+        logo as its Message header (a calendar event can pick such a template any time)."""
+        looks = [*self.templates.values(), self.draft, *(self.effective(k) for k in self.screen_keys())]
+        any_header = any(s.get("header_file") == LOGO_HEADER for s in looks)
         return sorted({p for k in self.screen_keys() if (p := self.get(k, "logo_file"))
-                       and self.get(k, "logo_position") != NOT_SHOWN})
+                       and (any_header or self.get(k, "logo_position") != NOT_SHOWN)})
 
     def _make_logo(self, path: str, folder: str = LOGO_FOLDER) -> str | None:
         """Executor: a cached copy of the logo, bitmaps shrunk to fit 2400 x 800 px (shape and transparency kept).
@@ -1177,25 +1210,28 @@ class ScreensaverManager:
         (a calendar event can pick any), and of the editor's draft."""
         looks = [self.look(k) for k in self.screen_keys() if self.get(k, "background") == MESSAGE_BOARD]
         looks += [*self.templates.values(), self.draft]
-        return sorted({n for s in looks for n in (s.get("header_file"), s.get("footer_file")) if n})
+        return sorted({n for s in looks for n in (s.get("header_file"), s.get("footer_file")) if n and n != LOGO_HEADER})
 
     @callback
     def _refresh_images(self) -> None:
         for name in self.images_in_use():
             self.hass.async_create_task(self.async_update_logo(name, IMAGES_FOLDER))
+        for path in self.logos_in_use():
+            self.hass.async_create_task(self.async_update_logo(path))
 
     def image_path(self, v: str) -> str | None:
         """A header/footer image's cached copy, by the version the page was given (only images already cached)."""
         if not v or not re.fullmatch(r"[0-9a-f]{12}", v):
             return None
-        for key, ent in self.logos.items():
-            if key.startswith(IMG_PREFIX) and ent["file"][5:17] == v:
+        for ent in self.logos.values():           # header/footer images and logos (Screensaver logo header)
+            if ent.get("file") and ent["file"][5:17] == v:
                 path = os.path.join(self.cache_dir, ent["file"])
                 return path if os.path.isfile(path) else None
         return None
 
     def _page_image(self, s: dict, which: str) -> dict | None:
-        ent = self.logos.get(IMG_PREFIX + (s.get(f"{which}_file") or ""))
+        name = s.get(f"{which}_file") or ""
+        ent = self.logos.get(s.get("logo_file") or "") if name == LOGO_HEADER else self.logos.get(IMG_PREFIX + name)
         return {"v": ent["file"][5:17], "size": float(s.get(f"{which}_size", 10))} if ent else None
 
     def page_board(self, s: dict) -> dict:
@@ -1543,6 +1579,7 @@ class ScreensaverManager:
             "corner_radius": float(s.get("photo_corner_radius", 0)) / 100,
             "controls": s["controls_position"] != NOT_SHOWN,
             "controls_corner": s["controls_position"] == BOTTOM_CORNER,
+            "controls_under": s["controls_position"] == BOTTOM_OF_CARDS,    # under the cards, in the screen corner
             "controls_text": self.controls_label(key),
         }
 
@@ -1849,7 +1886,8 @@ class ScreensaverManager:
         except OSError:
             return
         self.cache_bytes = max(0, self.cache_bytes + sign * size)
-        self.cache_files = max(0, self.cache_files + sign)
+        if not name.startswith("logo_"):                  # cached_photos: photos only (not logos / header images)
+            self.cache_files = max(0, self.cache_files + sign)
 
     def _remove(self, name: str) -> None:
         try:
@@ -1871,7 +1909,7 @@ class ScreensaverManager:
             if name != CACHE_INDEX:
                 try:
                     total += os.path.getsize(os.path.join(self.cache_dir, name))
-                    files += 1
+                    files += not name.startswith("logo_")
                 except OSError:
                     pass
         self.cache_bytes, self.cache_files = total, files

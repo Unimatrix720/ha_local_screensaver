@@ -147,21 +147,21 @@
           "message_content_font": "Message font 2 content",
           "message_size": "Message size",
           "message_align": "Message align",
-          "header_file": "Message header",
-          "header_size": "Message header size",
-          "header_color_on": "Draw the header in a color",
-          "header_color": "Message header color",
-          "footer_file": "Message footer",
-          "footer_size": "Message footer size",
-          "footer_color_on": "Draw the footer in a color",
-          "footer_color": "Message footer color"
+          "header_file": "Message image 1 header",
+          "header_size": "Message image 1 header size",
+          "header_color_on": "Draw image 1 (header) in a color",
+          "header_color": "Message image 1 header color",
+          "footer_file": "Message image 2 footer",
+          "footer_size": "Message image 2 footer size",
+          "footer_color_on": "Draw image 2 (footer) in a color",
+          "footer_color": "Message image 2 footer color"
         },
         "data_description": {
           "name": "Screensavers and calendar events pick the template by this name.",
           "board_color2_on": "Off: the background style shades color 1 lighter to darker.",
           "message_color2_on": "Off: the content uses the title's color.",
-          "header_file": "Images in /media/Screensaver Images, named by category (Holiday - Christmas trees).",
-          "header_color_on": "On: one-color images (all the starter images) are drawn in this color. Turn it off for a full-color logo or photo.",
+          "header_file": "Screensaver logo: each screensaver's own logo (its Logo source). Or an image in /media/Screensaver Images, named by category (Holiday - Christmas trees).",
+          "header_color_on": "On: one-color images (all the starter images) are drawn in this color. Turn it off for a full-color logo or photo, or the color versions (… (color)).",
           "footer_color_on": "On: one-color images are drawn in this color. Off: the image's own colors."
         }
       },

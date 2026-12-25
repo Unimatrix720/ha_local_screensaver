@@ -72,18 +72,18 @@ reset:
               value: message_font
             - label: Message font 2 content
               value: message_content_font
-            - label: Message footer
-              value: footer_file
-            - label: Message footer color
-              value: footer_color
-            - label: Message footer size
-              value: footer_size
-            - label: Message header
+            - label: Message image 1 header
               value: header_file
-            - label: Message header color
+            - label: Message image 1 header color
               value: header_color
-            - label: Message header size
+            - label: Message image 1 header size
               value: header_size
+            - label: Message image 2 footer
+              value: footer_file
+            - label: Message image 2 footer color
+              value: footer_color
+            - label: Message image 2 footer size
+              value: footer_size
             - label: Message position
               value: message_position
             - label: Message rotate

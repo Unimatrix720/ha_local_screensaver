@@ -9,7 +9,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import (NEW_TEMPLATE, NO_TEMPLATE, PREVIEW_OFF, TEMPLATES_KEY, BACKGROUND, BOARD_EMPTY, BOARD_STYLE, CALENDAR_STYLE, CARD_LOOK, CARD_SIDE, CLOCK_STYLE, DEFAULT_KEY,
+from .const import (LOGO_HEADER, SCREENSAVER_LOGO, NEW_TEMPLATE, NO_TEMPLATE, PREVIEW_OFF, TEMPLATES_KEY, BACKGROUND, BOARD_EMPTY, BOARD_STYLE, CALENDAR_STYLE, CARD_LOOK, CARD_SIDE, CLOCK_STYLE, DEFAULT_KEY,
                     IMAGES_FOLDER, LOGO_BACKING, MESSAGE_ALIGN, MESSAGE_FONTS, MESSAGE_SIZE, NO_CALENDAR, NO_WEATHER,
                     NOT_SHOWN, PHOTO_ORDER, POSITIONS, SAME_AS_TITLE, STACK_NUMBERS, TABLET_PREFIX, WEATHER_CARD)
 import os
@@ -46,13 +46,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
         for field, (name, special, icon) in POSITIONS.items():
             if field == "alarm_position" and not mgr.alarm_panel:
                 continue                                   # only once an alarm panel is set in Configure -> Alarm
-            options = [NOT_SHOWN] + ([special] if special else []) + STACK_NUMBERS
+            options = [NOT_SHOWN] + list(special) + STACK_NUMBERS
             ents.append(FixedSelect(mgr, key, field, name, options, icon))
         ents += [WeatherSelect(mgr, key, "weather_entity", "Weather source"),
                  FolderSelect(mgr, key, "photo_folder", "Photo folder"),
                  LogoSelect(mgr, key, "logo_source", "Logo source"),
-                 ImageSelect(mgr, key, "header_file", "Message header"),
-                 ImageSelect(mgr, key, "footer_file", "Message footer"),
+                 ImageSelect(mgr, key, "header_file", "Message image 1 header"),
+                 ImageSelect(mgr, key, "footer_file", "Message image 2 footer"),
                  MessageCalendarSelect(mgr, key, "message_calendar", "Message calendar")]
         ents.append(TemplateSelect(mgr, key, "message_template", "Message template"))
     ents += [TabletScreensaverSelect(mgr, key, "screensaver", "Screensaver") for key in tablet_keys(mgr)]
@@ -61,7 +61,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     ents += [DraftSelect(mgr, t, "template", "Template"), PreviewOnSelect(mgr, t, "template_preview_on",
                                                                             "Template preview on")]
     ents += [FixedSelect(mgr, t, f, n, o, i) for f, n, o, i in FIXED if f in LOOK_SELECTS]
-    ents += [ImageSelect(mgr, t, "header_file", "Message header"), ImageSelect(mgr, t, "footer_file", "Message footer")]
+    ents += [ImageSelect(mgr, t, "header_file", "Message image 1 header"),
+             ImageSelect(mgr, t, "footer_file", "Message image 2 footer")]
     add(ents)
 
 LOOK_SELECTS = ("board_style", "message_font", "message_content_font", "message_size", "message_align")
@@ -135,9 +136,10 @@ class ImageSelect(ScreensaverEntity, SelectEntity):
     def _labels(self) -> dict[str, str]:
         files = list(self.mgr.image_files)
         cur = self.mgr.get(self.key, self.field)
-        if cur and cur not in files:
+        if cur and cur not in files and cur != LOGO_HEADER:
             files.append(cur)                     # removed from the folder: still shown, image hidden
-        return image_labels(files)
+        logo = {SCREENSAVER_LOGO: LOGO_HEADER} if self.field == "header_file" else {}
+        return {**logo, **image_labels(files)}    # header: Screensaver logo = the screensaver's own Logo source
 
     @property
     def options(self) -> list[str]:

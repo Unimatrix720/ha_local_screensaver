@@ -21,8 +21,8 @@ COLORS = [("board_color", "Background color 1", "mdi:palette"),
           ("board_color2", "Background color 2", "mdi:palette-outline"),
           ("message_color", "Message color 1 title", "mdi:format-color-text"),
           ("message_color2", "Message color 2 content", "mdi:format-color-text"),
-          ("header_color", "Message header color", "mdi:format-color-fill"),
-          ("footer_color", "Message footer color", "mdi:format-color-fill")]
+          ("header_color", "Message image 1 header color", "mdi:format-color-fill"),
+          ("footer_color", "Message image 2 footer color", "mdi:format-color-fill")]
 # These can be turned off (the color used when turned on again first). Header/footer color off = the image's own
 # colors (full-color logos and photos); on = one-color images drawn in that color.
 CAN_TURN_OFF = {"board_color2": "#6b2d5c", "message_color2": "#d9e2ee", "header_color": TINT_GOLD,
