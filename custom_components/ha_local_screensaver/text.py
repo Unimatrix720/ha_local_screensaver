@@ -26,6 +26,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
                             ("board_default_content", "Message default 2 content"))]
         + [TemplateName(mgr, TEMPLATES_KEY, "name", "Template name")]
         + [NewScreensaverName(mgr, EDITOR_KEY, "new_screensaver_name", "New screensaver name")]
+        + [NewTemplateName(mgr, TEMPLATES_KEY, "new_template_name", "New template name")]
         + ([PairText(mgr, EDITOR_KEY, f, n) for f, n in (("code", "Pairing code"), ("name", "Pairing tablet name"))]
            if mgr.dashboard_pairing else [])
         + [SampleText(mgr, EDITOR_KEY, i, f, n) for i in range(SAMPLE_COUNT)
@@ -175,4 +176,21 @@ class PairText(ScreensaverEntity, TextEntity):
 
     async def async_set_value(self, value: str) -> None:
         self.mgr.pair_form[self.part] = (value or "").strip()[:40]
+        self.mgr._notify(self.key)
+
+
+class NewTemplateName(ScreensaverEntity, TextEntity):
+    """New template name (Message Templates): the name for Create template."""
+    _attr_icon = "mdi:rename-outline"
+    _attr_native_min = 0
+    _attr_native_max = TEMPLATE_NAME_MAX
+    _attr_mode = TextMode.TEXT
+
+    @property
+    def native_value(self) -> str:
+        return self.mgr.t_new_name
+
+    async def async_set_value(self, value: str) -> None:
+        self.mgr.t_new_name = (value or "").strip()[:TEMPLATE_NAME_MAX]
+        self.mgr.t_created = ""
         self.mgr._notify(self.key)

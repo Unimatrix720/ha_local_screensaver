@@ -2,6 +2,12 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.5.10
+- **New template, the same way as New screensaver**: **New template name**, **New template start** (Start fresh, or Copy of the template being edited) and a **Create template** button on the Message Templates device; the editor opens the new template.
+- **Template status** sensor: Saved, Unsaved changes or Not saved yet, with `unsaved`, `created`, `new_name` and `new_name_error` (like the Screensaver Editor's Status).
+- The Template preview page's buttons sit at the bottom center, like the Screensaver Editor's.
+- The **Files:** and **Upload:** labels on the preview pages stay readable on light backgrounds.
+
 ## 0.5.9
 - **Catalog page**: browse every picture without scrolling pick lists. Open it from the preview page (📚 Catalog) or the dashboard.
   - **Headers & footers**: grouped by category (your own under Yours, first), a search box, each drawn on your background in your header color (or its own colors). Tap **Use as header** / **Use as footer** (unsaved until Save). **Upload a picture** adds one.

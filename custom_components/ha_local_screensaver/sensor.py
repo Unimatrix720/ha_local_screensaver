@@ -41,6 +41,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     ents.append(CacheSize(mgr, DEFAULT_KEY, "cache_size", "Photo cache size"))
     ents.append(RescanStatus(mgr, DEFAULT_KEY, "rescan_status", "Photo rescan status"))
     ents.append(TemplatePreviewLink(mgr, TEMPLATES_KEY, "template_preview_link", "Template preview link"))
+    ents.append(TemplateStatus(mgr, TEMPLATES_KEY, "template_status", "Template status"))
     ents += [EditorStatus(mgr, EDITOR_KEY, "editor_status", "Status"),
              EditorPreviewLink(mgr, EDITOR_KEY, "editor_preview_link", "Preview link"),
              PhotoCount(mgr, EDITOR_KEY, "photo_count", "Photo count")]
@@ -280,3 +281,19 @@ class CalendarsShown(ScreensaverEntity, SensorEntity):
             self.key == EDITOR_KEY and "calendars_on" in self.mgr.ed_edits)
         return {"calendars": [self.mgr.calendar_label(c) for c in cals], "entity_ids": cals,
                 "follows_default": follows}
+
+
+class TemplateStatus(ScreensaverEntity, SensorEntity):
+    """Template status (Message Templates): Saved, Unsaved changes or Not saved yet. Attributes template, unsaved,
+    created (the one just made), new_name / new_name_error (the New template page's name check)."""
+    _attr_icon = "mdi:content-save-alert-outline"
+
+    @property
+    def native_value(self) -> str:
+        return self.mgr.template_status()["state"]
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        st = self.mgr.template_status()
+        st.pop("state")
+        return st

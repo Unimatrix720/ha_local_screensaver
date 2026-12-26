@@ -257,7 +257,8 @@
   #cat #catmsg { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: #2b3138; padding: 10px 16px;
     border-radius: 10px; max-width: 70vw; z-index: 3; } #cat #catmsg:empty { display: none; }
   #cat .empty { color: #9aa0a6; padding: 20px 0; }
-  #pvbar .pvlbl { color: rgba(255,255,255,.7); font-size: .9em; margin-left: 8px; }
+  #pvbar .pvlbl { color: rgba(255,255,255,.85); font-size: .9em; margin-left: 8px; background: rgba(14,18,28,.6);
+    padding: 3px 8px; border-radius: 6px; }   /* readable on light backgrounds too */
   #pvbar .pvup { display: flex; gap: 10px; align-items: center; } #pvbar .pvup[hidden] { display: none; }
   #pvbar { position: fixed; left: var(--pad); bottom: 3.5vh; z-index: 9; display: flex; gap: 10px; align-items: center;
     font: 500 14px Roboto, "Segoe UI", sans-serif; }
@@ -319,7 +320,7 @@
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.5.9";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.5.10";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const SCREEN = (P.get("screensaver") || P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
@@ -485,6 +486,7 @@ const PreviewBar = {
       bar.id = "pvbar";
       bar.innerHTML = `<span class="pvlbl">Files:</span><a id="pvdl">Export</a><button id="pvim">Import</button>
         <input id="pvfile" type="file" accept=".json,application/json,text/plain" hidden><span id="pvmsg"></span>`;
+      bar.className = "center";                        // bottom center, like the Screensaver Editor's page
       document.body.appendChild(bar);
       $("pvdl").href = API + "template_export?" + new URLSearchParams({ token: PREVIEW });
       $("pvim").onclick = () => $("pvfile").click();
