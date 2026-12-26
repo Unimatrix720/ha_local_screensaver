@@ -2,6 +2,13 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.6.0
+- **Built-in Screensaver dashboard** in the sidebar (`/screensaver-dashboard`): read-only, comes with the integration, so every update brings the newest version. It's dashboard v5.0: Message Templates, Screensavers and the new Management tab.
+- **Fail-safe:** if Home Assistant ever stops the dashboard from loading, the integration and screensavers keep running, a Repair explains how to paste it by hand, and the Dashboard sensor shows Failed. **Get YAML** (`/api/ha_local_screensaver/dashboard.yaml`, home network only) gives the same dashboard as a paste-ready file.
+- **Screensaver Management** device (fixed IDs like `select.management_access_mode`): calendars (add/remove, Add room from calendar), alarm panel and an icon per mode, photo library, photo size, rescan, cache rebuild, nightly rescan and time, Open/Pairing, dashboard pairing, deny/clear waiting tablets, pair a tablet, unpair, what each tablet shows, rename screensaver, and remove screensaver behind **Remove confirm** (turns off by itself after a minute). Lists and counts for each, plus a Status sensor with the last change.
+- **Dashboards** device: a switch for each Management section (hide Access & Pairing from a client, for example) and **Sidebar dashboard**. These are configuration entities, so they're not on the Management tab.
+- Dashboard v5.0 (also in `screensaver_dashboard_full.yaml` for pasting by hand): the Management tab and its pages.
+
 ## 0.5.13
 - **Preview cards** switch on the Message Templates device (`switch.message_templates_preview_cards`): turn it on and the Template preview page also shows a sample calendar card (agenda style, made-up venue events) and the Room Controls button, drawn in the template's **Card look**, so you can see what Dark, Light and Match background do with that template. Off shows just the message. It's a preview setting only; no screen changes.
 

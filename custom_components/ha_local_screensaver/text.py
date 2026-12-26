@@ -11,13 +11,14 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import EDITOR_KEY, NEW_NAME_MAX, SAMPLE_COUNT, CONTROLS_TEXT_MAX, MESSAGE_MAX, PHOTO_FOLDER_MAX, TEMPLATE_NAME_MAX, TEMPLATES_KEY
+from . import manage
 from .entity import ScreensaverEntity, screen_keys
 from .manager import clean_folder
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
     mgr = entry.runtime_data
-    add([ControlsText(mgr, key, "controls_text", "Controls text") for key in screen_keys(mgr) + [EDITOR_KEY]]
+    add(manage.entities(mgr, "text") + [ControlsText(mgr, key, "controls_text", "Controls text") for key in screen_keys(mgr) + [EDITOR_KEY]]
         + [PhotoFolderPath(mgr, key, "photo_folder_path", "Photo folder path") for key in screen_keys(mgr) + [EDITOR_KEY]]
         + [MessageText(mgr, key, f, n) for key in screen_keys(mgr) + [EDITOR_KEY]
            for f, n in (("message_text", "Message text 1 title"), ("message_content", "Message text 2 content"))]

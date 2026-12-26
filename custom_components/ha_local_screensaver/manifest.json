@@ -1,7 +1,7 @@
 {
   "domain": "ha_local_screensaver",
   "name": "HA Local Screensaver",
-  "after_dependencies": ["calendar", "weather"],
+  "after_dependencies": ["calendar", "lovelace", "weather"],
   "codeowners": [],
   "config_flow": true,
   "dependencies": ["http"],
@@ -11,5 +11,5 @@
   "issue_tracker": "https://github.com/Unimatrix720/ha_local_screensaver/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.5.13"
+  "version": "0.6.0"
 }

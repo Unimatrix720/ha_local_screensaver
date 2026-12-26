@@ -584,7 +584,32 @@ class PhotoRemoveView(_Base):
         return web.json_response({"ok": True}, headers=NO_STORE)
 
 
+class DashboardYamlView(_Base):
+    """The Screensaver dashboard as a paste-ready YAML file (0.6.0): the same file the built-in sidebar dashboard
+    reads. Paste it into a normal dashboard's Raw configuration if the built-in one ever can't load. It holds no
+    secrets (it's the same as on GitHub), so no sign-in is needed; home network only."""
+    url = "/api/ha_local_screensaver/dashboard.yaml"
+    name = "api:ha_local_screensaver:dashboard_yaml"
+
+    async def get(self, request: web.Request) -> web.Response:
+        if not _local_only(self.hass, request):
+            return web.Response(status=404)
+        from .dashboard import yaml_path  # noqa: PLC0415
+
+        def read() -> bytes | None:
+            try:
+                with open(yaml_path(), "rb") as f:
+                    return f.read()
+            except OSError:
+                return None
+        body = await self.hass.async_add_executor_job(read)
+        if body is None:
+            return web.Response(status=404)
+        return web.Response(body=body, content_type="text/plain", charset="utf-8", headers={
+            **NO_STORE, "Content-Disposition": 'inline; filename="screensaver_dashboard.yaml"'})
+
+
 ALL_VIEWS = [PageView, ConfigView, ByeView, PhotosView, PhotoView, SyncView, LogoView, ImageView, FontView, AgendaView,
              WeatherView, PairStartView, PairStatusView, PreviewView,
              TemplateExportView, TemplateImportView, ScreensaverExportView, ScreensaverImportView, UploadView,
-             CatalogView, CatalogFileView, CatalogUseView, PhotoRemoveView]
+             CatalogView, CatalogFileView, CatalogUseView, PhotoRemoveView, DashboardYamlView]

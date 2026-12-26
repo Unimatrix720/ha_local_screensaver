@@ -15,6 +15,7 @@ from .const import (CALENDAR_ADD_PICK, CALENDAR_REMOVE_PICK, EDITOR_KEY, SAMPLE_
 import os
 
 from .manager import IMG_PREFIX
+from . import manage
 from .entity import ScreensaverEntity, screen_keys, tablet_keys
 
 FIXED = [
@@ -75,6 +76,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     ents += [FixedSelect(mgr, t, f, n, o, i) for f, n, o, i in FIXED + CONTROLS if f in LOOK_SELECTS]
     ents += [ImageSelect(mgr, t, "header_file", "Message image 1 header"),
              ImageSelect(mgr, t, "footer_file", "Message image 2 footer")]
+    ents += manage.entities(mgr, "select")
     add(ents)
 
 LOOK_SELECTS = ("board_style", "message_font", "message_content_font", "message_size", "message_align", "card_look",

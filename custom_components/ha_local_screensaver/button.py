@@ -15,6 +15,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.exceptions import ServiceValidationError
 
 from .const import ACCESS_PAIRING, DEFAULT_KEY, NO_RESET_BUTTON, SETTING_NAMES, TABLET_PREFIX, TEMPLATES_KEY, EDITOR_KEY
+from . import manage
 from .entity import ScreensaverEntity, screen_keys, tablet_keys
 
 
@@ -40,6 +41,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     if mgr.dashboard_pairing:
         ents += [EditorButton(mgr, EDITOR_KEY, "pair_tablet", "Pair tablet", "mdi:link-variant-plus"),
                  EditorButton(mgr, EDITOR_KEY, "pair_clear", "Pairing clear requests", "mdi:playlist-remove")]
+    ents += manage.entities(mgr, "button")
     add(ents)
 
     # Reset buttons follow the changed settings

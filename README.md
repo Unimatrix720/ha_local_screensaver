@@ -354,6 +354,23 @@ For venues where several tablets show the same screensaver: turn on **Photo sync
 - A screen that hasn't checked in for longer than its **Offline repair after** (default 30 minutes; 0 = never) shows in **Settings → Repairs**. Set it per tablet: 0 for one that's often off, short for an always-on lobby screen.
 - **Download diagnostics** (the integration's ⋮ menu) gives settings, screensavers, tablets and their addresses, photo cache status and repairs, with no pairing secrets, for remote troubleshooting.
 
+## Screensaver dashboard and Management
+
+The integration puts a **Screensaver** dashboard in the sidebar (at `/screensaver-dashboard`) with three tabs: **Message Templates**, **Screensavers** and **Management**. It's read-only and comes with the integration, so every update brings the newest version, and it works on every install because the IDs it uses never carry the install name.
+
+**Management** handles what used to be only in Configure:
+
+- **Calendars:** add or remove the calendars the screensavers can use; Add room from calendar.
+- **Alarm:** the alarm panel, and the icon for each alarm mode.
+- **Photos:** photo library, photo size, Rescan now, Rebuild cache, nightly rescan and its time.
+- **Access & Pairing:** Open or Pairing, Allow dashboard pairing, deny or clear waiting tablets, pair a tablet with its code, unpair.
+- **Screensavers & Tablets:** add, rename and remove screensavers (Remove only works while **Remove confirm** is on; it turns off by itself after a minute), and what each tablet shows.
+- **Dashboard:** whether the sidebar dashboard loaded, and **Get YAML**.
+
+The **Dashboards** device (Settings › Devices) has a switch for each Management section and **Sidebar dashboard**. Turn a section off to hide it from a client (for example Access & Pairing). The switches only hide parts of the dashboard: they don't lock the entities.
+
+**If the sidebar dashboard ever can't load** (for example after a Home Assistant change), the screensavers keep working, a Repair says so, and the Dashboard sensor shows Failed. Open **Get YAML** (`/api/ha_local_screensaver/dashboard.yaml`, home network only), and paste it into a new dashboard's Raw configuration editor until an update fixes it. The same file is how to make your own editable copy.
+
 ## Access: Open or Pairing
 
 Change it under **Configure → Access**.
@@ -465,6 +482,11 @@ Change it under **Configure → Access**.
 | Template discard changes | Message Templates | Back to the template's saved look |
 | Template for all screens | Message Templates | The Default's Message template (changes right away), with an ID that's the same on every install |
 | Preview cards | Message Templates | Shows a sample calendar card and the Room Controls button on the Template preview page, in the template's Card look |
+| Sidebar dashboard, Management calendars / alarm / photos / access and pairing / screensavers and tablets / dashboard | Dashboards | Show the built-in sidebar dashboard, and each section of its Management tab |
+| Calendar add / remove, Add room from calendar, Alarm panel / mode / mode icon, Photo library, Photo size, Access mode, Dashboard pairing | Screensaver Management | The install's settings from Configure, for the Management tab (IDs like `select.management_access_mode`) |
+| Pairing code / tablet name / screensaver, Pair tablet, Pairing request, Pairing deny / clear requests, Tablet, Tablet screensaver, Tablet unpair | Screensaver Management | Pairing and paired tablets from the dashboard |
+| Rename screensaver, Rename to, Remove screensaver, Remove confirm | Screensaver Management | Rename or remove a screensaver; Remove only works while Remove confirm is on (off again after a minute) |
+| Calendars, Photo folders, Photo cache, Pairing requests, Tablets, Screensavers, Dashboard, Status | Screensaver Management | Counts and lists for the Management tab; Status is the last change made there |
 
 Names start with their topic (Alarm, Background, Calendar, Card, Clock, Controls, Logo, Message, Pairing, Photo, Weather) so each group sits together on the device page. Within a topic the position comes first, then size, source (what it shows), style (how it looks) and text, in the same order everywhere.
 
