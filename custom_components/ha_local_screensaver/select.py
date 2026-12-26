@@ -66,8 +66,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     ents.append(NewStartSelect(mgr, EDITOR_KEY, "new_start", "New screensaver start"))
     ents.append(NewTemplateStartSelect(mgr, TEMPLATES_KEY, "new_template_start", "New template start"))
     ents.append(TemplateForAllSelect(mgr, TEMPLATES_KEY, "template_for_all", "Template for all screens"))
-    if mgr.dashboard_pairing:
-        ents.append(PairScreensaverSelect(mgr, EDITOR_KEY, "pair_screensaver", "Pairing screensaver"))
+    # editor pairing: always made (0.6.2), unavailable while dashboard pairing is off
+    ents.append(PairScreensaverSelect(mgr, EDITOR_KEY, "pair_screensaver", "Pairing screensaver"))
     ents += [TabletScreensaverSelect(mgr, key, "screensaver", "Screensaver") for key in tablet_keys(mgr)]
     # The Message templates device (dashboard editor for managers): the template being edited, its look, preview
     t = TEMPLATES_KEY
@@ -396,6 +396,10 @@ class SampleTemplateSelect(ScreensaverEntity, SelectEntity):
 
 class PairScreensaverSelect(EditorPickSelect):
     """Pairing screensaver (Screensaver Editor): the screensaver the tablet being paired shows."""
+
+    @property
+    def available(self) -> bool:          # 0.6.2: always made; unavailable while dashboard pairing is off
+        return self.mgr.dashboard_pairing
     _attr_icon = "mdi:monitor-shimmer"
 
     @property

@@ -87,7 +87,9 @@ def entities(mgr, platform: str) -> list:
     if platform == "switch":
         return ([DashSwitch(mgr, DASH_KEY, f, n, i) for f, n, i in DASH_SWITCHES]
                 + [DashboardPairing(mgr, DASH_KEY, "access", "Tablet access and pairing"),
-                   ConfirmSwitch(mgr, M, "remove_confirm", "Remove confirm")])
+                   ConfirmSwitch(mgr, M, "remove_confirm", "Remove confirm"),
+                   ConfirmSwitch(mgr, M, "access_mode_confirm", "Access mode confirm"),
+                   ConfirmSwitch(mgr, M, "photo_size_confirm", "Photo size confirm")])
     if platform == "button":
         return [MButton(mgr, M, f, n, i) for f, n, i in BUTTONS]
     if platform == "sensor":
@@ -315,7 +317,8 @@ class AlarmIconSelect(_MSelect):
 
 
 class OptionSelect(_MSelect):
-    """Photo size (whole install; changing it rebuilds the photo copies) and Access mode (Open or Pairing)."""
+    """Photo size (whole install; changing it rebuilds the photo copies) and Access mode (Open or Pairing). 0.6.2:
+    picking only sets what to change to; the change happens with its confirm switch on and its Apply button."""
 
     def __init__(self, mgr, key, field, name) -> None:
         super().__init__(mgr, key, field, name)
@@ -326,18 +329,22 @@ class OptionSelect(_MSelect):
 
     @property
     def current_option(self) -> str:
-        return self.mgr.photo_size if self.field == "photo_size" else ACCESS_LABELS[self.mgr.access]
+        return pending(self.mgr, self.field) or now_value(self.mgr, self.field)
 
     def _pick(self, option: str) -> None:
-        if option == self.current_option:
-            return
-        if self.field == "photo_size":
-            _done(self.mgr, "photos", f"Photo size {option}: the photo copies are being rebuilt.")
-            _set_options(self.mgr, **{OPT_PHOTO_SIZE: option})
-        else:
-            mode = next(k for k, v in ACCESS_LABELS.items() if v == option)
-            _done(self.mgr, "access", f"Access: {option}.")
-            _set_options(self.mgr, **{OPT_ACCESS: mode})
+        self.mgr.m[self.field + "_new"] = "" if option == now_value(self.mgr, self.field) else option
+        self.mgr.m[self.field + "_confirm"] = False         # a new pick needs a new confirmation
+        self.mgr._notify(M)
+
+
+def now_value(mgr, field: str) -> str:
+    return mgr.photo_size if field == "photo_size" else ACCESS_LABELS[mgr.access]
+
+
+def pending(mgr, field: str) -> str:
+    """The Access mode / Photo size picked but not applied yet ("" = none)."""
+    new = mgr.m.get(field + "_new") or ""
+    return "" if new == now_value(mgr, field) else new
 
 
 def _screen_names(mgr) -> dict[str, str]:
@@ -575,23 +582,28 @@ class DashboardPairing(ScreensaverEntity, SwitchEntity):
 
 
 class ConfirmSwitch(ScreensaverEntity, SwitchEntity):
-    """Remove confirm: Remove screensaver only works while this is on. It turns off by itself after a minute."""
+    """Remove confirm / Access mode confirm / Photo size confirm: its button only works while this is on. It turns
+    off by itself after a minute."""
     _attr_icon = "mdi:alert"
     _unsub = None
 
     @property
+    def _flag(self) -> str:
+        return "confirm" if self.field == "remove_confirm" else self.field
+
+    @property
     def is_on(self) -> bool:
-        return bool(self.mgr.m.get("confirm"))
+        return bool(self.mgr.m.get(self._flag))
 
     async def async_turn_on(self, **kwargs) -> None:
-        self.mgr.m["confirm"] = True
+        self.mgr.m[self._flag] = True
         if self._unsub:
             self._unsub()
 
         @callback
         def off(_now) -> None:
             self._unsub = None
-            self.mgr.m["confirm"] = False
+            self.mgr.m[self._flag] = False
             self.mgr._notify(M)
 
         self._unsub = async_call_later(self.mgr.hass, CONFIRM_SECONDS, off)
@@ -599,7 +611,7 @@ class ConfirmSwitch(ScreensaverEntity, SwitchEntity):
         self.mgr._notify(M)
 
     async def async_turn_off(self, **kwargs) -> None:
-        self.mgr.m["confirm"] = False
+        self.mgr.m[self._flag] = False
         self.mgr._notify(M)
 
 
@@ -612,6 +624,8 @@ BUTTONS = [("page_reload", "Page reload", "mdi:refresh"),
            ("pair_deny", "Pairing deny", "mdi:close-circle"),
            ("pair_clear", "Pairing clear requests", "mdi:playlist-remove"),
            ("tablet_unpair", "Tablet unpair", "mdi:link-off"),
+           ("access_apply", "Access mode apply", "mdi:lock-check"),
+           ("size_apply", "Photo size apply", "mdi:image-size-select-large"),
            ("rename_go", "Rename screensaver", "mdi:rename"),
            ("remove_go", "Remove screensaver", "mdi:delete")]
 
@@ -663,10 +677,31 @@ class MButton(ScreensaverEntity, ButtonEntity):
             mgr.m["tablet"] = ""
             _done(mgr, "screens", f"Unpaired Tablet {name}. It asks to pair again next time it opens.")
             mgr.unpair(tid)
+        elif f in ("access_apply", "size_apply"):
+            self._apply("access_mode" if f == "access_apply" else "photo_size")
         elif f == "rename_go":
             self._rename()
         elif f == "remove_go":
             self._remove()
+
+    def _apply(self, field: str) -> None:
+        mgr = self.mgr
+        page = "access" if field == "access_mode" else "photos"
+        new = pending(mgr, field)
+        label = "Access mode" if field == "access_mode" else "Photo size"
+        if not new:
+            _fail(mgr, page, f"Pick a different {label.lower()} first (it's {now_value(mgr, field)} now).")
+        if not mgr.m.get(field + "_confirm"):
+            _fail(mgr, page, f"Turn on {label} confirm first (it turns off by itself after a minute).")
+        mgr.m.update({field + "_new": "", field + "_confirm": False})
+        if field == "photo_size":
+            _done(mgr, page, f"Photo size {new}: every photo copy is being made again.")
+            _set_options(mgr, **{OPT_PHOTO_SIZE: new})
+        else:
+            mode = next(k for k, v in ACCESS_LABELS.items() if v == new)
+            _done(mgr, page, f"Access: {new}." + (" Every screen now asks to pair." if mode == ACCESS_PAIRING
+                                                  else " Every screen on the network can show a screensaver."))
+            _set_options(mgr, **{OPT_ACCESS: mode})
 
     def _rename(self) -> None:
         mgr = self.mgr
@@ -747,6 +782,7 @@ class ListSensor(ScreensaverEntity, SensorEntity):
         if f == "photo_folders":
             return {"folders": {"/media/" + fo: len(mgr.index.get(fo, {})) for fo in mgr.folders_in_use()},
                     "photo_library": "/media/" + mgr.photo_library, "photo_size": mgr.photo_size,
+                    "photo_size_pending": pending(mgr, "photo_size") or None,
                     "unreadable": sorted(mgr.unreadable)}
         if f == "photo_cache":
             r = mgr.rescan
@@ -757,6 +793,7 @@ class ListSensor(ScreensaverEntity, SensorEntity):
                     "nightly_rescan_time": mgr.install.get("nightly_rescan_time", "03:00")}
         if f == "pairing_requests":
             return {"waiting": list(_requests(mgr)), "access": ACCESS_LABELS[mgr.access],
+                    "access_pending": pending(mgr, "access_mode") or None,
                     "dashboard_pairing": mgr.dashboard_pairing}
         if f == "tablets":
             rows = []

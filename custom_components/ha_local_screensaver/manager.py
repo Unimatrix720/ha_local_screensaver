@@ -383,6 +383,7 @@ class ScreensaverManager:
         self.offline = {k: v for k, v in data.get("offline", {}).items()}
         self.seen_once = set(data.get("seen_once", []))
         self._sync_calendars()
+        self._opts_seen = copy.deepcopy(dict(self.entry.options))   # what the entities were made for (0.6.2)
         await self._load_tablets()
         for key in self.screensavers:
             self.screens.setdefault(key, {})
@@ -944,6 +945,69 @@ class ScreensaverManager:
         if moved:
             self._save()
         return found
+
+    # ---------------- option changes without a restart (0.6.2) ----------------
+    def _live_change(self, old: dict, new: dict) -> bool:
+        """True when every changed option can be applied without remaking entities or devices."""
+        for k in set(old) | set(new):
+            a, b = old.get(k), new.get(k)
+            if a == b:
+                continue
+            if k in (OPT_CALENDARS, OPT_ALARM_ICONS, OPT_PHOTO_LIBRARY, OPT_PHOTO_SIZE, OPT_DASHBOARD_PAIRING):
+                continue
+            if k == OPT_ALARM_PANEL and a and b:            # one panel to another (none <-> panel adds settings)
+                continue
+            if k == OPT_SCREENSAVERS and set(a or {}) == set(b or {}):   # renamed only
+                continue
+            return False
+        return True
+
+    async def async_apply_options(self) -> bool:
+        """Called when the options change (Configure or the Management tab). Applies what it can right away and
+        returns True; returns False when the integration has to reload (new or removed devices or entities)."""
+        old, new = self._opts_seen, copy.deepcopy(dict(self.entry.options))
+        if not self._live_change(old, new):
+            return False
+        self._opts_seen = new
+        if old.get(OPT_CALENDARS) != new.get(OPT_CALENDARS):
+            self._sync_calendars()
+            self._save()
+        if old.get(OPT_SCREENSAVERS) != new.get(OPT_SCREENSAVERS):
+            for slug, name in (new.get(OPT_SCREENSAVERS) or {}).items():
+                if (old.get(OPT_SCREENSAVERS) or {}).get(slug) != name:
+                    self._rename_device(slug, (old.get(OPT_SCREENSAVERS) or {}).get(slug, slug))
+        if (old.get(OPT_PHOTO_LIBRARY) != new.get(OPT_PHOTO_LIBRARY)
+                or old.get(OPT_PHOTO_SIZE) != new.get(OPT_PHOTO_SIZE)):
+            self.start_rescan()                             # new folder list / copies made at the new size
+        self._notify_all()
+        for cb in list(self._override_listeners):
+            cb()
+        return True
+
+    @callback
+    def _rename_device(self, slug: str, old_name: str) -> None:
+        """Rename screensaver: its device takes the new name and its entity IDs follow it
+        (select.screensaver_hall_background -> select.screensaver_main_hall_background)."""
+        dev_reg, ent_reg = dr.async_get(self.hass), er.async_get(self.hass)
+        device = dev_reg.async_get_device(identifiers={(DOMAIN, slug)})
+        if not device:
+            return
+        new_dev = self.device_name(slug)
+        dev_reg.async_update_device(device.id, name=new_dev)
+        old_prefix, new_prefix = slugify(f"Screensaver {old_name}") + "_", slugify(new_dev) + "_"
+        if old_prefix != new_prefix:
+            # after the entities have taken the device's new name (their names follow it), move their IDs
+            self.hass.async_create_task(self._rename_ids(device.id, old_prefix, new_prefix))
+
+    async def _rename_ids(self, device_id: str, old_prefix: str, new_prefix: str) -> None:
+        await asyncio.sleep(0.2)
+        ent_reg = er.async_get(self.hass)
+        for ent in er.async_entries_for_device(ent_reg, device_id, include_disabled_entities=True):
+            domain, obj = ent.entity_id.split(".", 1)
+            if obj.startswith(old_prefix):
+                new_id = f"{domain}.{new_prefix}{obj[len(old_prefix):]}"
+                if not ent_reg.async_get(new_id):
+                    ent_reg.async_update_entity(ent.entity_id, new_entity_id=new_id)
 
     # ---------------- pairing ----------------
     def _pairing_data(self) -> dict:

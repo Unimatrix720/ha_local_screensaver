@@ -29,7 +29,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
         + [NewScreensaverName(mgr, EDITOR_KEY, "new_screensaver_name", "New screensaver name")]
         + [NewTemplateName(mgr, TEMPLATES_KEY, "new_template_name", "New template name")]
         + ([PairText(mgr, EDITOR_KEY, f, n) for f, n in (("code", "Pairing code"), ("name", "Pairing tablet name"))]
-           if mgr.dashboard_pairing else [])
+           )                                 # 0.6.2: always (unavailable while dashboard pairing is off)
         + [SampleText(mgr, EDITOR_KEY, i, f, n) for i in range(SAMPLE_COUNT)
            for f, n in (("text", "title"), ("sub", "content"))])
 
@@ -162,6 +162,10 @@ class SampleText(ScreensaverEntity, TextEntity):
 class PairText(ScreensaverEntity, TextEntity):
     """Pairing code / Pairing tablet name (Screensaver Editor, when pairing from the dashboard is allowed in
     Configure > Access): the code on the tablet's screen and the name for its device. Then press Pair tablet."""
+
+    @property
+    def available(self) -> bool:          # 0.6.2: always made; unavailable while dashboard pairing is off
+        return self.mgr.dashboard_pairing
     _attr_icon = "mdi:link-variant"
     _attr_native_min = 0
     _attr_native_max = 40

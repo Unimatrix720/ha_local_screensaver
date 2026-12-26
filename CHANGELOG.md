@@ -2,6 +2,13 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.6.2
+- **Access mode and Photo size need a confirmation** on the Management tab: pick what to change to, turn on **Access mode confirm** / **Photo size confirm** (off again after a minute), then press **Access mode apply** / **Photo size apply**. The dashboard warns that Access changes every screen at once, and that a new photo size makes every copy again.
+- **Fewer restarts:** calendars, alarm icons, changing from one alarm panel to another, photo library, photo size, dashboard pairing and renaming a screensaver now apply without restarting the integration (from Configure too). Access mode, adding or removing a screensaver, pairing or unpairing a tablet, and adding or clearing the alarm panel still restart it (devices or entities come and go).
+- **Renaming a screensaver renames its entity IDs**: `select.screensaver_hall_background` becomes `select.screensaver_main_hall_background`. Automations that use the old IDs need updating.
+- The Screensaver Editor's pairing entities always exist now, and are unavailable while dashboard pairing is off.
+- Dashboard v5.4: the confirm switch and Apply button under Access mode and Photo size, with a "Now: … → …" line.
+
 ## 0.6.1
 - **Dashboard Management** device (was Dashboards): every Management toggle in one place, with IDs like `switch.dashboard_management_remove_tablet`. On upgrade the old `switch.dashboards_*` IDs move to the new ones and keep their on/off.
 - **Tablet access and pairing:** one switch that shows the Access & Pairing page and allows pairing from the dashboard (the same setting as Configure > Access > Allow dashboard pairing). Replaces Management's Dashboard pairing switch and the old access section switch.

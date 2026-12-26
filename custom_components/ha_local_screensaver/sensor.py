@@ -46,8 +46,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     ents += [EditorStatus(mgr, EDITOR_KEY, "editor_status", "Status"),
              EditorPreviewLink(mgr, EDITOR_KEY, "editor_preview_link", "Preview link"),
              PhotoCount(mgr, EDITOR_KEY, "photo_count", "Photo count")]
-    if mgr.dashboard_pairing:
-        ents.append(PairWaiting(mgr, EDITOR_KEY, "pair_waiting", "Pairing waiting"))
+    # editor pairing: always made (0.6.2), unavailable while dashboard pairing is off
+    ents.append(PairWaiting(mgr, EDITOR_KEY, "pair_waiting", "Pairing waiting"))
     ents += manage.entities(mgr, "sensor")
     add(ents)
 
@@ -253,6 +253,10 @@ class PairWaiting(ScreensaverEntity, SensorEntity):
     """Pairing waiting (Screensaver Editor): how many tablets show a pairing code right now. The codes themselves are
     never shown here: read the code on the tablet, which proves it's the tablet in front of you. Attributes:
     waiting (the screens' addresses), note (the last pairing done here)."""
+
+    @property
+    def available(self) -> bool:          # 0.6.2: always made; unavailable while dashboard pairing is off
+        return self.mgr.dashboard_pairing
     _attr_icon = "mdi:tablet-cellphone"
     _attr_native_unit_of_measurement = "tablets"
 

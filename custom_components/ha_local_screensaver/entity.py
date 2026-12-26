@@ -60,7 +60,6 @@ class ScreensaverEntity(Entity):
         self._attr_name = name
         self._attr_unique_id = f"{key}_{field}"
         mgr.made.add(self._attr_unique_id)          # anything not made this run is removed at startup
-        self._attr_device_info = device_info(mgr, key)
         if key in FIXED_PREFIX:
             # the editor's / management entities sit under Controls (for dashboards); Dashboard Management's under Configuration
             self._attr_entity_category = EntityCategory.CONFIG if key == DASH_KEY else None
@@ -68,6 +67,11 @@ class ScreensaverEntity(Entity):
                            if c.__module__.startswith("homeassistant.components.")), None)
             if domain:                              # a fixed ID (no install name): used when it's first added
                 self.entity_id = f"{domain}.{fixed_object_id(key, name)}"
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        """Built each time (not kept), so an entity added again after a rename keeps the device's new name."""
+        return device_info(self.mgr, self.key)
 
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(self.mgr.async_add_listener(self.key, self.async_write_ha_state))

@@ -1,5 +1,6 @@
-# Screensaver dashboard: simple pages + Advanced + Management          Dashboard v5.3
-# For: HA Local Screensaver 0.6.1 (fixed entity IDs: works on every install, named or not)
+# Screensaver dashboard: simple pages + Advanced + Management          Dashboard v5.4
+# For: HA Local Screensaver 0.6.2 (fixed entity IDs: works on every install, named or not)
+#   v5.4: for 0.6.2: Access mode and Photo size change only with their confirm switch and Apply (warnings shown).
 #   v5.3: for 0.6.1: Dashboard Management switch IDs; Remove tablet / Remove screensaver / Tablet access and pairing
 #         switches; each page's message by its page; Screens + Reload / Next photo on Screensavers & Tablets.
 #   v5.2: Screensavers & Tablets > Add is one New screensaver tile that opens the New screensaver page.
@@ -4756,11 +4757,15 @@ views:
             icon: mdi:image-size-select-large
           - type: markdown
             text_only: true
-            content: How big the photo copies are, for the whole install. Changing it rebuilds every copy (the originals
-              are never touched). 4K for 4K screens; 1080p saves space on tablets.
+            content: How big the photo copies are, for the whole install. 4K for 4K screens; 1080p saves space on
+              tablets.
+          - type: markdown
+            content: '{% set p = state_attr(''sensor.management_photo_folders'', ''photo_size_pending'') %}**Now:**
+              {{ state_attr(''sensor.management_photo_folders'', ''photo_size'') }}{% if p %} → **{{ p }}** (not
+              applied yet){% endif %}'
           - type: tile
             entity: select.management_photo_size
-            name: Photo size
+            name: Change to
             icon: mdi:image-size-select-large
             hide_state: true
             features_position: bottom
@@ -4768,6 +4773,43 @@ views:
               - type: select-options
             grid_options:
               columns: full
+          - type: markdown
+            content: ⚠️ **Changing it makes every photo copy again.** With a big folder (a NAS) that can take a
+              long time; screens keep showing photos while it runs. The originals are never touched.
+          - type: tile
+            entity: switch.management_photo_size_confirm
+            name: I understand, change it
+            icon: mdi:alert
+            features_position: inline
+            features:
+              - type: toggle
+            grid_options:
+              columns: full
+          - type: tile
+            entity: button.management_photo_size_apply
+            name: Apply
+            icon: mdi:image-size-select-large
+            color: deep-orange
+            hide_state: true
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.management_photo_size_apply
+              confirmation:
+                text: Make every photo copy again at the new size?
+            icon_tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.management_photo_size_apply
+              confirmation:
+                text: Make every photo copy again at the new size?
+            grid_options:
+              columns: full
+          - type: markdown
+            text_only: true
+            content: The switch turns off by itself after a minute.
       - type: grid
         cards:
           - type: heading
@@ -4861,9 +4903,13 @@ views:
             text_only: true
             content: '**Open**: any device on the home network shows the screensaver. **Pairing**: each tablet asks
               once and you approve it here.'
+          - type: markdown
+            content: '{% set p = state_attr(''sensor.management_pairing_requests'', ''access_pending'') %}**Now:**
+              {{ state_attr(''sensor.management_pairing_requests'', ''access'') }}{% if p %} → **{{ p }}** (not
+              applied yet){% endif %}'
           - type: tile
             entity: select.management_access_mode
-            name: Access mode
+            name: Change to
             icon: mdi:lock
             hide_state: true
             features_position: bottom
@@ -4871,6 +4917,47 @@ views:
               - type: select-options
             grid_options:
               columns: full
+          - type: markdown
+            content: '⚠️ **Changing Access affects every screen at once.** Open → Pairing: every screen stops and
+              asks to pair until you approve it. Pairing → Open: any device on the home network can show a screensaver.'
+            visibility:
+              - condition: state
+                entity: select.management_access_mode
+                state_not: unavailable
+          - type: tile
+            entity: switch.management_access_mode_confirm
+            name: I understand, change it
+            icon: mdi:alert
+            features_position: inline
+            features:
+              - type: toggle
+            grid_options:
+              columns: full
+          - type: tile
+            entity: button.management_access_mode_apply
+            name: Apply
+            icon: mdi:lock-check
+            color: red
+            hide_state: true
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.management_access_mode_apply
+              confirmation:
+                text: Change Access for every screen?
+            icon_tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.management_access_mode_apply
+              confirmation:
+                text: Change Access for every screen?
+            grid_options:
+              columns: full
+          - type: markdown
+            text_only: true
+            content: The switch turns off by itself after a minute.
       - type: grid
         cards:
           - type: heading

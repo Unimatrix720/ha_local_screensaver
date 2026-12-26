@@ -1269,7 +1269,7 @@ async def test_diagnostics_have_no_secrets(hass, media, hass_client_no_auth):
     text = str(diag)
     rec = entry.runtime_data.tablets["lobby_door"]
     assert rec["hash"] not in text and rec["cookie"] not in text
-    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.6.1"
+    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.6.2"
 
 
 # ---------------------------------------------------------------- 0.4.6 ----------------------------------------------------------------
@@ -2219,7 +2219,7 @@ async def test_057_dashboard_pairing(hass, media, hass_client_no_auth):
     entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}, "access": "pairing"})
     client = await hass_client_no_auth()
     E = "screensaver_editor"
-    assert hass.states.get(f"button.{E}_pair_tablet") is None                    # off by default
+    assert hass.states.get(f"button.{E}_pair_tablet").state == "unavailable"     # off by default
     # turn it on in Configure > Access
     r = await hass.config_entries.options.async_init(entry.entry_id)
     r = await hass.config_entries.options.async_configure(r["flow_id"], {"next_step_id": "access"})
