@@ -2,6 +2,10 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.6.4
+- **Show pairing codes** (Dashboard Management, on by default): the tablets waiting to pair are listed as Address · Code · Waiting on Access & Pairing and on Screensavers & Tablets (Waiting to Pair), and picking a request under **Request** fills in its code. Pair by address with a stack of tablets, or from off site without seeing the screen. Turn it off for a client to keep codes only on the tablets.
+- Dashboard v5.5.
+
 ## 0.6.3
 - **Deleting the integration cleans up after itself:** its saved settings and templates, the pairing records, the photo cache (the resized copies, which can be several GB), its repairs and the pairing notification are removed, so nothing is left behind and a later install starts fresh. Your own files in /media stay: the photos, Screensaver Logos and Screensaver Images.
 - README: a **Client setup (quick start)**, and screenshots of the Management tab, its Screensavers & Tablets and Access & Pairing pages, and the Dashboard Management device.

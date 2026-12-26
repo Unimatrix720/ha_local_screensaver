@@ -262,3 +262,30 @@ async def test_063_remove_cleans_up(hass, media):
     # a new install starts fresh and works (views still registered)
     entry2 = await _setup(hass, {"calendars": [], "screensavers": {}})
     assert entry2.state.value == "loaded" and entry2.runtime_data.screensavers == {}
+
+
+async def test_064_show_pairing_codes(hass, media):
+    """Show pairing codes (on by default): address + code listed, picking a request fills its code; off hides codes."""
+    entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}, "access": "pairing",
+                                "dashboard_pairing": True})
+    mgr = entry.runtime_data
+    req = mgr.pair_start("192.168.10.41")
+    await hass.async_block_till_done()
+    st = hass.states.get(f"sensor.{M}_pairing_requests")
+    assert st.attributes["requests"][0] == {"address": "192.168.10.41", "code": req["code"], "waiting": "just now"}
+    opt = hass.states.get(f"select.{M}_pairing_request").attributes["options"][0]
+    assert opt == f"192.168.10.41 · {req['code']} · just now"
+    await _call(hass, "select", "select_option", f"select.{M}_pairing_request", option=opt)
+    assert hass.states.get(f"text.{M}_pairing_code").state == req["code"]
+    await _call(hass, "text", "set_value", f"text.{M}_pairing_tablet_name", value="Lobby Door")
+    await _call(hass, "button", "press", f"button.{M}_pair_tablet")
+    await hass.async_block_till_done()
+    assert "lobby_door" in entry.runtime_data.tablets
+    # off: no codes anywhere on the Management device
+    await _call(hass, "switch", "turn_off", "switch.dashboard_management_show_pairing_codes")
+    mgr = entry.runtime_data
+    req = mgr.pair_start("192.168.10.42")
+    await hass.async_block_till_done()
+    st = hass.states.get(f"sensor.{M}_pairing_requests")
+    assert req["code"] not in str(st.attributes)
+    assert req["code"] not in str(hass.states.get(f"select.{M}_pairing_request").attributes)

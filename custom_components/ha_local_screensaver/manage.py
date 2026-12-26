@@ -368,16 +368,28 @@ class PairScreensaver(_MSelect):
         self.mgr._notify(M)
 
 
-def _requests(mgr) -> dict[str, str]:
-    """{label: request id} for the tablets waiting to pair, oldest first."""
+def _waiting(mgr) -> list[tuple[str, dict, str]]:
+    """(request id, request, how long it's waited) for the tablets waiting to pair, oldest first."""
     import time  # noqa: PLC0415
     now = time.monotonic()
-    out = {}
+    out = []
     for pid, r in sorted(((p, r) for p, r in mgr.pending.items() if r["secret"] is None),
                          key=lambda x: x[1]["created"]):
         mins = int((now - r.get("first", r["created"])) // 60)
-        out[f"{r['ip']} · {'just now' if mins < 1 else f'{mins} min ago'}"] = pid
+        out.append((pid, r, "just now" if mins < 1 else f"{mins} min ago"))
     return out
+
+
+def show_codes(mgr) -> bool:
+    """Show pairing codes (Dashboard Management, 0.6.4): the waiting tablets' codes are on the dashboard, and
+    picking a request fills in its code (pair by address, off site or with a stack of tablets)."""
+    return bool(mgr.dash.get("show_codes", True))
+
+
+def _requests(mgr) -> dict[str, str]:
+    """{label: request id}: "192.168.1.41 · 482913 · 2 min ago" (the code only with Show pairing codes on)."""
+    codes = show_codes(mgr)
+    return {" · ".join([r["ip"], *([r["code"]] if codes else []), age]): pid for pid, r, age in _waiting(mgr)}
 
 
 class RequestSelect(_MSelect):
@@ -393,7 +405,11 @@ class RequestSelect(_MSelect):
         return next((n for n, p in reqs.items() if p == self.mgr.m.get("request")), next(iter(reqs), NONE))
 
     def _pick(self, option: str) -> None:
-        self.mgr.m["request"] = _requests(self.mgr).get(option, "")
+        pid = _requests(self.mgr).get(option, "")
+        self.mgr.m["request"] = pid
+        req = self.mgr.pending.get(pid)
+        if req and show_codes(self.mgr):
+            self.mgr.pair_form["code"] = req["code"]         # Pair tablet uses this request's code
         self.mgr._notify(M)
 
 
@@ -792,7 +808,11 @@ class ListSensor(ScreensaverEntity, SensorEntity):
                     "nightly_rescan": bool(mgr.install.get("nightly_rescan")),
                     "nightly_rescan_time": mgr.install.get("nightly_rescan_time", "03:00")}
         if f == "pairing_requests":
+            codes = show_codes(mgr)
             return {"waiting": list(_requests(mgr)), "access": ACCESS_LABELS[mgr.access],
+                    "requests": [{"address": r["ip"], "code": r["code"] if codes else None, "waiting": age}
+                                 for _pid, r, age in _waiting(mgr)],
+                    "show_codes": codes,
                     "access_pending": pending(mgr, "access_mode") or None,
                     "dashboard_pairing": mgr.dashboard_pairing}
         if f == "tablets":

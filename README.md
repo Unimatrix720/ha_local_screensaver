@@ -375,7 +375,7 @@ The integration puts a **Screensaver** dashboard in the sidebar (at `/screensave
 - **Calendars:** add or remove the calendars the screensavers can use; Add room from calendar.
 - **Alarm:** the alarm panel, and the icon for each alarm mode.
 - **Photos:** photo library, photo size (with a confirmation), Rescan now, Rebuild cache, nightly rescan and its time.
-- **Access & Pairing:** Open or Pairing (with a confirmation), deny or clear waiting tablets, pair a tablet with its code, unpair.
+- **Access & Pairing:** Open or Pairing (with a confirmation), waiting tablets by address (and code, with Show pairing codes on), deny or clear waiting tablets, pair a tablet with its code, unpair.
 - **Screensavers & Tablets:** reload or skip to the next photo on all screens, one screensaver's screens or one tablet; add, rename and remove screensavers (Remove only works while **Remove confirm** is on; it turns off by itself after a minute), and what each tablet shows.
 - **Dashboard:** whether the sidebar dashboard loaded, and **Get YAML**.
 
@@ -383,7 +383,7 @@ The integration puts a **Screensaver** dashboard in the sidebar (at `/screensave
 
 ![Access & Pairing page](docs/screens/management_access.png)
 
-The **Dashboard Management** device (Settings › Devices) decides what shows: **Sidebar dashboard**, a switch for each Management page (**Calendars**, **Alarm**, **Photos**, **Screensavers and tablets**, **Dashboard**), **Tablet access and pairing** (shows Access & Pairing and allows pairing from the dashboard: the same setting as Configure › Access › Allow dashboard pairing, off to start with), **Remove screensaver** and **Remove tablet**. Turn one off to hide it from a client. The switches only hide parts of the dashboard: they don't lock the entities.
+The **Dashboard Management** device (Settings › Devices) decides what shows: **Sidebar dashboard**, a switch for each Management page (**Calendars**, **Alarm**, **Photos**, **Screensavers and tablets**, **Dashboard**), **Tablet access and pairing** (shows Access & Pairing and allows pairing from the dashboard: the same setting as Configure › Access › Allow dashboard pairing, off to start with), **Remove screensaver**, **Remove tablet** and **Show pairing codes** (on to start with: waiting tablets are listed with their address and code, and picking one fills in its code, so you can pair by address from off site). Turn one off to hide it from a client. The switches only hide parts of the dashboard: they don't lock the entities.
 
 ![Dashboard Management device](docs/screens/dashboard_management_device.png)
 
