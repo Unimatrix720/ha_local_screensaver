@@ -281,6 +281,7 @@ class ScreensaverManager:
         self.new_rooms: dict[str, str] = {}          # Add rooms from calendars: {slug: name} for the options
         self.t_new_name = ""                         # New template page (0.5.10): name, Start fresh / Copy, just made
         self.t_new_copy = False
+        self.preview_cards = False                   # Preview cards: sample calendar + Room Controls on the preview page
         self.t_created = ""
         self.ed_new_copy = False                     # New screensaver start: Copy (True) or Start fresh
         self.created = hass.data.get(DOMAIN, {}).pop("created", "")   # name of the screensaver just made here
@@ -356,6 +357,7 @@ class ScreensaverManager:
         self.templates = {k: v for k, v in data.get("templates", {}).items() if isinstance(v, dict) and v.get("name")}
         self.starter_copied = list(data.get("starter_copied", []))
         self.starter_templates = list(data.get("starter_templates", []))
+        self.preview_cards = bool(data.get("preview_cards", False))
         for i, smp in enumerate(data.get("samples", [])[:SAMPLE_COUNT]):
             if isinstance(smp, dict):
                 self.samples[i].update({k: str(smp.get(k) or "") for k in ("text", "sub", "template")})
@@ -907,7 +909,7 @@ class ScreensaverManager:
                 "known_calendars": self.known_calendars, "install": self.install, "offline": self.offline,
                 "seen_once": sorted(self.seen_once), "templates": self.templates,
                 "starter_copied": self.starter_copied, "starter_templates": self.starter_templates,
-                "samples": self.samples}
+                "samples": self.samples, "preview_cards": self.preview_cards}
 
     def _migrate_alarm_setting(self) -> str | None:
         """0.3.0 kept an 'alarm_entity' per device. 0.3.1 has one panel in Configure plus a Show alarm switch.
@@ -1648,7 +1650,8 @@ class ScreensaverManager:
             return None
         board = self.page_board(s)
         board["empty"] = "default"
-        return {"name": name, "board": board, "editor": bool(token and hmac.compare_digest(token, self.draft_token))}
+        return {"name": name, "board": board, "editor": bool(token and hmac.compare_digest(token, self.draft_token)),
+                "cards": self.preview_cards}
 
     @callback
     def set_preview_on(self, key: str | None) -> None:

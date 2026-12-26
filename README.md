@@ -464,6 +464,7 @@ Change it under **Configure → Access**.
 | New template name / New template start / Create template | Message Templates | Name, Start fresh or Copy of the template being edited, then make it (the editor opens it) |
 | Template discard changes | Message Templates | Back to the template's saved look |
 | Template for all screens | Message Templates | The Default's Message template (changes right away), with an ID that's the same on every install |
+| Preview cards | Message Templates | Shows a sample calendar card and the Room Controls button on the Template preview page, in the template's Card look |
 
 Names start with their topic (Alarm, Background, Calendar, Card, Clock, Controls, Logo, Message, Pairing, Photo, Weather) so each group sits together on the device page. Within a topic the position comes first, then size, source (what it shows), style (how it looks) and text, in the same order everywhere.
 
