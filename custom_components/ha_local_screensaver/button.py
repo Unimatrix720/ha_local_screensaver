@@ -36,6 +36,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     ents += [EditorButton(mgr, EDITOR_KEY, f, n, i) for f, n, i in EDITOR_BUTTONS]
     ents += [SwapColorsButton(mgr, k, "board_colors_swap", "Background colors swap") for k in (EDITOR_KEY, TEMPLATES_KEY)]
     ents.append(DiscardTemplateButton(mgr, TEMPLATES_KEY, "template_discard", "Template discard changes"))
+    ents.append(CreateTemplateButton(mgr, TEMPLATES_KEY, "template_create", "Create template"))
     if mgr.dashboard_pairing:
         ents += [EditorButton(mgr, EDITOR_KEY, "pair_tablet", "Pair tablet", "mdi:link-variant-plus"),
                  EditorButton(mgr, EDITOR_KEY, "pair_clear", "Pairing clear requests", "mdi:playlist-remove")]
@@ -228,3 +229,15 @@ class DiscardTemplateButton(ScreensaverEntity, ButtonEntity):
 
     async def async_press(self) -> None:
         self.mgr.pick_draft_again()
+
+
+class CreateTemplateButton(ScreensaverEntity, ButtonEntity):
+    """Create template (Message Templates): makes the template named in New template name (Start fresh or a copy)
+    and opens it in the editor."""
+    _attr_icon = "mdi:palette-swatch-variant"
+
+    async def async_press(self) -> None:
+        try:
+            self.mgr.create_template()
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from err

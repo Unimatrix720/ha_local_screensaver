@@ -1266,7 +1266,7 @@ async def test_diagnostics_have_no_secrets(hass, media, hass_client_no_auth):
     text = str(diag)
     rec = entry.runtime_data.tablets["lobby_door"]
     assert rec["hash"] not in text and rec["cookie"] not in text
-    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.5.9"
+    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.5.10"
 
 
 # ---------------------------------------------------------------- 0.4.6 ----------------------------------------------------------------
@@ -2350,3 +2350,36 @@ async def test_059_catalog(hass, media, hass_client_no_auth):
     assert (await client.post(f"/api/ha_local_screensaver/photo_remove?folder=Wallpapers&name={rel}&editor={tok}")).status == 400
     assert (await client.post(f"/api/ha_local_screensaver/photo_remove?folder=Wallpapers&name=x&token={mgr.draft_token}")).status == 404
     assert (await client.get("/api/ha_local_screensaver/catalog?editor=nope")).status == 404
+
+
+async def test_0510_new_template_flow(hass, media):
+    """0.5.10: the New template page works like New screensaver: name check, Start fresh / Copy of, Create template
+    opens it; Template status shows Saved / Unsaved changes and what's unsaved."""
+    entry = await _setup(hass, {"calendars": [], "screensavers": {}})
+    mgr = entry.runtime_data
+    T = "message_templates"
+    await _call(hass, "select", "select_option", f"select.{T}_template", option="Event - Wedding")
+    assert hass.states.get(f"sensor.{T}_template_status").state == "Saved"
+    await _call(hass, "light", "turn_on", f"light.{T}_background_color_1", rgb_color=[0, 0, 255])
+    st = hass.states.get(f"sensor.{T}_template_status")
+    assert st.state == "Unsaved changes" and st.attributes["unsaved"] == ["Background color 1"]
+    await _call(hass, "text", "set_value", f"text.{T}_new_template_name", value="Event - Wedding")
+    assert "already" in hass.states.get(f"sensor.{T}_template_status").attributes["new_name_error"]
+    await _call(hass, "text", "set_value", f"text.{T}_new_template_name", value="Smith Wedding")
+    assert hass.states.get(f"sensor.{T}_template_status").attributes["new_name"] == "Smith Wedding"
+    assert hass.states.get(f"select.{T}_new_template_start").attributes["options"] == ["Start fresh", "Copy of Event - Wedding"]
+    await _call(hass, "select", "select_option", f"select.{T}_new_template_start", option="Copy of Event - Wedding")
+    await _call(hass, "button", "press", f"button.{T}_create_template")
+    tid = mgr.template_id("Smith Wedding")
+    assert tid and mgr.templates[tid]["board_color"] == "#0000ff"                # unsaved change copied
+    assert hass.states.get(f"select.{T}_template").state == "Smith Wedding"
+    st = hass.states.get(f"sensor.{T}_template_status")
+    assert st.state == "Saved" and st.attributes["created"] == "Smith Wedding"
+    assert mgr.templates[mgr.template_id("Event - Wedding")]["board_color"] != "#0000ff"   # original not changed
+    with pytest.raises(Exception):
+        await _call(hass, "button", "press", f"button.{T}_create_template")      # no name
+    # Start fresh: the Default's look
+    await _call(hass, "text", "set_value", f"text.{T}_new_template_name", value="Plain")
+    await _call(hass, "select", "select_option", f"select.{T}_new_template_start", option="Start fresh")
+    await _call(hass, "button", "press", f"button.{T}_create_template")
+    assert mgr.templates[mgr.template_id("Plain")]["board_color"] == mgr.get("default", "board_color")

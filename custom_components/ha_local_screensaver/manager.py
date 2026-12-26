@@ -279,6 +279,9 @@ class ScreensaverManager:
         self.pair_fails: list[float] = []
         self.pair_note = hass.data.get(DOMAIN, {}).pop("pair_note", "")   # result of the last dashboard pairing
         self.new_rooms: dict[str, str] = {}          # Add rooms from calendars: {slug: name} for the options
+        self.t_new_name = ""                         # New template page (0.5.10): name, Start fresh / Copy, just made
+        self.t_new_copy = False
+        self.t_created = ""
         self.ed_new_copy = False                     # New screensaver start: Copy (True) or Start fresh
         self.created = hass.data.get(DOMAIN, {}).pop("created", "")   # name of the screensaver just made here
         self.ed_new_name = ""                        # New screensaver name (Add screensaver / Save as new screensaver)
@@ -1435,6 +1438,43 @@ class ScreensaverManager:
             self.draft = {"id": None, "name": "", **{f: base[f] for f in LOOK_FIELDS}}
         self._notify(TEMPLATES_KEY)
 
+    def template_status(self) -> dict:
+        """Message Templates: Saved / Unsaved changes / Not saved yet, what's unsaved, and the New template page's
+        name check and the template just made (like the Screensaver Editor's Status)."""
+        tid = self.draft.get("id")
+        if tid in self.templates:
+            saved = {"name": self.templates[tid]["name"], **self.template_look(tid)}
+            unsaved = [("Template name" if f == "name" else SETTING_NAMES.get(f, f)) for f in ("name", *LOOK_FIELDS)
+                       if self.draft.get(f) != saved.get(f)]
+            state = "Unsaved changes" if unsaved else "Saved"
+        else:
+            unsaved, state = [], "Not saved yet"
+        try:
+            new_name = self.check_template_name(self.t_new_name, None) if self.t_new_name.strip() else ""
+            new_error = ""
+        except ValueError as err:
+            new_name, new_error = "", str(err)
+        return {"state": state, "template": self.draft.get("name") or "New template", "unsaved": unsaved,
+                "created": self.t_created or None, "new_name": new_name or None, "new_name_error": new_error or None}
+
+    @callback
+    def create_template(self) -> str:
+        """Create template (New template page): Start fresh (the Default's look) or a copy of the template being
+        edited (unsaved changes included), under the typed name. The editor opens the new one. ValueError if the name
+        is missing or taken."""
+        name = self.check_template_name(self.t_new_name, None)
+        if self.t_new_copy:
+            look = {f: self.draft.get(f, DEFAULT_SETTINGS[f]) for f in LOOK_FIELDS}
+        else:
+            base = self.effective(DEFAULT_KEY)
+            look = {f: base[f] for f in LOOK_FIELDS}
+        tid = self.save_template(name, look)
+        self.new_draft(tid)
+        self.t_new_name, self.t_created = "", name
+        self._notify(TEMPLATES_KEY)
+        self._refresh_images()
+        return name
+
     @callback
     def pick_draft_again(self) -> None:
         """Template discard changes: the saved look again (or a fresh New)."""
@@ -1443,6 +1483,7 @@ class ScreensaverManager:
 
     @callback
     def pick_draft(self, option: str) -> None:
+        self.t_created = ""
         self.new_draft(None if option == NEW_TEMPLATE else self.template_id(option))
         self._refresh_images()
 

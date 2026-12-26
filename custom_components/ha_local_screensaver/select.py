@@ -63,6 +63,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
              EditorPreviewOnSelect(mgr, EDITOR_KEY, "editor_preview_on", "Preview on")]
     ents += [SampleTemplateSelect(mgr, EDITOR_KEY, i) for i in range(SAMPLE_COUNT)]
     ents.append(NewStartSelect(mgr, EDITOR_KEY, "new_start", "New screensaver start"))
+    ents.append(NewTemplateStartSelect(mgr, TEMPLATES_KEY, "new_template_start", "New template start"))
     if mgr.dashboard_pairing:
         ents.append(PairScreensaverSelect(mgr, EDITOR_KEY, "pair_screensaver", "Pairing screensaver"))
     ents += [TabletScreensaverSelect(mgr, key, "screensaver", "Screensaver") for key in tablet_keys(mgr)]
@@ -452,4 +453,25 @@ class NewStartSelect(ScreensaverEntity, SelectEntity):
 
     async def async_select_option(self, option: str) -> None:
         self.mgr.ed_new_copy = option.startswith("Copy")
+        self.mgr._notify(self.key)
+
+
+class NewTemplateStartSelect(ScreensaverEntity, SelectEntity):
+    """New template start (Message Templates): Start fresh (the Default's look) or Copy of <the template being
+    edited> (unsaved changes included). Used by Create template."""
+    _attr_icon = "mdi:content-copy"
+
+    def _copy(self) -> str:
+        return f"Copy of {self.mgr.draft.get('name') or 'New template'}"
+
+    @property
+    def options(self) -> list[str]:
+        return ["Start fresh", self._copy()]
+
+    @property
+    def current_option(self) -> str | None:
+        return self._copy() if self.mgr.t_new_copy else "Start fresh"
+
+    async def async_select_option(self, option: str) -> None:
+        self.mgr.t_new_copy = option.startswith("Copy")
         self.mgr._notify(self.key)

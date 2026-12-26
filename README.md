@@ -192,6 +192,7 @@ A non-admin manager can't open Configure, so the **Message Templates** device ha
 - **Template name**, and the look: Background color 1 / 2, Background style, Message color 1 title / 2 content, Message font 1 title / 2 content, Message size, Message align, Message image 1 header / 2 footer with their size and color.
 - **Template preview link** (sensor; also in its `url` attribute): open it in a browser on the home network (the manager's computer) to see the template being edited with a sample message. It follows the changes live. The link changes when Home Assistant restarts.
 - **Template preview on**: pick a screensaver and its tablets show the template being edited for 2 minutes, then go back by themselves.
+- **New template name** + **New template start** (Start fresh or Copy of the template being edited) + **Create template**: makes the template and opens it. **Template status** shows Saved / Unsaved changes / Not saved yet, what's unsaved, and whether the typed name can be used.
 - **Template discard changes** goes back to the template's saved look. **Background colors swap** trades Color 1 and Color 2.
 - On the Template preview link page, **Upload header** / **Upload footer** save a picture into Screensaver Images and pick it in the template being edited.
 - **Template save** keeps the changes (a new template when Template is New). **Template save as new** makes a copy under a new Template name. Nothing changes on any screen until a save.
