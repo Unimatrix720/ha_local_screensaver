@@ -229,15 +229,15 @@ Every category except Border has a slim **"<Category> - Footer"** that goes with
 Build a template for a client and send it to them as a file or a code.
 
 - **Managers (dashboard, no admin):** open the **Template preview link** (Message Templates device) on a computer on the home network.
-  - **Download template** saves the template being edited as a file (`Name.template.json`) to email.
-  - **Import template** loads a template file into the editor as a new, unsaved template. Press **Template save** to keep it. A file with several templates asks which one to load.
+  - **Export** (under Files) saves the template being edited as a file (`Name.template.json`) to email.
+  - **Import** loads a template file into the editor as a new, unsaved template. Press **Save** (Template save) to keep it. A file with several templates asks which one to load.
 - **Admins:** Settings > Devices & services > HA Local Screensaver > **Configure > Message templates**:
   - **Export a template** and **Export all templates** give a copy-and-paste code (starts with `HALS1:`) and a link to download the file (works for an hour, home network).
   - **Import templates**: paste a code or a file's text, then pick which templates to add.
 - Custom header and footer images (a client's logo, for example) go inside the file and land in `/media/Screensaver Images`; the starter images are on every install, so they're referenced by name. An image that's already there is never replaced.
 - An import never replaces or removes a saved template: a name that's taken gets " (2)".
 
-[![Preview link page with Download and Import](docs/screens/preview_page.jpg)](docs/screens/preview_page.jpg)
+[![Template preview page with Files, Upload and Catalog](docs/screens/preview_page.jpg)](docs/screens/preview_page.jpg)
 
 ## Screensaver Editor (dashboard)
 
@@ -251,15 +251,15 @@ One device for a dashboard that edits **any** screensaver, so a dashboard doesn'
 - **Discard changes** goes back to what's saved. **Reset to default** makes the screensaver follow the Default for everything (its message stays; not on the Default).
 - **Status**: Saved or Unsaved changes. Attributes: `screensaver`, `unsaved` (what isn't saved), `own` (settings the screensaver has as its own), `follows_default` (how many follow the Default), `note` (e.g. unsaved changes thrown away when you picked another screensaver).
 - **Preview on**: a screensaver whose tablets show the unsaved changes for 2 minutes, then go back by themselves.
-- **Preview link**: open it on a computer on the home network. It shows the screensaver with your unsaved changes (photos, calendar, weather and all) and follows the editor live. At the bottom center: **Download settings** and **Import settings**.
+- **Preview link**: open it on a computer on the home network. It shows the screensaver with your unsaved changes (photos, calendar, weather and all) and follows the editor live. At the bottom center: **Files: Export / Import**, **Upload: Photos / Logo / Header / Footer** and **📚 Catalog** (see Preview & Files, below).
 - **Photo next** and **Page reload** act on the picked screensaver's tablets right away (on the Default: every tablet).
 - **New screensaver name** + **Add screensaver** (follows the Default) or **Save as new screensaver** (a copy of what's in the editor, unsaved changes included). The integration reloads for a few seconds and the editor opens the new one. Removing a screensaver stays in Configure.
 - **Pairing** (Pairing mode, with **Pair from the dashboard** on in Configure > Access): **Pairing waiting** shows how many tablets show a code (and their addresses, never the codes). Type the code from the tablet in **Pairing code**, a **Pairing tablet name** and its **Pairing screensaver**, then **Pair tablet**. Five wrong codes pause it for 5 minutes. **Pairing clear requests** clears old codes. Unpairing stays admin-only.
 - **New screensaver start** + **Create screensaver**: Start fresh or Copy of the screensaver being edited, in one button. The Status sensor's `new_name` / `new_name_error` show whether the typed name can be used, and `created` names the one just made.
-- **Add photos** on the preview page: pick photos on the computer; each is turned upright, shrunk to the Photo size (Configure → Photo size) and saved as a JPEG in the edited screensaver's photo folder (the full-size file isn't kept), then the folder is rescanned. JPG, PNG and WebP, up to 40 MB each.
+- **Upload: Photos** on the preview page (or **Upload photos** in the Catalog): pick photos on the computer; each is turned upright, shrunk to the Photo size (Configure → Photo size) and saved as a JPEG in the edited screensaver's photo folder (the full-size file isn't kept), then the folder is rescanned. JPG, PNG and WebP, up to 40 MB each.
 - **Sample 1–3 title / content / template**: sample messages the previews rotate through instead of the real ones, each with its own template (like a calendar event's). Never shown on the screens.
 - **Background colors swap**: Color 1 and Color 2 trade places (a draft change; waits for Save).
-- **Upload logo / header / footer** on the preview page: the picture goes into Screensaver Logos or Screensaver Images (a taken name gets " (2)") and is picked in the draft.
+- **Upload: Logo / Header / Footer** on the preview page: the picture goes into Screensaver Logos or Screensaver Images (a taken name gets " (2)") and is picked in the draft.
 
 [![Screensaver Editor preview page](docs/screens/editor_preview.jpg)](docs/screens/editor_preview.jpg)
 
@@ -282,7 +282,7 @@ Build a screensaver's look once and use it at the next client.
 
 - **In the file:** the look and layout: background, timing, Message board look, card positions and styles, clock, weather, calendar style, logo and the Room Controls button. Its **logo**, its **Message template** and any custom header or footer images go inside.
 - **Left out** (they only mean something on one install): photo folder, calendars, message calendar and the message itself. On import those stay as they are.
-- **Managers (dashboard):** on the Screensaver Editor's **Preview link** page, **Download settings** saves `Name.screensaver.json`; **Import settings** loads a file into the editor, unsaved, so you can check it in the preview and then press **Save**.
+- **Managers (dashboard):** on the Screensaver Editor's **Preview link** page, **Export** saves `Name.screensaver.json`; **Import** loads a file into the editor, unsaved, so you can check it in the preview and then press **Save**.
 - **Admins:** Configure > **Export a screensaver** (a `HALS1:` code and a download link) and **Import a screensaver** (paste a code or file text, pick the screensaver; saved right away).
 - **On import:**
   - A logo or image with the same name already there is kept (not replaced). A template with the same name already there is used as it is.
@@ -453,9 +453,17 @@ Change it under **Configure → Access**.
 | **Screensaver Editor** | | Every setting a screensaver has, all under Controls, plus: |
 | Screensaver | Screensaver Editor | Default or a screensaver: the one being edited |
 | Save / Discard changes / Reset to default | Screensaver Editor | Save the changes (only the changed settings become its own), go back to what's saved, or make it follow the Default for everything (unavailable on the Default) |
-| Status | Screensaver Editor | Saved or Unsaved changes. Attributes `screensaver`, `unsaved`, `own`, `follows_default`, `note` |
+| Status | Screensaver Editor | Saved or Unsaved changes. Attributes `screensaver`, `unsaved`, `own`, `follows_default`, `note`, `created`, `new_name`, `new_name_error` |
 | Preview on | Screensaver Editor | A screensaver whose tablets show the unsaved changes for 2 minutes (then Off) |
-| Preview link | Screensaver Editor | A link (also in `url`) that shows the screensaver with the unsaved changes, live, with Download settings / Import settings |
+| Preview link | Screensaver Editor | A link (also in `url`) that shows the screensaver with the unsaved changes, live, with Export / Import, Upload and the Catalog |
+| New screensaver name / New screensaver start / Create screensaver | Screensaver Editor | Name, Start fresh or Copy of the screensaver being edited, then make it (the editor opens it). Add screensaver and Save as new screensaver do the same in one step |
+| Sample 1–3 title / content / template | Screensaver Editor | Messages the previews rotate through instead of the real ones |
+| Background colors swap | Screensaver Editor, Message Templates | Color 1 and Color 2 trade places (waits for Save) |
+| Pairing waiting / code / tablet name / screensaver, Pair tablet, Pairing clear requests | Screensaver Editor | Pair tablets from a dashboard (Pairing mode, with Pair from the dashboard on in Configure → Access) |
+| Template status | Message Templates | Saved, Unsaved changes or Not saved yet. Attributes `template`, `unsaved`, `created`, `new_name`, `new_name_error` |
+| New template name / New template start / Create template | Message Templates | Name, Start fresh or Copy of the template being edited, then make it (the editor opens it) |
+| Template discard changes | Message Templates | Back to the template's saved look |
+| Template for all screens | Message Templates | The Default's Message template (changes right away), with an ID that's the same on every install |
 
 Names start with their topic (Alarm, Background, Calendar, Card, Clock, Controls, Logo, Message, Pairing, Photo, Weather) so each group sits together on the device page. Within a topic the position comes first, then size, source (what it shows), style (how it looks) and text, in the same order everywhere.
 

@@ -1266,7 +1266,7 @@ async def test_diagnostics_have_no_secrets(hass, media, hass_client_no_auth):
     text = str(diag)
     rec = entry.runtime_data.tablets["lobby_door"]
     assert rec["hash"] not in text and rec["cookie"] not in text
-    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.5.11"
+    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.5.12"
 
 
 # ---------------------------------------------------------------- 0.4.6 ----------------------------------------------------------------
@@ -2408,3 +2408,29 @@ async def test_0511_fixed_editor_ids(hass, media):
                 option="Event - Wedding")
     assert mgr.get("default", "message_template") == mgr.template_id("Event - Wedding")
     assert hass.states.get("select.default_screensaver_unimatrix_message_template").state == "Event - Wedding"
+
+
+async def test_0512_bad_photo_upload(hass, media, hass_client_no_auth):
+    """A file that isn't a readable photo gets a 400 with a message, not a server error."""
+    entry = await _setup(hass, {"calendars": [], "screensavers": {}})
+    mgr = entry.runtime_data
+    client = await hass_client_no_auth()
+    await _call(hass, "text", "set_value", "text.screensaver_editor_photo_folder_path", value="Wallpapers")
+    r = await client.post(f"/api/ha_local_screensaver/upload?kind=photo&name=x.jpg&editor={mgr.ed_token}", data=b"not a photo")
+    assert r.status == 400 and "isn't a photo" in (await r.json())["error"]
+
+
+async def test_0512_template_preview_images_pairing(hass, media, hass_client_no_auth):
+    """Pairing mode: the Template preview page's header/footer pictures come through with its preview key (they
+    were refused, so a manager's computer saw the template without its pictures)."""
+    entry = await _setup(hass, {"calendars": [], "screensavers": {}, "access": "pairing"})
+    mgr = entry.runtime_data
+    client = await hass_client_no_auth()
+    await _call(hass, "select", "select_option", "select.message_templates_template", option="Event - Wedding")
+    await hass.async_block_till_done()
+    d = await (await client.get(f"/api/ha_local_screensaver/preview?token={mgr.draft_token}")).json()
+    v = (d["board"].get("header") or d["board"].get("footer"))["v"]
+    assert (await client.get(f"/api/ha_local_screensaver/image?v={v}")).status in (401, 403)      # no key: refused
+    r = await client.get(f"/api/ha_local_screensaver/image?v={v}&preview={mgr.draft_token}")
+    assert r.status == 200
+    assert (await client.get(f"/api/ha_local_screensaver/image?v={v}&preview=nope")).status == 404

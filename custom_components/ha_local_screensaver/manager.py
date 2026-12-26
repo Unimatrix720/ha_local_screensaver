@@ -1874,7 +1874,7 @@ class ScreensaverManager:
                         im.thumbnail((480, 480))
                         im.convert("RGB").save(thumb + ".tmp", "JPEG", quality=80)
                     os.replace(thumb + ".tmp", thumb)
-                except OSError:
+                except Exception:  # noqa: BLE001 - a photo Pillow can't shrink: send the copy itself
                     return src
             return thumb
         return None
@@ -1948,7 +1948,7 @@ class ScreensaverManager:
                         n += 1
                     im.convert("RGB").save(os.path.join(path, final), "JPEG", quality=90)
                     return final
-            except OSError as err:
+            except Exception as err:  # noqa: BLE001 - unreadable, or too many pixels to open safely
                 raise ValueError("That file isn't a photo that can be read.") from err
         final = await self.hass.async_add_executor_job(save)
         self.start_rescan([folder])

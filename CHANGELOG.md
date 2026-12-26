@@ -2,6 +2,11 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.5.12
+- **Fix: the Template preview page showed no header or footer pictures in Pairing mode.** Its picture requests didn't carry the preview link's key, so Home Assistant refused them on a computer that isn't a paired tablet. (The Catalog and the Screensaver Editor's preview page weren't affected.)
+- A photo that can't be opened safely (a broken file, or one with far too many pixels) gets a clear message on Upload photos ("That file isn't a photo that can be read.") instead of a server error, and its Catalog thumbnail falls back to the photo itself.
+- README: the preview page's buttons by their current names (Files: Export / Import, Upload, Catalog), the newer Screensaver Editor and Message Templates entities in the entity table, and fresh preview page screenshots.
+
 ## 0.5.11
 - **Fixed entity IDs for dashboards.** The Screensaver Editor's and Message Templates' entity IDs no longer carry the install name: `select.screensaver_editor_background` and `select.message_templates_template` on every install, named or not, so one dashboard fits all. On upgrade their IDs move to the fixed ones, including IDs renamed by hand (the Default, screensaver and tablet devices keep theirs).
 - **Template for all screens** on the Message Templates device: the Default's Message template, with a fixed ID for dashboards.
