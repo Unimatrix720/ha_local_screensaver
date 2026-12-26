@@ -354,9 +354,21 @@ For venues where several tablets show the same screensaver: turn on **Photo sync
 - A screen that hasn't checked in for longer than its **Offline repair after** (default 30 minutes; 0 = never) shows in **Settings → Repairs**. Set it per tablet: 0 for one that's often off, short for an always-on lobby screen.
 - **Download diagnostics** (the integration's ⋮ menu) gives settings, screensavers, tablets and their addresses, photo cache status and repairs, with no pairing secrets, for remote troubleshooting.
 
+## Client setup (quick start)
+
+1. **Install** through HACS (custom repository), restart Home Assistant, then Settings › Devices & services › Add integration › **HA Local Screensaver**. Give it an install name (the client's name) if you like.
+2. **Photos:** put photos in `/media/Screensaver` (or point **Photo library** at another folder in /media, a NAS share included), or add them from the preview page's **Upload: Photos**.
+3. **Calendars and weather:** Management › Calendars › **Add a calendar** for each one the screens may use; each screensaver then picks its own (Screensavers › Calendar). Weather is picked on each screensaver.
+4. **Screensavers:** Management › Screensavers & Tablets › **New screensaver** for each room or screen group, then style it on the **Screensavers** tab (Save when done).
+5. **Tablets:** in Fully Kiosk, set the screensaver URL to the **Screensaver Link** on the Management tab. **Open** mode: the link shows the Default; each screensaver has its own link there too (`?screensaver=<name>`). **Pairing** mode: each tablet shows a code; turn on **Tablet access and pairing**, then pair it on Management › Access & Pairing and pick what it shows.
+6. **Lock it down for the client:** on the **Dashboard Management** device turn off what they shouldn't touch, usually **Remove screensaver**, **Remove tablet** and **Tablet access and pairing** (pair the tablets yourself first). These hide parts of the dashboard; they don't lock the entities.
+7. **Removing the integration** (Settings › Devices & services › delete) removes its settings, pairings, photo cache and repairs. The photos, Screensaver Logos and Screensaver Images in /media are your files and stay.
+
 ## Screensaver dashboard and Management
 
 The integration puts a **Screensaver** dashboard in the sidebar (at `/screensaver-dashboard`) with three tabs: **Message Templates**, **Screensavers** and **Management**. It's read-only and comes with the integration, so every update brings the newest version, and it works on every install because the IDs it uses never carry the install name.
+
+![Management tab](docs/screens/management.png)
 
 **Management** handles what used to be only in Configure:
 
@@ -367,7 +379,13 @@ The integration puts a **Screensaver** dashboard in the sidebar (at `/screensave
 - **Screensavers & Tablets:** reload or skip to the next photo on all screens, one screensaver's screens or one tablet; add, rename and remove screensavers (Remove only works while **Remove confirm** is on; it turns off by itself after a minute), and what each tablet shows.
 - **Dashboard:** whether the sidebar dashboard loaded, and **Get YAML**.
 
+![Screensavers & Tablets page](docs/screens/management_screensavers.png)
+
+![Access & Pairing page](docs/screens/management_access.png)
+
 The **Dashboard Management** device (Settings › Devices) decides what shows: **Sidebar dashboard**, a switch for each Management page (**Calendars**, **Alarm**, **Photos**, **Screensavers and tablets**, **Dashboard**), **Tablet access and pairing** (shows Access & Pairing and allows pairing from the dashboard: the same setting as Configure › Access › Allow dashboard pairing, off to start with), **Remove screensaver** and **Remove tablet**. Turn one off to hide it from a client. The switches only hide parts of the dashboard: they don't lock the entities.
+
+![Dashboard Management device](docs/screens/dashboard_management_device.png)
 
 Most changes apply without restarting the integration. Access mode, adding or removing a screensaver, and pairing or unpairing a tablet restart it for a few seconds. Renaming a screensaver renames its entity IDs too.
 

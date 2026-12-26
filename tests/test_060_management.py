@@ -238,3 +238,27 @@ async def test_062_live_changes_and_rename_ids(hass, media):
     await _call(hass, "switch", "turn_on", f"switch.{M}_access_mode_confirm")
     await _call(hass, "button", "press", f"button.{M}_access_mode_apply")
     assert entry.runtime_data is not mgr
+
+
+async def test_063_remove_cleans_up(hass, media):
+    """Deleting the integration removes its settings, pairings and photo cache, and keeps the user's own files."""
+    import os
+    entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}, "access": "pairing"})
+    mgr = entry.runtime_data
+    mgr._save(); mgr._save_pairing()
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+    from homeassistant.util import dt as dt_util
+    from datetime import timedelta
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=5)); await hass.async_block_till_done()
+    cache = mgr.cache_dir
+    assert os.path.isdir(cache) and os.listdir(cache)
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert not os.path.exists(cache)
+    assert os.path.isfile(media / "Wallpapers" / "big.jpg")                     # the user's photos stay
+    assert os.path.isdir(media / "Screensaver Images")
+    from homeassistant.helpers.storage import Store
+    assert await Store(hass, 1, "ha_local_screensaver.settings").async_load() is None
+    # a new install starts fresh and works (views still registered)
+    entry2 = await _setup(hass, {"calendars": [], "screensavers": {}})
+    assert entry2.state.value == "loaded" and entry2.runtime_data.screensavers == {}

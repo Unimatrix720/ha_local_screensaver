@@ -2,6 +2,10 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.6.3
+- **Deleting the integration cleans up after itself:** its saved settings and templates, the pairing records, the photo cache (the resized copies, which can be several GB), its repairs and the pairing notification are removed, so nothing is left behind and a later install starts fresh. Your own files in /media stay: the photos, Screensaver Logos and Screensaver Images.
+- README: a **Client setup (quick start)**, and screenshots of the Management tab, its Screensavers & Tablets and Access & Pairing pages, and the Dashboard Management device.
+
 ## 0.6.2
 - **Access mode and Photo size need a confirmation** on the Management tab: pick what to change to, turn on **Access mode confirm** / **Photo size confirm** (off again after a minute), then press **Access mode apply** / **Photo size apply**. The dashboard warns that Access changes every screen at once, and that a new photo size makes every copy again.
 - **Fewer restarts:** calendars, alarm icons, changing from one alarm panel to another, photo library, photo size, dashboard pairing and renaming a screensaver now apply without restarting the integration (from Configure too). Access mode, adding or removing a screensaver, pairing or unpairing a tablet, and adding or clearing the alarm panel still restart it (devices or entities come and go).
