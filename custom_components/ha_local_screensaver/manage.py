@@ -1,9 +1,9 @@
-"""Screensaver Management and Dashboards devices (0.6.0): the dashboard's Management tab.
+"""Screensaver Management and Dashboard Management devices (0.6.0): the dashboard's Management tab.
 
 Screensaver Management holds what used to be only in Configure (calendars, alarm, photos, access and pairing,
 screensavers and tablets) as entities with fixed IDs (select.management_access_mode on every install), so one
-dashboard fits every install. Dashboards holds the switches that show or hide each Management section, and the
-Sidebar dashboard switch.
+dashboard fits every install. Dashboard Management (0.6.1 name) holds the switches that show or hide each part of the
+Management tab, Tablet access and pairing, and the Sidebar dashboard switch.
 """
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from homeassistant.components.text import TextEntity
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_call_later
+from homeassistant.util import dt as dt_util
 
 from . import dashboard
 from .const import (ACCESS_OPEN, ACCESS_PAIRING, ALARM_ICON_AUTO, ALARM_ICONS, ALARM_MODES, DASH_KEY,
@@ -39,15 +40,20 @@ def _label(key: str) -> str:
     return key.replace("_", " ").capitalize()
 
 
-def _fail(mgr, msg: str):
-    mgr.m["note"] = msg
+def _note(mgr, page: str, msg: str) -> None:
+    """Status: the last change made on the Management tab, and which page it belongs to (each page shows only its
+    own, for a few minutes)."""
+    mgr.m.update(note=msg, page=page, at=dt_util.utcnow().isoformat())
     mgr._notify(M)
+
+
+def _fail(mgr, page: str, msg: str):
+    _note(mgr, page, msg)
     raise HomeAssistantError(msg)
 
 
-def _done(mgr, msg: str) -> None:
-    mgr.m["note"] = msg
-    mgr._notify(M)
+def _done(mgr, page: str, msg: str) -> None:
+    _note(mgr, page, msg)
 
 
 def _set_options(mgr, **changes) -> None:
@@ -56,7 +62,7 @@ def _set_options(mgr, **changes) -> None:
 
 
 def entities(mgr, platform: str) -> list:
-    """The Management and Dashboards entities for one platform."""
+    """The Screensaver Management and Dashboard Management entities for one platform."""
     if platform == "select":
         return [CalendarSelect(mgr, M, "calendar_add", "Calendar add", True),
                 CalendarSelect(mgr, M, "calendar_remove", "Calendar remove", False),
@@ -71,7 +77,8 @@ def entities(mgr, platform: str) -> list:
                 TabletSelect(mgr, M, "tablet", "Tablet"),
                 TabletShows(mgr, M, "tablet_screensaver", "Tablet screensaver"),
                 ScreenPick(mgr, M, "rename", "Rename screensaver"),
-                ScreenPick(mgr, M, "remove", "Remove screensaver")]
+                ScreenPick(mgr, M, "remove", "Remove screensaver"),
+                ReloadPick(mgr, M, "reload", "Screens")]
     if platform == "text":
         return [LibraryText(mgr, M, "photo_library", "Photo library"),
                 MText(mgr, M, "pair_code", "Pairing code"),
@@ -79,7 +86,7 @@ def entities(mgr, platform: str) -> list:
                 MText(mgr, M, "rename_to", "Rename to")]
     if platform == "switch":
         return ([DashSwitch(mgr, DASH_KEY, f, n, i) for f, n, i in DASH_SWITCHES]
-                + [DashboardPairing(mgr, M, "dashboard_pairing", "Dashboard pairing"),
+                + [DashboardPairing(mgr, DASH_KEY, "access", "Tablet access and pairing"),
                    ConfirmSwitch(mgr, M, "remove_confirm", "Remove confirm")])
     if platform == "button":
         return [MButton(mgr, M, f, n, i) for f, n, i in BUTTONS]
@@ -89,10 +96,10 @@ def entities(mgr, platform: str) -> list:
     return []
 
 
-# ---------------- Dashboards device ----------------
+# ---------------- Dashboard Management device ----------------
 class DashSwitch(ScreensaverEntity, SwitchEntity):
-    """Dashboards: show or hide one section of the Management tab (for everyone who opens the dashboard), or the
-    built-in Screensaver dashboard in the sidebar."""
+    """Dashboard Management: show or hide one part of the Management tab (for everyone who opens the dashboard), or
+    the built-in Screensaver dashboard in the sidebar."""
 
     def __init__(self, mgr, key, field, name, icon) -> None:
         super().__init__(mgr, key, field, name)
@@ -177,7 +184,7 @@ class CalendarSelect(_MSelect):
             return
         cals = self.mgr.calendars
         cals = [*cals, cal] if self.add else [c for c in cals if c != cal]
-        _done(self.mgr, f"{'Added' if self.add else 'Removed'} calendar {option}.")
+        _done(self.mgr, "calendars", f"{'Added' if self.add else 'Removed'} calendar {option}.")
         _set_options(self.mgr, **{OPT_CALENDARS: cals})
 
 
@@ -203,8 +210,8 @@ class RoomSelect(_MSelect):
         mgr = self.mgr
         added, skipped = mgr.add_rooms([cal])
         if not added:
-            _fail(mgr, f"There is already a screensaver named {', '.join(skipped) or option}.")
-        _done(mgr, f"Added screensaver {added[0]}, showing calendar {option}.")
+            _fail(mgr, "calendars", f"There is already a screensaver named {', '.join(skipped) or option}.")
+        _done(mgr, "calendars", f"Added screensaver {added[0]}, showing calendar {option}.")
         _set_options(mgr, **{OPT_CALENDARS: list(dict.fromkeys([*mgr.calendars, cal])),
                              OPT_SCREENSAVERS: {**mgr.screensavers, **mgr.new_rooms}})
 
@@ -237,7 +244,7 @@ class AlarmPanelSelect(_MSelect):
         panel = "" if option == NONE else self._pool().get(option, option)
         if panel == self.mgr.alarm_panel:
             return
-        _done(self.mgr, f"Alarm panel: {option}.")
+        _done(self.mgr, "alarm", f"Alarm panel: {option}.")
         _set_options(self.mgr, **{OPT_ALARM_PANEL: panel})
 
 
@@ -303,7 +310,7 @@ class AlarmIconSelect(_MSelect):
             mine[mode] = icon
         if not mine:
             all_icons.pop(panel, None)
-        _done(self.mgr, f"{_label(mode)} shows the {option.lower()} icon.")
+        _done(self.mgr, "alarm", f"{_label(mode)} shows the {option.lower()} icon.")
         _set_options(self.mgr, **{OPT_ALARM_ICONS: all_icons})
 
 
@@ -325,11 +332,11 @@ class OptionSelect(_MSelect):
         if option == self.current_option:
             return
         if self.field == "photo_size":
-            _done(self.mgr, f"Photo size {option}: the photo copies are being rebuilt.")
+            _done(self.mgr, "photos", f"Photo size {option}: the photo copies are being rebuilt.")
             _set_options(self.mgr, **{OPT_PHOTO_SIZE: option})
         else:
             mode = next(k for k, v in ACCESS_LABELS.items() if v == option)
-            _done(self.mgr, f"Access: {option}.")
+            _done(self.mgr, "access", f"Access: {option}.")
             _set_options(self.mgr, **{OPT_ACCESS: mode})
 
 
@@ -430,7 +437,7 @@ class TabletShows(_MSelect):
         key = _screen_names(self.mgr).get(option)
         if tid and key:
             self.mgr.set_tablet_screensaver(tid, key)
-            _done(self.mgr, f"Tablet {self.mgr.tablets[tid].get('name', tid)} shows {option}.")
+            _done(self.mgr, "screens", f"Tablet {self.mgr.tablets[tid].get('name', tid)} shows {option}.")
 
 
 class ScreenPick(_MSelect):
@@ -452,6 +459,41 @@ class ScreenPick(_MSelect):
         self.mgr.m[self.field] = self._names().get(option, "")
         if self.field == "remove":
             self.mgr.m["confirm"] = False                  # a new pick needs a new confirmation
+        self.mgr._notify(M)
+
+
+ALL_SCREENS = "All screens"
+
+
+def _reload_targets(mgr) -> dict[str, str]:
+    """{label: device key} for Screens: every screen, each screensaver (its screens), each paired tablet."""
+    out = {ALL_SCREENS: DEFAULT_KEY}
+    out.update({n: k for k, n in sorted(mgr.screensavers.items(), key=lambda x: x[1].lower())})
+    if mgr.access == ACCESS_PAIRING:
+        out.update({f"Tablet {n}": tablet_key(t) for n, t in _tablets(mgr).items()})
+    return out
+
+
+def picked_reload(mgr) -> tuple[str, str]:
+    targets = _reload_targets(mgr)
+    label = next((n for n, k in targets.items() if k == mgr.m.get("reload")), ALL_SCREENS)
+    return targets[label], label.lower() if label == ALL_SCREENS else label
+
+
+class ReloadPick(_MSelect):
+    """Screens: what Page reload and Photo next act on (All screens, a screensaver's screens, or one tablet)."""
+    _attr_icon = "mdi:monitor-multiple"
+
+    def _choices(self) -> list[str]:
+        return list(_reload_targets(self.mgr))
+
+    @property
+    def current_option(self) -> str:
+        targets = _reload_targets(self.mgr)
+        return next((n for n, k in targets.items() if k == self.mgr.m.get("reload")), ALL_SCREENS)
+
+    def _pick(self, option: str) -> None:
+        self.mgr.m["reload"] = _reload_targets(self.mgr).get(option, DEFAULT_KEY)
         self.mgr._notify(M)
 
 
@@ -503,31 +545,32 @@ class LibraryText(ScreensaverEntity, TextEntity):
     async def async_set_value(self, value: str) -> None:
         folder = clean_folder(value)
         if not folder:
-            _fail(self.mgr, "Type a folder in the media folder, like Wallpapers or /media/Wallpapers.")
+            _fail(self.mgr, "photos", "Type a folder in the media folder, like Wallpapers or /media/Wallpapers.")
         root = self.mgr._media_root()
         ok = bool(root) and await self.mgr.hass.async_add_executor_job(os.path.isdir, os.path.join(root, folder))
         if not ok:
-            _fail(self.mgr, f"There's no folder /media/{folder}. Make it first, then type it again.")
+            _fail(self.mgr, "photos", f"There's no folder /media/{folder}. Make it first, then type it again.")
         if folder != self.mgr.photo_library:
-            _done(self.mgr, f"Photo library: /media/{folder}.")
+            _done(self.mgr, "photos", f"Photo library: /media/{folder}.")
             _set_options(self.mgr, **{OPT_PHOTO_LIBRARY: folder})
 
 
 # ---------------- switches ----------------
 class DashboardPairing(ScreensaverEntity, SwitchEntity):
-    """Dashboard pairing: tablets can be paired from the dashboard (Pairing mode only)."""
-    _attr_icon = "mdi:cellphone-link"
+    """Tablet access and pairing (Dashboard Management): shows the Access & Pairing page and lets tablets be paired
+    from the dashboard (Pairing mode only). The same setting as Configure > Access > Allow dashboard pairing."""
+    _attr_icon = "mdi:lock"
 
     @property
     def is_on(self) -> bool:
         return bool(self.mgr.entry.options.get(OPT_DASHBOARD_PAIRING))
 
     async def async_turn_on(self, **kwargs) -> None:
-        _done(self.mgr, "Pairing from the dashboard is on.")
+        _done(self.mgr, "access", "Pairing from the dashboard is on.")
         _set_options(self.mgr, **{OPT_DASHBOARD_PAIRING: True})
 
     async def async_turn_off(self, **kwargs) -> None:
-        _done(self.mgr, "Pairing from the dashboard is off.")
+        _done(self.mgr, "access", "Pairing from the dashboard is off.")
         _set_options(self.mgr, **{OPT_DASHBOARD_PAIRING: False})
 
 
@@ -561,7 +604,9 @@ class ConfirmSwitch(ScreensaverEntity, SwitchEntity):
 
 
 # ---------------- buttons ----------------
-BUTTONS = [("photo_rescan", "Photo rescan", "mdi:folder-refresh"),
+BUTTONS = [("page_reload", "Page reload", "mdi:refresh"),
+           ("photo_next", "Photo next", "mdi:skip-next"),
+           ("photo_rescan", "Photo rescan", "mdi:folder-refresh"),
            ("photo_cache_rebuild", "Photo cache rebuild", "mdi:database-refresh"),
            ("pair_tablet", "Pair tablet", "mdi:link-variant-plus"),
            ("pair_deny", "Pairing deny", "mdi:close-circle"),
@@ -579,40 +624,44 @@ class MButton(ScreensaverEntity, ButtonEntity):
 
     async def async_press(self) -> None:  # noqa: C901
         mgr, f = self.mgr, self.field
-        if f == "photo_rescan":
+        if f in ("page_reload", "photo_next"):
+            key, label = picked_reload(mgr)
+            mgr.bump(key, "reload" if f == "page_reload" else "next")
+            _done(mgr, "screens", f"{'Reloading' if f == 'page_reload' else 'Next photo on'} {label}.")
+        elif f == "photo_rescan":
             mgr.start_rescan()
-            _done(mgr, "Rescanning the photo folders.")
+            _done(mgr, "photos", "Rescanning the photo folders.")
         elif f == "photo_cache_rebuild":
             mgr.hass.async_create_task(mgr.async_rebuild_cache())
-            _done(mgr, "Rebuilding the photo cache: every copy is made again.")
+            _done(mgr, "photos", "Rebuilding the photo cache: every copy is made again.")
         elif f == "pair_tablet":
             if mgr.access != ACCESS_PAIRING:
-                _fail(mgr, "Access is Open: there's nothing to pair. Change Access mode to Pairing first.")
+                _fail(mgr, "access", "Access is Open: there's nothing to pair. Change Access mode to Pairing first.")
             try:
                 note = mgr.dashboard_pair()
             except ValueError as err:
-                _fail(mgr, str(err))
-            mgr.m["note"] = note
+                _fail(mgr, "access", str(err))
+            _done(mgr, "access", note)
         elif f == "pair_deny":
             reqs = _requests(mgr)
             pid = mgr.m.get("request") if mgr.m.get("request") in reqs.values() else next(iter(reqs.values()), "")
             if not pid:
-                _fail(mgr, "No tablet is waiting to pair.")
+                _fail(mgr, "access", "No tablet is waiting to pair.")
             ip = mgr.pending.pop(pid, {}).get("ip", "")
             mgr.m["request"] = ""
             mgr.check_pair_waiting()
             mgr._drop_expired()
-            _done(mgr, f"Denied the screen at {ip}. It can ask again.")
+            _done(mgr, "access", f"Denied the screen at {ip}. It can ask again.")
         elif f == "pair_clear":
             mgr.clear_pairing_requests()
-            _done(mgr, "Cleared every waiting pairing request.")
+            _done(mgr, "access", "Cleared every waiting pairing request.")
         elif f == "tablet_unpair":
             tid = _picked_tablet(mgr)
             if not tid:
-                _fail(mgr, "There are no paired tablets.")
+                _fail(mgr, "screens", "There are no paired tablets.")
             name = mgr.tablets[tid].get("name", tid)
             mgr.m["tablet"] = ""
-            _done(mgr, f"Unpaired Tablet {name}. It asks to pair again next time it opens.")
+            _done(mgr, "screens", f"Unpaired Tablet {name}. It asks to pair again next time it opens.")
             mgr.unpair(tid)
         elif f == "rename_go":
             self._rename()
@@ -623,33 +672,33 @@ class MButton(ScreensaverEntity, ButtonEntity):
         mgr = self.mgr
         slug = picked_screen(mgr, "rename")
         if not slug:
-            _fail(mgr, "There are no screensavers to rename (the Default keeps its name).")
+            _fail(mgr, "screens", "There are no screensavers to rename (the Default keeps its name).")
         name = re.sub(r"\s+", " ", mgr.m.get("rename_to", "")).strip()[:NEW_NAME_MAX]
         if not slugify(name) or slugify(name) == DEFAULT_KEY:
-            _fail(mgr, "Type the new name (letters or numbers) in Rename to first.")
+            _fail(mgr, "screens", "Type the new name (letters or numbers) in Rename to first.")
         clash = next((n for k, n in mgr.screensavers.items() if k != slug and
                       (n.lower() == name.lower() or k == slugify(name))), None)
         if clash:
-            _fail(mgr, f"There is already a screensaver named {clash}.")
+            _fail(mgr, "screens", f"There is already a screensaver named {clash}.")
         old = mgr.screensavers[slug]
         mgr.m["rename_to"] = ""
-        _done(mgr, f"Renamed {old} to {name}.")
+        _done(mgr, "screens", f"Renamed {old} to {name}.")
         _set_options(mgr, **{OPT_SCREENSAVERS: {**mgr.screensavers, slug: name}})
 
     def _remove(self) -> None:
         mgr = self.mgr
         slug = picked_screen(mgr, "remove")
         if not slug:
-            _fail(mgr, "There are no screensavers to remove (the Default can't be removed).")
+            _fail(mgr, "screens", "There are no screensavers to remove (the Default can't be removed).")
         if not mgr.m.get("confirm"):
-            _fail(mgr, "Turn on Remove confirm first (it turns off by itself after a minute).")
+            _fail(mgr, "screens", "Turn on Remove confirm first (it turns off by itself after a minute).")
         name = mgr.screensavers[slug]
         moved = sum(1 for r in mgr.tablets.values() if r.get("screensaver") == slug)
         mgr.m.update(confirm=False, remove="")
         mgr.remove_screensaver_data(slug)
         opts = dict(mgr.screensavers)
         opts.pop(slug, None)
-        _done(mgr, f"Removed screensaver {name}." + (f" {moved} tablet{'s' if moved != 1 else ''} now show the "
+        _done(mgr, "screens", f"Removed screensaver {name}." + (f" {moved} tablet{'s' if moved != 1 else ''} now show the "
                                                       "Default." if moved else ""))
         _set_options(mgr, **{OPT_SCREENSAVERS: opts})
 
@@ -691,6 +740,8 @@ class ListSensor(ScreensaverEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict:  # noqa: C901
         mgr, f = self.mgr, self.field
+        if f == "status":
+            return {"page": mgr.m.get("page") or None, "at": mgr.m.get("at")}
         if f == "calendars":
             return {"calendars": list(mgr.calendar_labels(mgr.calendars))}
         if f == "photo_folders":

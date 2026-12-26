@@ -288,7 +288,7 @@ class ScreensaverManager:
         # Management picks (0.6.0): kept outside the manager so they survive the reload an option change makes
         self.m: dict = hass.data.setdefault(DOMAIN, {}).setdefault("manage", {
             "tablet": "", "request": "", "rename": "", "rename_to": "", "remove": "", "confirm": False,
-            "alarm_mode": "", "note": ""})
+            "alarm_mode": "", "note": "", "page": "", "at": None, "reload": ""})
         self.t_created = ""
         self.ed_new_copy = False                     # New screensaver start: Copy (True) or Start fresh
         self.created = hass.data.get(DOMAIN, {}).pop("created", "")   # name of the screensaver just made here
@@ -326,7 +326,7 @@ class ScreensaverManager:
         if key == MANAGE_KEY:
             return f"Screensaver Management {self.install_name}".strip()
         if key == DASH_KEY:
-            return f"Dashboards {self.install_name}".strip()
+            return f"Dashboard Management {self.install_name}".strip()
         if key == EDITOR_KEY:
             return f"Screensaver Editor {self.install_name}".strip()
         if key == DEFAULT_KEY:
@@ -1012,7 +1012,8 @@ class ScreensaverManager:
         """Pair tablet (Screensaver Editor): approve the waiting tablet with the typed code, name and screensaver.
         Raises ValueError saying what's wrong. Too many wrong codes pause it for 5 minutes."""
         if not self.dashboard_pairing:
-            raise ValueError("Pairing from the dashboard is turned off (Configure > Access).")
+            raise ValueError("Pairing from the dashboard is turned off (Tablet access and pairing on the Dashboard "
+                             "Management device, or Configure > Access).")
         now = time.monotonic()
         self.pair_fails = [t for t in self.pair_fails if now - t < PAIR_FAIL_PAUSE]
         if len(self.pair_fails) >= PAIR_FAIL_MAX:
