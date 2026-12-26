@@ -29,7 +29,7 @@ def yaml_path() -> str:
 
 @callback
 def async_apply(hass: HomeAssistant, mgr) -> None:
-    """Show or hide the sidebar dashboard to match the Dashboards device's Sidebar dashboard switch."""
+    """Show or hide the sidebar dashboard to match the Dashboard Management device's Sidebar dashboard switch."""
     _apply(hass, mgr)
     mgr._notify(MANAGE_KEY)                                               # the Dashboard sensor
 

@@ -314,7 +314,7 @@
     },
     "dashboard_failed": {
       "title": "The Screensaver dashboard couldn't load",
-      "description": "The built-in Screensaver dashboard couldn't be added to the sidebar ({error}). The screensavers keep working.\n\nUntil an update fixes it, open [the dashboard file]({link}), copy everything, then make a new dashboard: Settings → Dashboards → Add dashboard → New dashboard from scratch, open it, pencil (Edit) → three dots → Raw configuration editor, paste it over everything and Save.\n\nOr turn off **Sidebar dashboard** on the Dashboards device to hide this."
+      "description": "The built-in Screensaver dashboard couldn't be added to the sidebar ({error}). The screensavers keep working.\n\nUntil an update fixes it, open [the dashboard file]({link}), copy everything, then make a new dashboard: Settings → Dashboards → Add dashboard → New dashboard from scratch, open it, pencil (Edit) → three dots → Raw configuration editor, paste it over everything and Save.\n\nOr turn off **Sidebar dashboard** on the Dashboard Management device to hide this."
     }
   },
   "services": {

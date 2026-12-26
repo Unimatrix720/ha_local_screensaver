@@ -1,24 +1,26 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.6.0"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.6.1"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
 PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text", "time", "datetime", "light"]
 
 DEFAULT_KEY = "default"      # settings key for the "Default Screensaver" device
 MANAGE_KEY = "@manage"      # 0.6.0: the Screensaver Management device (dashboard Management tab)
-DASH_KEY = "@dashboards"     # 0.6.0: the Dashboards device (which Management sections show, sidebar dashboard)
+DASH_KEY = "@dashboards"     # the Dashboard Management device (0.6.1 name): which Management parts show, sidebar
 DASH_URL = "screensaver-dashboard"   # the built-in read-only dashboard's address (/screensaver-dashboard)
 DASH_TITLE = "Screensaver"
 DASH_FILE = "dashboard/screensaver_dashboard.yaml"   # in the integration's folder; also served for copying
-# Dashboards device switches: (field, name, icon). All on to start with.
+# Dashboard Management switches: (field, name, icon). All on to start with. (Tablet access and pairing is its own
+# switch: it's Configure > Access > Allow dashboard pairing, off to start with.)
 DASH_SWITCHES = [("sidebar", "Sidebar dashboard", "mdi:view-dashboard"),
-                 ("calendars", "Management calendars", "mdi:calendar-multiple"),
-                 ("alarm", "Management alarm", "mdi:shield-home"),
-                 ("photos", "Management photos", "mdi:image-multiple"),
-                 ("access", "Management access and pairing", "mdi:lock"),
-                 ("screens", "Management screensavers and tablets", "mdi:monitor-dashboard"),
-                 ("dashboard", "Management dashboard", "mdi:download")]
+                 ("calendars", "Calendars", "mdi:calendar-multiple"),
+                 ("alarm", "Alarm", "mdi:shield-home"),
+                 ("photos", "Photos", "mdi:image-multiple"),
+                 ("screens", "Screensavers and tablets", "mdi:monitor-dashboard"),
+                 ("remove_screensaver", "Remove screensaver", "mdi:delete"),
+                 ("remove_tablet", "Remove tablet", "mdi:link-off"),
+                 ("dashboard", "Dashboard", "mdi:view-dashboard-outline")]
 TABLET_PREFIX = "tablet:"    # device key of a paired tablet = "tablet:<id>"
 DEFAULT_FOLDER = "Screensaver"
 LOGO_FOLDER = "Screensaver Logos"   # in /media; the Logo source list shows the images in it

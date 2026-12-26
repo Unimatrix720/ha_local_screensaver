@@ -2,6 +2,14 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.6.1
+- **Dashboard Management** device (was Dashboards): every Management toggle in one place, with IDs like `switch.dashboard_management_remove_tablet`. On upgrade the old `switch.dashboards_*` IDs move to the new ones and keep their on/off.
+- **Tablet access and pairing:** one switch that shows the Access & Pairing page and allows pairing from the dashboard (the same setting as Configure > Access > Allow dashboard pairing). Replaces Management's Dashboard pairing switch and the old access section switch.
+- **Remove screensaver** and **Remove tablet** switches hide those parts of Screensavers & Tablets.
+- **Screens** pick list with **Page reload** and **Photo next** (Screensaver Management): all screens, a screensaver's screens, or one tablet.
+- **Status** says which page a change belongs to (`page`, `at`), so each Management page shows only its own message, for 5 minutes.
+- Dashboard v5.3 (built-in and `screensaver_dashboard_full.yaml`): one tile per page, Screensaver Link, New screensaver tile, Reload / Next photo, no Add rooms or duplicate tiles, Pairing parts only in Pairing mode.
+
 ## 0.6.0
 - **Built-in Screensaver dashboard** in the sidebar (`/screensaver-dashboard`): read-only, comes with the integration, so every update brings the newest version. It's dashboard v5.0: Message Templates, Screensavers and the new Management tab.
 - **Fail-safe:** if Home Assistant ever stops the dashboard from loading, the integration and screensavers keep running, a Repair explains how to paste it by hand, and the Dashboard sensor shows Failed. **Get YAML** (`/api/ha_local_screensaver/dashboard.yaml`, home network only) gives the same dashboard as a paste-ready file.

@@ -1,5 +1,12 @@
-# Screensaver dashboard: simple pages + Advanced + Management          Dashboard v5.0
-# For: HA Local Screensaver 0.6.0 (fixed entity IDs: works on every install, named or not)
+# Screensaver dashboard: simple pages + Advanced + Management          Dashboard v5.3
+# For: HA Local Screensaver 0.6.1 (fixed entity IDs: works on every install, named or not)
+#   v5.3: for 0.6.1: Dashboard Management switch IDs; Remove tablet / Remove screensaver / Tablet access and pairing
+#         switches; each page's message by its page; Screens + Reload / Next photo on Screensavers & Tablets.
+#   v5.2: Screensavers & Tablets > Add is one New screensaver tile that opens the New screensaver page.
+#   v5.1: one tile per page; Screensaver Link; page messages only on their own page, for 5 minutes; no Add rooms,
+#         Photo cache tile, dashboard pairing toggle or duplicate Unpair; Access & Pairing only while dashboard pairing
+#         is on; Tablets / Pairing parts only in Pairing mode. Remove tablet / Remove screensaver follow the
+#         Dashboards switches of the same name coming in 0.6.1 (shown until then).
 #   v5.0: Management tab (Calendars, Alarm, Photos, Access & Pairing, Screensavers & Tablets, Dashboard); each
 #         section shows only while its switch on the Dashboards device is on. Also the built-in sidebar dashboard.
 #   v4.8: Preview cards toggle under Card look (template Card look page and Advanced).
@@ -593,13 +600,9 @@ views:
       - type: grid
         cards:
           - type: heading
-            heading: Calendars
+            heading: Settings
             heading_style: title
-            icon: mdi:calendar-multiple
-            visibility:
-              - condition: state
-                entity: switch.dashboards_management_calendars
-                state: 'on'
+            icon: mdi:cog
           - type: tile
             entity: sensor.management_calendars
             name: Calendars
@@ -618,39 +621,11 @@ views:
               rows: 2
             visibility:
               - condition: state
-                entity: switch.dashboards_management_calendars
-                state: 'on'
-          - type: tile
-            entity: sensor.management_screensavers
-            name: Add rooms
-            icon: mdi:door-open
-            color: teal
-            vertical: true
-            hide_state: false
-            tap_action:
-              action: navigate
-              navigation_path: management-calendars
-            icon_tap_action:
-              action: navigate
-              navigation_path: management-calendars
-            grid_options:
-              columns: 6
-              rows: 2
-            visibility:
-              - condition: state
-                entity: switch.dashboards_management_calendars
-                state: 'on'
-          - type: heading
-            heading: Alarm
-            heading_style: title
-            icon: mdi:shield-home
-            visibility:
-              - condition: state
-                entity: switch.dashboards_management_alarm
+                entity: switch.dashboard_management_calendars
                 state: 'on'
           - type: tile
             entity: select.management_alarm_panel
-            name: Alarm panel
+            name: Alarm
             icon: mdi:shield-home
             color: red
             vertical: true
@@ -666,42 +641,12 @@ views:
               rows: 2
             visibility:
               - condition: state
-                entity: switch.dashboards_management_alarm
+                entity: switch.dashboard_management_alarm
                 state: 'on'
           - type: tile
-            entity: select.management_alarm_mode_icon
-            name: Alarm icons
-            icon: mdi:shield-star
-            color: orange
-            vertical: true
-            hide_state: false
-            tap_action:
-              action: navigate
-              navigation_path: management-alarm
-            icon_tap_action:
-              action: navigate
-              navigation_path: management-alarm
-            grid_options:
-              columns: 6
-              rows: 2
-            visibility:
-              - condition: state
-                entity: switch.dashboards_management_alarm
-                state: 'on'
-      - type: grid
-        cards:
-          - type: heading
-            heading: Photos
-            heading_style: title
+            entity: sensor.management_photo_cache
+            name: Photos
             icon: mdi:image-multiple
-            visibility:
-              - condition: state
-                entity: switch.dashboards_management_photos
-                state: 'on'
-          - type: tile
-            entity: sensor.management_photo_folders
-            name: Photo folders
-            icon: mdi:folder-image
             color: green
             vertical: true
             hide_state: false
@@ -716,35 +661,47 @@ views:
               rows: 2
             visibility:
               - condition: state
-                entity: switch.dashboards_management_photos
+                entity: switch.dashboard_management_photos
                 state: 'on'
           - type: tile
-            entity: sensor.management_photo_cache
-            name: Photo cache
-            icon: mdi:database-refresh
-            color: teal
+            entity: sensor.management_pairing_requests
+            name: Access & Pairing
+            icon: mdi:lock
+            color: indigo
             vertical: true
             hide_state: false
             tap_action:
               action: navigate
-              navigation_path: management-photos
+              navigation_path: management-access
             icon_tap_action:
               action: navigate
-              navigation_path: management-photos
+              navigation_path: management-access
             grid_options:
               columns: 6
               rows: 2
             visibility:
               - condition: state
-                entity: switch.dashboards_management_photos
+                entity: switch.dashboard_management_tablet_access_and_pairing
                 state: 'on'
-          - type: heading
-            heading: Dashboard
-            heading_style: title
-            icon: mdi:view-dashboard
+          - type: tile
+            entity: sensor.management_screensavers
+            name: Screensavers & Tablets
+            icon: mdi:monitor-dashboard
+            color: purple
+            vertical: true
+            hide_state: false
+            tap_action:
+              action: navigate
+              navigation_path: management-screens
+            icon_tap_action:
+              action: navigate
+              navigation_path: management-screens
+            grid_options:
+              columns: 6
+              rows: 2
             visibility:
               - condition: state
-                entity: switch.dashboards_management_dashboard
+                entity: switch.dashboard_management_screensavers_and_tablets
                 state: 'on'
           - type: tile
             entity: sensor.management_dashboard
@@ -764,154 +721,30 @@ views:
               rows: 2
             visibility:
               - condition: state
-                entity: switch.dashboards_management_dashboard
-                state: 'on'
-          - type: tile
-            entity: sensor.management_dashboard
-            name: Get YAML
-            icon: mdi:download
-            color: blue-grey
-            vertical: true
-            hide_state: true
-            tap_action:
-              action: url
-              url_path: /api/ha_local_screensaver/dashboard.yaml
-            icon_tap_action:
-              action: url
-              url_path: /api/ha_local_screensaver/dashboard.yaml
-            grid_options:
-              columns: 6
-              rows: 2
-            visibility:
-              - condition: state
-                entity: switch.dashboards_management_dashboard
+                entity: switch.dashboard_management_dashboard
                 state: 'on'
       - type: grid
         cards:
           - type: heading
-            heading: Access & Pairing
+            heading: Screensaver Link
             heading_style: title
-            icon: mdi:lock
-            visibility:
-              - condition: state
-                entity: switch.dashboards_management_access_and_pairing
-                state: 'on'
-          - type: tile
-            entity: select.management_access_mode
-            name: Access
-            icon: mdi:lock
-            color: indigo
-            vertical: true
-            hide_state: false
-            tap_action:
-              action: navigate
-              navigation_path: management-access
-            icon_tap_action:
-              action: navigate
-              navigation_path: management-access
-            grid_options:
-              columns: 6
-              rows: 2
-            visibility:
-              - condition: state
-                entity: switch.dashboards_management_access_and_pairing
-                state: 'on'
-          - type: tile
-            entity: sensor.management_pairing_requests
-            name: Pairing requests
-            icon: mdi:cellphone-key
-            color: amber
-            vertical: true
-            hide_state: false
-            tap_action:
-              action: navigate
-              navigation_path: management-access
-            icon_tap_action:
-              action: navigate
-              navigation_path: management-access
-            grid_options:
-              columns: 6
-              rows: 2
-            visibility:
-              - condition: state
-                entity: switch.dashboards_management_access_and_pairing
-                state: 'on'
-          - type: tile
-            entity: sensor.management_tablets
-            name: Paired tablets
-            icon: mdi:cellphone-check
-            color: indigo
-            vertical: true
-            hide_state: false
-            tap_action:
-              action: navigate
-              navigation_path: management-access
-            icon_tap_action:
-              action: navigate
-              navigation_path: management-access
-            grid_options:
-              columns: 6
-              rows: 2
-            visibility:
-              - condition: state
-                entity: switch.dashboards_management_access_and_pairing
-                state: 'on'
-      - type: grid
-        cards:
-          - type: heading
-            heading: Screensavers & Tablets
-            heading_style: title
-            icon: mdi:monitor-dashboard
-            visibility:
-              - condition: state
-                entity: switch.dashboards_management_screensavers_and_tablets
-                state: 'on'
-          - type: tile
-            entity: sensor.management_screensavers
-            name: Screensavers
-            icon: mdi:monitor-dashboard
-            color: purple
-            vertical: true
-            hide_state: false
-            tap_action:
-              action: navigate
-              navigation_path: management-screens
-            icon_tap_action:
-              action: navigate
-              navigation_path: management-screens
-            grid_options:
-              columns: 6
-              rows: 2
-            visibility:
-              - condition: state
-                entity: switch.dashboards_management_screensavers_and_tablets
-                state: 'on'
-          - type: tile
-            entity: sensor.management_tablets
-            name: Tablets
-            icon: mdi:tablet
-            color: cyan
-            vertical: true
-            hide_state: false
-            tap_action:
-              action: navigate
-              navigation_path: management-screens
-            icon_tap_action:
-              action: navigate
-              navigation_path: management-screens
-            grid_options:
-              columns: 6
-              rows: 2
-            visibility:
-              - condition: state
-                entity: switch.dashboards_management_screensavers_and_tablets
-                state: 'on'
+            icon: mdi:link-variant
+          - type: markdown
+            content: |-
+              {% set a = integration_entities('ha_local_screensaver') | select('search', '^sensor\..*screensaver_address$') | list %}{% set ns = namespace(rows=[]) %}{% for e in a %}{% set u = states(e) %}{% if u not in ['unknown','unavailable',''] and u not in ns.rows %}{% set ns.rows = ns.rows + [u] %}{% endif %}{% endfor %}{% if ns.rows %}{% for u in ns.rows %}
+              🔗 <a href="{{ u }}" target="_blank">{{ u }}</a>
+              {% endfor %}{% else %}The link shows once Home Assistant knows its local address (Settings › System › Network).{% endif %}
+          - type: markdown
+            text_only: true
+            content: Put this address in Fully Kiosk's screensaver URL (Fully › Settings › Screensaver › Screensaver
+              Wallpaper URL), or open it in any browser on the home network. Press and hold to copy it.
       - type: grid
         cards:
           - type: markdown
-            content: '{% set s = states(''sensor.management_status'') %}{% if s not in [''unknown'',''unavailable'',''Ready'']
-              %}ℹ️ **Last change:** {{ s }}{% else %}Tap a tile to manage that part. Changes apply right away.{%
-              endif %}'
+            content: '{% set s = states(''sensor.management_status'') %}{% set at = state_attr(''sensor.management_status'',
+              ''at'') %}{% set age = (now() - as_datetime(at)).total_seconds() if at else 9999 %}{% if s not in
+              [''unknown'',''unavailable'',''Ready''] and age < 300 %}ℹ️ **Last change:** {{ s }}{% else %}Tap a
+              tile to manage that part. Changes apply right away.{% endif %}'
   - title: Background
     path: message-templates-background
     icon: mdi:palette
@@ -4784,11 +4617,15 @@ views:
             heading_style: title
             icon: mdi:calendar-multiple
           - type: markdown
-            content: '{% set s = states(''sensor.management_status'') %}{% if s not in [''unknown'',''unavailable'',''Ready'']
-              %}ℹ️ {{ s }}{% else %}Changes here apply right away. Back (←) to Management.{% endif %}'
+            content: '{% set s = states(''sensor.management_status'') %}{% set at = state_attr(''sensor.management_status'',
+              ''at'') %}{% set age = (now() - as_datetime(at)).total_seconds() if at else 9999 %}{% if state_attr(''sensor.management_status'',
+              ''page'') == ''calendars'' and age < 300 %}ℹ️ {{ s }}{% else %}Changes here apply right away. Back
+              (←) to Management.{% endif %}'
           - type: markdown
-            content: '{% set c = state_attr(''sensor.management_calendars'', ''calendars'') or [] %}{% if c %}**In
-              use ({{ c | count }}):** {{ c | join('', '') }}{% else %}No calendars yet.{% endif %}'
+            content: |-
+              {% set c = state_attr('sensor.management_calendars', 'calendars') or [] %}{% if c %}**In use ({{ c | count }}):**
+              {% for x in c %}
+              - {{ x }}{% endfor %}{% else %}No calendars yet.{% endif %}
           - type: markdown
             text_only: true
             content: The calendars the screensavers can use. Each screensaver then picks which of them it shows
@@ -4813,26 +4650,6 @@ views:
               - type: select-options
             grid_options:
               columns: full
-      - type: grid
-        cards:
-          - type: heading
-            heading: Add Rooms
-            heading_style: title
-            icon: mdi:door-open
-          - type: markdown
-            text_only: true
-            content: Pick a calendar to make a screensaver named after it, showing just that calendar in **Now and
-              next** (one per breakout room).
-          - type: tile
-            entity: select.management_add_room_from_calendar
-            name: Add room from calendar
-            icon: mdi:door-open
-            hide_state: true
-            features_position: bottom
-            features:
-              - type: select-options
-            grid_options:
-              columns: full
   - title: Alarm
     path: management-alarm
     icon: mdi:shield-home
@@ -4847,8 +4664,10 @@ views:
             heading_style: title
             icon: mdi:shield-home
           - type: markdown
-            content: '{% set s = states(''sensor.management_status'') %}{% if s not in [''unknown'',''unavailable'',''Ready'']
-              %}ℹ️ {{ s }}{% else %}Changes here apply right away. Back (←) to Management.{% endif %}'
+            content: '{% set s = states(''sensor.management_status'') %}{% set at = state_attr(''sensor.management_status'',
+              ''at'') %}{% set age = (now() - as_datetime(at)).total_seconds() if at else 9999 %}{% if state_attr(''sensor.management_status'',
+              ''page'') == ''alarm'' and age < 300 %}ℹ️ {{ s }}{% else %}Changes here apply right away. Back (←)
+              to Management.{% endif %}'
           - type: markdown
             text_only: true
             content: The alarm panel for the whole install. **None** hides the alarm icon on every screen. Each
@@ -4906,15 +4725,18 @@ views:
             heading_style: title
             icon: mdi:folder-image
           - type: markdown
-            content: '{% set s = states(''sensor.management_status'') %}{% if s not in [''unknown'',''unavailable'',''Ready'']
-              %}ℹ️ {{ s }}{% else %}Changes here apply right away. Back (←) to Management.{% endif %}'
+            content: '{% set s = states(''sensor.management_status'') %}{% set at = state_attr(''sensor.management_status'',
+              ''at'') %}{% set age = (now() - as_datetime(at)).total_seconds() if at else 9999 %}{% if state_attr(''sensor.management_status'',
+              ''page'') == ''photos'' and age < 300 %}ℹ️ {{ s }}{% else %}Changes here apply right away. Back (←)
+              to Management.{% endif %}'
           - type: markdown
             content: |-
-              {% set f = state_attr('sensor.management_photo_folders', 'folders') or {} %}**Library:** {{ state_attr('sensor.management_photo_folders', 'photo_library') }}
+              {% set f = state_attr('sensor.management_photo_folders', 'folders') or {} %}{% set u = state_attr('sensor.management_photo_folders', 'unreadable') or [] %}**Library:** {{ state_attr('sensor.management_photo_folders', 'photo_library') }}
 
-              {% for k, v in f.items() %}- {{ k }} · {{ v }} photos
-              {% endfor %}{% set u = state_attr('sensor.management_photo_folders', 'unreadable') or [] %}{% if u %}
-              ⚠️ Can't read: {{ u | join(', ') }}{% endif %}
+              {% if f %}| Folder in use | Photos |
+              |:--|--:|
+              {% for k, v in f.items() %}| {{ k }}{% if k[7:] in u %} ⚠️ can't read{% endif %} | {{ v }} |
+              {% endfor %}{% else %}No screensaver uses a photo folder yet.{% endif %}
           - type: markdown
             text_only: true
             content: '**Photo library** is the folder in /media whose subfolders the Photo folder lists offer, like
@@ -5031,12 +4853,14 @@ views:
             heading_style: title
             icon: mdi:lock
           - type: markdown
-            content: '{% set s = states(''sensor.management_status'') %}{% if s not in [''unknown'',''unavailable'',''Ready'']
-              %}ℹ️ {{ s }}{% else %}Changes here apply right away. Back (←) to Management.{% endif %}'
+            content: '{% set s = states(''sensor.management_status'') %}{% set at = state_attr(''sensor.management_status'',
+              ''at'') %}{% set age = (now() - as_datetime(at)).total_seconds() if at else 9999 %}{% if state_attr(''sensor.management_status'',
+              ''page'') == ''access'' and age < 300 %}ℹ️ {{ s }}{% else %}Changes here apply right away. Back (←)
+              to Management.{% endif %}'
           - type: markdown
             text_only: true
             content: '**Open**: any device on the home network shows the screensaver. **Pairing**: each tablet asks
-              once and you approve it.'
+              once and you approve it here.'
           - type: tile
             entity: select.management_access_mode
             name: Access mode
@@ -5047,29 +4871,25 @@ views:
               - type: select-options
             grid_options:
               columns: full
-          - type: tile
-            entity: switch.management_dashboard_pairing
-            name: Allow dashboard pairing
-            icon: mdi:cellphone-link
-            features_position: inline
-            features:
-              - type: toggle
-            grid_options:
-              columns: full
-          - type: markdown
-            text_only: true
-            content: Lets tablets be paired from this dashboard (Pairing mode only).
       - type: grid
         cards:
           - type: heading
             heading: Pairing Requests
             heading_style: title
             icon: mdi:cellphone-key
+            visibility:
+              - condition: state
+                entity: select.management_access_mode
+                state: Pairing
           - type: markdown
             content: |-
               {% set w = state_attr('sensor.management_pairing_requests', 'waiting') or [] %}{% if w %}**Waiting:**
               {% for r in w %}
               - {{ r }}{% endfor %}{% else %}No tablet is waiting right now.{% endif %}
+            visibility:
+              - condition: state
+                entity: select.management_access_mode
+                state: Pairing
           - type: tile
             entity: select.management_pairing_request
             name: Request
@@ -5080,6 +4900,10 @@ views:
               - type: select-options
             grid_options:
               columns: full
+            visibility:
+              - condition: state
+                entity: select.management_access_mode
+                state: Pairing
           - type: tile
             entity: button.management_pairing_deny
             name: Deny
@@ -5098,6 +4922,10 @@ views:
                 entity_id: button.management_pairing_deny
             grid_options:
               columns: 6
+            visibility:
+              - condition: state
+                entity: select.management_access_mode
+                state: Pairing
           - type: tile
             entity: button.management_pairing_clear_requests
             name: Clear all
@@ -5120,14 +4948,28 @@ views:
                 text: Throw away every waiting request?
             grid_options:
               columns: 6
+            visibility:
+              - condition: state
+                entity: select.management_access_mode
+                state: Pairing
+      - type: grid
+        cards:
           - type: heading
             heading: Pair a Tablet
             heading_style: title
             icon: mdi:link-variant-plus
+            visibility:
+              - condition: state
+                entity: select.management_access_mode
+                state: Pairing
           - type: markdown
             text_only: true
             content: Type the 6-digit code the tablet shows, a name for it and what it should show, then **Pair
               tablet**. The code is only ever on the tablet.
+            visibility:
+              - condition: state
+                entity: select.management_access_mode
+                state: Pairing
           - type: entities
             show_header_toggle: false
             state_color: false
@@ -5138,6 +4980,10 @@ views:
               - entity: text.management_pairing_tablet_name
                 name: Tablet name (tap to type)
                 icon: mdi:rename-outline
+            visibility:
+              - condition: state
+                entity: select.management_access_mode
+                state: Pairing
           - type: tile
             entity: select.management_pairing_screensaver
             name: Shows
@@ -5148,6 +4994,10 @@ views:
               - type: select-options
             grid_options:
               columns: full
+            visibility:
+              - condition: state
+                entity: select.management_access_mode
+                state: Pairing
           - type: tile
             entity: button.management_pair_tablet
             name: Pair tablet
@@ -5166,50 +5016,10 @@ views:
                 entity_id: button.management_pair_tablet
             grid_options:
               columns: full
-      - type: grid
-        cards:
-          - type: heading
-            heading: Paired Tablets
-            heading_style: title
-            icon: mdi:cellphone-check
-          - type: markdown
-            content: |-
-              {% set t = state_attr('sensor.management_tablets', 'tablets') or [] %}{% if t %}| Tablet | Shows | Last seen |
-              |:--|:--|:--|
-              {% for r in t %}| {{ r.name }} | {{ r.screensaver }} | {% if r.showing %}now{% elif r.last_seen %}{{ relative_time(as_datetime(r.last_seen)) }} ago{% else %}never{% endif %} |
-              {% endfor %}{% else %}No paired tablets.{% endif %}
-          - type: tile
-            entity: select.management_tablet
-            name: Tablet
-            icon: mdi:tablet
-            hide_state: true
-            features_position: bottom
-            features:
-              - type: select-options
-            grid_options:
-              columns: full
-          - type: tile
-            entity: button.management_tablet_unpair
-            name: Unpair
-            icon: mdi:link-off
-            color: red
-            hide_state: true
-            tap_action:
-              action: perform-action
-              perform_action: button.press
-              target:
-                entity_id: button.management_tablet_unpair
-              confirmation:
-                text: Unpair this tablet? It asks to pair again next time it opens.
-            icon_tap_action:
-              action: perform-action
-              perform_action: button.press
-              target:
-                entity_id: button.management_tablet_unpair
-              confirmation:
-                text: Unpair this tablet? It asks to pair again next time it opens.
-            grid_options:
-              columns: full
+            visibility:
+              - condition: state
+                entity: select.management_access_mode
+                state: Pairing
   - title: Screensavers & Tablets
     path: management-screens
     icon: mdi:monitor-dashboard
@@ -5224,8 +5034,10 @@ views:
             heading_style: title
             icon: mdi:monitor-dashboard
           - type: markdown
-            content: '{% set s = states(''sensor.management_status'') %}{% if s not in [''unknown'',''unavailable'',''Ready'']
-              %}ℹ️ {{ s }}{% else %}Changes here apply right away. Back (←) to Management.{% endif %}'
+            content: '{% set s = states(''sensor.management_status'') %}{% set at = state_attr(''sensor.management_status'',
+              ''at'') %}{% set age = (now() - as_datetime(at)).total_seconds() if at else 9999 %}{% if state_attr(''sensor.management_status'',
+              ''page'') == ''screens'' and age < 300 %}ℹ️ {{ s }}{% else %}Changes here apply right away. Back (←)
+              to Management.{% endif %}'
           - type: markdown
             content: |-
               {% set s = state_attr('sensor.management_screensavers', 'screensavers') or [] %}| Screensaver | Tablets |
@@ -5238,20 +5050,17 @@ views:
       - type: grid
         cards:
           - type: heading
-            heading: Add
+            heading: Reload
             heading_style: title
-            icon: mdi:plus-circle
-          - type: entities
-            show_header_toggle: false
-            state_color: false
-            entities:
-              - entity: text.screensaver_editor_new_screensaver_name
-                name: New screensaver name (tap to type)
-                icon: mdi:rename-outline
+            icon: mdi:refresh
+          - type: markdown
+            text_only: true
+            content: Pick **All screens**, a screensaver (every screen showing it) or one tablet, then reload its
+              page or skip to its next photo. Screens act on it within a few seconds.
           - type: tile
-            entity: select.screensaver_editor_new_screensaver_start
-            name: Start from
-            icon: mdi:content-copy
+            entity: select.management_screens
+            name: Screens
+            icon: mdi:monitor-multiple
             hide_state: true
             features_position: bottom
             features:
@@ -5259,21 +5068,63 @@ views:
             grid_options:
               columns: full
           - type: tile
-            entity: button.screensaver_editor_create_screensaver
-            name: Create screensaver
-            icon: mdi:plus-circle
-            color: green
+            entity: button.management_page_reload
+            name: Reload
+            icon: mdi:refresh
+            color: blue
             hide_state: true
             tap_action:
               action: perform-action
               perform_action: button.press
               target:
-                entity_id: button.screensaver_editor_create_screensaver
+                entity_id: button.management_page_reload
             icon_tap_action:
               action: perform-action
               perform_action: button.press
               target:
-                entity_id: button.screensaver_editor_create_screensaver
+                entity_id: button.management_page_reload
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: button.management_photo_next
+            name: Next photo
+            icon: mdi:skip-next
+            color: teal
+            hide_state: true
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.management_photo_next
+            icon_tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.management_photo_next
+            grid_options:
+              columns: 6
+      - type: grid
+        cards:
+          - type: heading
+            heading: Add
+            heading_style: title
+            icon: mdi:plus-circle
+          - type: markdown
+            text_only: true
+            content: 'Opens the **New screensaver** page: name it, pick what it starts from and Save. You land on
+              the **Screensavers** tab with it picked, ready to change how it looks.'
+          - type: tile
+            entity: button.screensaver_editor_create_screensaver
+            name: New screensaver
+            icon: mdi:plus-circle
+            color: green
+            hide_state: true
+            tap_action:
+              action: navigate
+              navigation_path: screensavers-new
+            icon_tap_action:
+              action: navigate
+              navigation_path: screensavers-new
             grid_options:
               columns: full
           - type: heading
@@ -5321,9 +5172,17 @@ views:
             heading: Remove
             heading_style: title
             icon: mdi:delete
+            visibility:
+              - condition: state
+                entity: switch.dashboard_management_remove_screensaver
+                state: 'on'
           - type: markdown
             content: ⚠️ **Removing a screensaver can't be undone.** Its settings, calendars and colors are deleted.
               Tablets using it switch to the **Default**. Photos and pictures are kept.
+            visibility:
+              - condition: state
+                entity: switch.dashboard_management_remove_screensaver
+                state: 'on'
           - type: tile
             entity: select.management_remove_screensaver
             name: Screensaver to remove
@@ -5334,6 +5193,10 @@ views:
               - type: select-options
             grid_options:
               columns: full
+            visibility:
+              - condition: state
+                entity: switch.dashboard_management_remove_screensaver
+                state: 'on'
           - type: tile
             entity: switch.management_remove_confirm
             name: I understand, remove it
@@ -5343,6 +5206,10 @@ views:
               - type: toggle
             grid_options:
               columns: full
+            visibility:
+              - condition: state
+                entity: switch.dashboard_management_remove_screensaver
+                state: 'on'
           - type: tile
             entity: button.management_remove_screensaver
             name: Remove screensaver
@@ -5365,24 +5232,40 @@ views:
                 text: Remove this screensaver for good?
             grid_options:
               columns: full
+            visibility:
+              - condition: state
+                entity: switch.dashboard_management_remove_screensaver
+                state: 'on'
           - type: markdown
             content: '{% set n = state_attr(''sensor.management_screensavers'', ''remove_tablets'') | int(0) %}{%
               set s = state_attr(''sensor.management_screensavers'', ''remove_name'') %}{% if s %}{{ n }} tablet{{
               '''' if n == 1 else ''s'' }} use{{ ''s'' if n == 1 else '''' }} {{ s }}{% if n %} and will show the
               Default{% endif %}. The switch turns off by itself after a minute.{% else %}There are no screensavers
               to remove (the Default stays).{% endif %}'
+            visibility:
+              - condition: state
+                entity: switch.dashboard_management_remove_screensaver
+                state: 'on'
       - type: grid
         cards:
           - type: heading
             heading: Tablets
             heading_style: title
             icon: mdi:tablet
+            visibility:
+              - condition: state
+                entity: select.management_access_mode
+                state: Pairing
           - type: markdown
             content: |-
-              {% set t = state_attr('sensor.management_tablets', 'tablets') or [] %}{% if t %}| Tablet | Shows |
-              |:--|:--|
-              {% for r in t %}| {{ r.name }} | {{ r.screensaver }}{% if not r.showing %} · offline{% endif %} |
-              {% endfor %}{% else %}No paired tablets (Open mode: each screen picks its screensaver by its address).{% endif %}
+              {% set t = state_attr('sensor.management_tablets', 'tablets') or [] %}{% if t %}| Tablet | Shows | Last seen |
+              |:--|:--|:--|
+              {% for r in t %}| {{ r.name }} | {{ r.screensaver }} | {% if r.showing %}now{% elif r.last_seen %}{{ relative_time(as_datetime(r.last_seen)) }} ago{% else %}never{% endif %} |
+              {% endfor %}{% else %}No paired tablets yet.{% endif %}
+            visibility:
+              - condition: state
+                entity: select.management_access_mode
+                state: Pairing
           - type: tile
             entity: select.management_tablet
             name: Tablet
@@ -5393,6 +5276,10 @@ views:
               - type: select-options
             grid_options:
               columns: full
+            visibility:
+              - condition: state
+                entity: select.management_access_mode
+                state: Pairing
           - type: tile
             entity: select.management_tablet_screensaver
             name: Shows
@@ -5403,6 +5290,10 @@ views:
               - type: select-options
             grid_options:
               columns: full
+            visibility:
+              - condition: state
+                entity: select.management_access_mode
+                state: Pairing
           - type: tile
             entity: button.management_tablet_unpair
             name: Remove tablet
@@ -5425,6 +5316,13 @@ views:
                 text: Remove this tablet? Its device is deleted and it asks to pair again next time it opens.
             grid_options:
               columns: full
+            visibility:
+              - condition: state
+                entity: select.management_access_mode
+                state: Pairing
+              - condition: state
+                entity: switch.dashboard_management_remove_tablet
+                state: 'on'
   - title: Dashboard
     path: management-dashboard
     icon: mdi:view-dashboard
@@ -5446,7 +5344,7 @@ views:
           - type: markdown
             text_only: true
             content: 'The **Screensaver** dashboard in the sidebar comes with the integration and is read-only:
-              every update brings the newest version. Which Management sections show is set on the **Dashboards**
+              every update brings the newest version. Which parts of Management show is set on the **Dashboard Management**
               device (Settings › Devices).'
           - type: markdown
             content: '<a href="/api/ha_local_screensaver/dashboard.yaml" target="_blank">📄 Get YAML</a>: the same

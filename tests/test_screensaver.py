@@ -269,7 +269,7 @@ async def test_alarm_only_when_configured(hass, media, hass_client_no_auth):
     assert not entry.options["alarm_panel"]
     ent_reg = er.async_get(hass)
     left = [e.entity_id for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id) if "alarm" in e.entity_id
-            and not e.entity_id.split(".")[1].startswith(("management_", "dashboards_"))]   # 0.6.0: always there
+            and not e.entity_id.split(".")[1].startswith(("management_", "dashboard_management_"))]   # 0.6.0: always there
     assert left == [], left
     assert (await (await get("hall")).json())["alarm"] is None
 
@@ -384,7 +384,7 @@ async def test_config_flow(hass, media):
 async def test_device_names_and_per_setting_following(hass, media, hass_client_no_auth):
     entry = await _setup(hass, {"calendars": [], "screensavers": {"kitchen": "Kitchen"}, "install_name": "Unimatrix"})
     names = sorted(d.name for d in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id))
-    assert names == ["Dashboards Unimatrix", "Default Screensaver Unimatrix", "Message Templates Unimatrix",
+    assert names == ["Dashboard Management Unimatrix", "Default Screensaver Unimatrix", "Message Templates Unimatrix",
                      "Screensaver Editor Unimatrix", "Screensaver Kitchen", "Screensaver Management Unimatrix"]
     D, K = "default_screensaver_unimatrix", "screensaver_kitchen"
     assert st(hass, f"switch.{K}_custom_settings") is None                      # gone in 0.4.0
@@ -648,7 +648,7 @@ async def test_pairing_tablets_pick_screensaver(hass, media, hass_client_no_auth
     cookie = r.cookies.get("hals_t_gallery_1_door_a"); assert cookie and cookie["httponly"]
     T = "tablet_gallery_1_door_a"
     names = sorted(d.name for d in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id))
-    assert names == ["Dashboards Venue", "Default Screensaver Venue", "Message Templates Venue", "Screensaver Editor Venue",
+    assert names == ["Dashboard Management Venue", "Default Screensaver Venue", "Message Templates Venue", "Screensaver Editor Venue",
                      "Screensaver Gallery 1", "Screensaver Lobby", "Screensaver Management Venue", "Tablet Gallery 1 Door A"]
     assert st(hass, f"select.{T}_screensaver").state == "Gallery 1"
     assert st(hass, f"select.{T}_screensaver").attributes["options"] == ["Default", "Gallery 1", "Lobby"]
@@ -754,7 +754,7 @@ async def test_upgrade_from_036(hass, media, hass_client_no_auth, hass_storage):
     assert mgr.overrides("hall") == {"card_side": "Left"} and mgr.overrides("kitchen") == {}
     assert mgr.get("hall", "photo_interval") == 10                                    # still follows the Default
     names = sorted(d.name_by_user or d.name for d in dr.async_entries_for_config_entry(dev_reg, entry.entry_id))
-    assert names == ["Dashboards Unimatrix", "Default Screensaver Unimatrix", "Message Templates Unimatrix",
+    assert names == ["Dashboard Management Unimatrix", "Default Screensaver Unimatrix", "Message Templates Unimatrix",
                      "Screensaver Editor Unimatrix", "Screensaver Hall", "Screensaver Kitchen",
                      "Screensaver Management Unimatrix", "Tablet Hall"]
     assert st(hass, "select.default_screensaver_unimatrix_card_side").state == "Right"
@@ -1269,7 +1269,7 @@ async def test_diagnostics_have_no_secrets(hass, media, hass_client_no_auth):
     text = str(diag)
     rec = entry.runtime_data.tablets["lobby_door"]
     assert rec["hash"] not in text and rec["cookie"] not in text
-    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.6.0"
+    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.6.1"
 
 
 # ---------------------------------------------------------------- 0.4.6 ----------------------------------------------------------------

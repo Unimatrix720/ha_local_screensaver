@@ -13,15 +13,16 @@ async def test_060_fixed_ids_and_dashboard(hass, media, hass_client_no_auth):
     entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}, "install_name": "Unimatrix"})
     from homeassistant.components.frontend import DATA_PANELS
     from homeassistant.components.lovelace.const import LOVELACE_DATA
-    for eid in ("switch.dashboards_sidebar_dashboard", "switch.dashboards_management_calendars",
-                "switch.dashboards_management_access_and_pairing", f"select.{M}_access_mode", f"select.{M}_calendar_add",
+    for eid in ("switch.dashboard_management_sidebar_dashboard", "switch.dashboard_management_calendars",
+                "switch.dashboard_management_tablet_access_and_pairing", "switch.dashboard_management_remove_tablet",
+                "switch.dashboard_management_remove_screensaver", f"select.{M}_screens", f"button.{M}_page_reload", f"select.{M}_access_mode", f"select.{M}_calendar_add",
                 f"select.{M}_alarm_panel", f"select.{M}_photo_size", f"text.{M}_photo_library",
                 f"switch.{M}_nightly_rescan", f"time.{M}_nightly_rescan_time", f"button.{M}_photo_rescan",
                 f"button.{M}_photo_cache_rebuild", f"sensor.{M}_photo_cache", f"sensor.{M}_tablets",
                 f"sensor.{M}_screensavers", f"button.{M}_remove_screensaver", f"switch.{M}_remove_confirm",
                 f"sensor.{M}_dashboard", f"sensor.{M}_status", f"button.{M}_pair_tablet", f"text.{M}_pairing_code"):
         assert hass.states.get(eid) is not None, eid
-    ent = er_get(hass, "switch.dashboards_management_photos")
+    ent = er_get(hass, "switch.dashboard_management_photos")
     assert ent.entity_category == "config"
     # the dashboard is in the sidebar, read-only from our file
     assert "screensaver-dashboard" in hass.data[DATA_PANELS]
@@ -33,10 +34,10 @@ async def test_060_fixed_ids_and_dashboard(hass, media, hass_client_no_auth):
     r = await client.get("/api/ha_local_screensaver/dashboard.yaml")
     assert r.status == 200 and (await r.text()).lstrip().startswith("#")
     # Sidebar dashboard off: gone; on again: back
-    await _call(hass, "switch", "turn_off", "switch.dashboards_sidebar_dashboard")
+    await _call(hass, "switch", "turn_off", "switch.dashboard_management_sidebar_dashboard")
     assert "screensaver-dashboard" not in hass.data[DATA_PANELS]
     assert hass.states.get(f"sensor.{M}_dashboard").state == "Off"
-    await _call(hass, "switch", "turn_on", "switch.dashboards_sidebar_dashboard")
+    await _call(hass, "switch", "turn_on", "switch.dashboard_management_sidebar_dashboard")
     assert "screensaver-dashboard" in hass.data[DATA_PANELS]
     # a reload keeps it (replaces our own)
     await hass.config_entries.async_reload(entry.entry_id); await hass.async_block_till_done()
@@ -55,7 +56,7 @@ async def test_060_dashboard_fails_safely(hass, media):
     assert hass.states.get(f"sensor.{M}_dashboard").state == "Failed"
     issue = ir.async_get(hass).async_get_issue(DOMAIN, "dashboard_failed")
     assert issue and "dashboard.yaml" in issue.translation_placeholders["link"]
-    await _call(hass, "switch", "turn_off", "switch.dashboards_sidebar_dashboard")
+    await _call(hass, "switch", "turn_off", "switch.dashboard_management_sidebar_dashboard")
     assert ir.async_get(hass).async_get_issue(DOMAIN, "dashboard_failed") is None
 
 
@@ -98,7 +99,7 @@ async def test_060_management_actions(hass, media):
     req = mgr.pair_start("192.168.1.51")
     with pytest.raises(Exception, match="turned off"):
         await _call(hass, "button", "press", f"button.{M}_pair_tablet")
-    await _call(hass, "switch", "turn_on", f"switch.{M}_dashboard_pairing")
+    await _call(hass, "switch", "turn_on", "switch.dashboard_management_tablet_access_and_pairing")
     mgr = entry.runtime_data
     await _call(hass, "text", "set_value", f"text.{M}_pairing_code", value=req["code"])
     await _call(hass, "text", "set_value", f"text.{M}_pairing_tablet_name", value="Lobby Door")
@@ -159,3 +160,43 @@ async def test_060_dashboard_entities_exist(hass, media):
                          r"[a-z0-9_]+", text)) - {"button.press", "number.set_value"}
     missing = sorted(e for e in ids if hass.states.get(e) is None)
     assert not missing, missing
+
+
+async def test_061_reload_status_page_and_upgrade_ids(hass, media):
+    """Screens + Page reload / Photo next; Status says which page; 0.6.0's Dashboards IDs move to the new ones."""
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from homeassistant.setup import async_setup_component
+    assert await async_setup_component(hass, "http", {})
+    entry = MockConfigEntry(domain=DOMAIN, data={}, options={"calendars": [], "screensavers": {"lobby": "Lobby"},
+                            "access": "pairing", "dashboard_pairing": True}, title="HA Local Screensaver")
+    entry.add_to_hass(hass)
+    reg = er.async_get(hass)
+    reg.async_get_or_create("switch", DOMAIN, "@dashboards_calendars", config_entry=entry,
+                            suggested_object_id="dashboards_management_calendars")
+    reg.async_get_or_create("switch", DOMAIN, "@dashboards_access", config_entry=entry,
+                            suggested_object_id="dashboards_management_access_and_pairing")
+    reg.async_get_or_create("switch", DOMAIN, "@manage_dashboard_pairing", config_entry=entry,
+                            suggested_object_id="management_dashboard_pairing")
+    assert await hass.config_entries.async_setup(entry.entry_id); await hass.async_block_till_done()
+    assert reg.async_get("switch.dashboard_management_calendars") is not None
+    assert hass.states.get("switch.dashboard_management_tablet_access_and_pairing").state == "on"
+    assert reg.async_get("switch.management_dashboard_pairing") is None
+    assert reg.async_get("switch.dashboards_management_calendars") is None
+    mgr = entry.runtime_data
+    assert hass.states.get(f"select.{M}_screens").attributes["options"] == ["All screens", "Lobby"]
+    await _call(hass, "select", "select_option", f"select.{M}_screens", option="Lobby")
+    await _call(hass, "button", "press", f"button.{M}_page_reload")
+    assert mgr.counters["lobby"]["reload"] == 1
+    st = hass.states.get(f"sensor.{M}_status")
+    assert st.state == "Reloading Lobby." and st.attributes["page"] == "screens" and st.attributes["at"]
+    await _call(hass, "select", "select_option", f"select.{M}_screens", option="All screens")
+    await _call(hass, "button", "press", f"button.{M}_photo_next")
+    assert mgr.counters["default"]["next"] == 1
+    await _call(hass, "button", "press", f"button.{M}_photo_rescan")
+    assert hass.states.get(f"sensor.{M}_status").attributes["page"] == "photos"
+    # Tablet access and pairing off: no dashboard pairing anywhere
+    await _call(hass, "switch", "turn_off", "switch.dashboard_management_tablet_access_and_pairing")
+    assert entry.options["dashboard_pairing"] is False and not entry.runtime_data.dashboard_pairing
+    names = [d.name for d in __import__("homeassistant.helpers.device_registry", fromlist=["x"]).async_get(hass).devices.values()]
+    assert "Dashboard Management" in names
