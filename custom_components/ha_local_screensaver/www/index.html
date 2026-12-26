@@ -229,7 +229,36 @@
   #pvbar.center { left: 50%; right: auto; bottom: 1.2vh; transform: translateX(-50%); width: max-content; }
   #pvbar.center #pvmsg { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%);
     width: max-content; max-width: 60vw; text-align: center; }   /* Screensaver Editor preview: message above the buttons */
-  #pvbar .pvup { display: flex; gap: 10px; } #pvbar .pvup[hidden] { display: none; }
+  /* ---------------- Catalog page (0.5.9) ---------------- */
+  #cat { position: fixed; inset: 0; z-index: 50; overflow: auto; background: #111418; color: #e6e8eb; cursor: auto;
+    font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #cat header { position: sticky; top: 0; z-index: 2; background: #171a1f; border-bottom: 1px solid #2a2e35;
+    padding: 14px 28px; display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+  #cat h1 { font-size: 22px; margin: 0 18px 0 0; font-weight: 600; } #cat h1 small { color: #9aa0a6; font-weight: 400; font-size: 15px; }
+  #cat .tabs { display: flex; gap: 6px; } #cat .tabs button.on { background: #2f6fda; border-color: #2f6fda; }
+  #cat button, #cat a.btn, #cat select, #cat input { font: inherit; color: #fff; background: #23272e; border: 1px solid #3a3f47;
+    border-radius: 9px; padding: 8px 14px; cursor: pointer; text-decoration: none; }
+  #cat input[type=search] { width: 260px; cursor: text; } #cat .grow { flex: 1; }
+  #cat main { padding: 18px 28px 80px; } #cat h2 { font-size: 15px; color: #9aa0a6; text-transform: uppercase;
+    letter-spacing: .07em; margin: 26px 0 12px; font-weight: 600; }
+  #cat .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+  #cat .grid.photos { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+  #cat .item { background: #1c1f24; border: 1px solid #2a2e35; border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
+  #cat .item.cur { border-color: #4caf50; box-shadow: 0 0 0 1px #4caf50; }
+  #cat .pic { height: 120px; display: grid; place-items: center; padding: 12px; box-sizing: border-box; }
+  #cat .pic div { width: 100%; height: 100%; -webkit-mask: center / contain no-repeat; mask: center / contain no-repeat; }
+  #cat .pic img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  #cat .photos .pic { height: 150px; padding: 0; position: relative; overflow: hidden; display: block; }
+  #cat .photos .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; max-height: none; }
+  #cat .meta { padding: 8px 10px 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; }
+  #cat .meta b { flex-basis: 100%; font-weight: 500; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #cat .meta button { padding: 4px 10px; font-size: 13px; } #cat .meta .tag { color: #8fd18f; font-size: 12px; }
+  #cat .meta button.del { margin-left: auto; color: #ffb4a8; }
+  #cat #catmsg { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: #2b3138; padding: 10px 16px;
+    border-radius: 10px; max-width: 70vw; z-index: 3; } #cat #catmsg:empty { display: none; }
+  #cat .empty { color: #9aa0a6; padding: 20px 0; }
+  #pvbar .pvlbl { color: rgba(255,255,255,.7); font-size: .9em; margin-left: 8px; }
+  #pvbar .pvup { display: flex; gap: 10px; align-items: center; } #pvbar .pvup[hidden] { display: none; }
   #pvbar { position: fixed; left: var(--pad); bottom: 3.5vh; z-index: 9; display: flex; gap: 10px; align-items: center;
     font: 500 14px Roboto, "Segoe UI", sans-serif; }
   #pvbar button, #pvbar a { cursor: pointer; border: 1px solid rgba(255,255,255,.25); background: rgba(14,18,28,.78);
@@ -290,12 +319,13 @@
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.5.8";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.5.9";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const SCREEN = (P.get("screensaver") || P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
 const PREVIEW = P.get("preview") || "";   // a Message template preview link: the template with a sample message
-const EDITOR = P.get("editor") || "";     // a Screensaver Editor preview link: the screensaver with the unsaved changes
+const EDITOR = P.get("editor") || "";
+const CATALOG = P.get("catalog") || "";   // the Catalog page (headers, logos, photos) instead of the screensaver     // a Screensaver Editor preview link: the screensaver with the unsaved changes
 const API = "/api/ha_local_screensaver/";
 const q = extra => "?" + new URLSearchParams(Object.assign(SCREEN ? { screensaver: SCREEN } : {}, EDITOR ? { editor: EDITOR } : {}, extra || {})).toString();
 const CAL_COLORS = ["#4f8df7", "#f2b33d", "#58c98a", "#e2679b", "#a98bf5"];
@@ -440,8 +470,9 @@ function uploadButtons(kinds, auth, say, after) {
       after();
     } catch (err) { say("Can't reach Home Assistant."); }
   };
-  wrap.appendChild(input);
-  kinds.forEach(k => { const b = document.createElement("button"); b.textContent = "Upload " + k;
+  const lbl = document.createElement("span"); lbl.className = "pvlbl"; lbl.textContent = "Upload:";
+  wrap.append(lbl, input);
+  kinds.forEach(k => { const b = document.createElement("button"); b.textContent = k[0].toUpperCase() + k.slice(1);
     b.onclick = () => { kind = k; input.click(); }; wrap.appendChild(b); });
   return wrap;
 }
@@ -452,13 +483,15 @@ const PreviewBar = {
       document.body.classList.add("previewing");
       const bar = document.createElement("div");
       bar.id = "pvbar";
-      bar.innerHTML = `<a id="pvdl">Download template</a><button id="pvim">Import template</button>
+      bar.innerHTML = `<span class="pvlbl">Files:</span><a id="pvdl">Export</a><button id="pvim">Import</button>
         <input id="pvfile" type="file" accept=".json,application/json,text/plain" hidden><span id="pvmsg"></span>`;
       document.body.appendChild(bar);
       $("pvdl").href = API + "template_export?" + new URLSearchParams({ token: PREVIEW });
       $("pvim").onclick = () => $("pvfile").click();
       $("pvfile").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) f.text().then(t => this.send(t)); };
       $("pvim").after(uploadButtons(["header", "footer"], { token: PREVIEW }, t => this.say(t), () => pollPreview()));
+      const cat = document.createElement("a"); cat.className = "pvup"; cat.textContent = "📚 Catalog";
+      cat.href = location.pathname + "?" + new URLSearchParams({ preview: PREVIEW, catalog: "headers" }); bar.appendChild(cat);
     }
     $("pvim").hidden = !editor;                          // Configure's test links can download, not import
     document.querySelectorAll("#pvbar .pvup").forEach(el => { el.hidden = !editor; });
@@ -490,14 +523,17 @@ const EditorBar = {
       document.body.classList.add("previewing");
       const bar = document.createElement("div");
       bar.id = "pvbar"; bar.className = "center";
-      bar.innerHTML = `<a id="pvdl">Download settings</a><button id="pvim">Import settings</button>
+      bar.innerHTML = `<span class="pvlbl">Files:</span><a id="pvdl">Export</a><button id="pvim">Import</button>
         <input id="pvfile" type="file" accept=".json,application/json,text/plain" hidden><span id="pvmsg"></span>`;
       document.body.appendChild(bar);
       $("pvdl").href = API + "screensaver_export?" + new URLSearchParams({ editor: EDITOR });
       $("pvim").onclick = () => $("pvfile").click();
       $("pvfile").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) f.text().then(t => this.send(t)); };
-      $("pvim").after(uploadButtons(["logo", "header", "footer"], { editor: EDITOR }, t => this.say(t), () => pollSettings()));
-      $("pvbar").appendChild(this.photoButton());
+      const up = uploadButtons(["logo", "header", "footer"], { editor: EDITOR }, t => this.say(t), () => pollSettings());
+      up.insertBefore(this.photoButton(), up.querySelector("button"));
+      $("pvim").after(up);
+      const cat = document.createElement("a"); cat.textContent = "📚 Catalog";
+      cat.href = location.pathname + "?" + new URLSearchParams({ editor: EDITOR, catalog: "headers" }); bar.appendChild(cat);
     }
     status.set("pv", "Preview: " + ed.screensaver + (ed.unsaved ? "  ·  unsaved changes" : ""));
   },
@@ -505,7 +541,7 @@ const EditorBar = {
   photoButton() {
     const input = document.createElement("input"); input.type = "file"; input.multiple = true; input.hidden = true;
     input.accept = ".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp";
-    const b = document.createElement("button"); b.textContent = "Add photos"; b.onclick = () => input.click();
+    const b = document.createElement("button"); b.textContent = "Photos"; b.onclick = () => input.click();
     input.onchange = async e => {
       const files = [...e.target.files]; e.target.value = ""; if (!files.length) return;
       let ok = 0, folder = "", last = "";
@@ -520,7 +556,7 @@ const EditorBar = {
       this.say(`Added ${ok} of ${files.length} photo${files.length === 1 ? "" : "s"}${folder ? " to " + folder : ""}. They show up in a moment.` + (last ? "  " + last : ""));
       [3000, 10000, 30000].forEach(ms => setTimeout(safe(() => Photos.refreshList()), ms));   // after the rescan
     };
-    const wrap = document.createElement("span"); wrap.className = "pvup"; wrap.append(input, b);
+    const wrap = document.createDocumentFragment(); wrap.append(input, b);
     return wrap;
   },
   say(t) { $("pvmsg").textContent = t; clearTimeout(this.t); if (t) this.t = setTimeout(() => { $("pvmsg").textContent = ""; }, 15000); },
@@ -1393,6 +1429,134 @@ function pixelShift() {
   document.body.style.transform = (x || y) ? `translate(${x}px, ${y}px)` : "";
 }
 
+/* ---------------- Catalog page (?catalog=headers|logos|photos with an editor's token) ---------------- */
+const Catalog = {
+  auth() { return EDITOR ? { editor: EDITOR } : { token: PREVIEW }; },
+  url(path, extra) { return API + path + "?" + new URLSearchParams(Object.assign(this.auth(), extra || {})); },
+  tab: CATALOG, data: null, q: "", folder: "",
+  async start() {
+    document.title = "Catalog";
+    const el = document.createElement("div"); el.id = "cat"; document.body.appendChild(el); this.el = el;
+    await this.load(); this.render();
+  },
+  say(t) { const m = this.el.querySelector("#catmsg"); if (m) { m.textContent = t; clearTimeout(this.t); this.t = setTimeout(() => { m.textContent = ""; }, 8000); } },
+  async load() {
+    try {
+      const r = await fetch(this.url("catalog", this.folder ? { folder: this.folder } : {}), { cache: "no-store" });
+      if (!r.ok) { this.data = null; this.err = r.status === 404 ? "This link has expired. Open a new one from Home Assistant." : "Can't reach Home Assistant."; return; }
+      this.data = await r.json(); this.err = "";
+      this.folder = this.data.folder || "";
+      if (this.data.editor !== "screensaver" && this.tab !== "headers") this.tab = "headers";
+      if (!["headers", "logos", "photos"].includes(this.tab)) this.tab = "headers";
+    } catch (e) { this.data = null; this.err = "Can't reach Home Assistant."; }
+  },
+  bg() {
+    const L = this.data.look, a = L.color, b = L.color2 || L.color;
+    return L.style === "solid" || !L.color2 ? a : `linear-gradient(135deg, ${a}, ${b})`;
+  },
+  pic(file, color) {
+    const src = this.url("catalog_file", { kind: "image", name: file });
+    return color ? `<div style="background:${color};-webkit-mask-image:url('${src}');mask-image:url('${src}')"></div>`
+                 : `<img loading="lazy" src="${src}" alt="">`;
+  },
+  render() {
+    const d = this.data, back = location.pathname + "?" + new URLSearchParams(this.auth()).toString().replace("token=", "preview=");
+    if (!d) { this.el.innerHTML = `<main><h1>Catalog</h1><p class="empty">${esc(this.err)}</p></main>`; return; }
+    const who = d.editor === "screensaver" ? `Editing ${esc(d.screensaver)}` : `Editing ${esc(d.template)}`;
+    const tabs = [["headers", "Headers & footers"]].concat(d.editor === "screensaver" ? [["logos", "Logos"], ["photos", "Photos"]] : []);
+    this.el.innerHTML = `<header><h1>Catalog <small>${who}</small></h1>
+      <div class="tabs">${tabs.map(([k, n]) => `<button data-tab="${k}" class="${k === this.tab ? "on" : ""}">${n}</button>`).join("")}</div>
+      <span class="grow"></span><a class="btn" href="${esc(back)}">← Preview</a></header><main id="catmain"></main><div id="catmsg"></div>`;
+    this.el.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { this.tab = b.dataset.tab; this.render(); });
+    ({ headers: () => this.headers(), logos: () => this.logos(), photos: () => this.photos() })[this.tab]();
+  },
+  toolbar(html) { const m = this.el.querySelector("#catmain"); m.innerHTML = `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">${html}</div><div id="catlist"></div>`; return m; },
+  headers() {
+    const d = this.data;
+    this.toolbar(`<input type="search" id="catq" placeholder="Search (wedding, stars…)" value="${esc(this.q)}">
+      <button id="catup">Upload a picture</button><span class="grow"></span>
+      <label><input type="checkbox" id="catown" ${this.own ? "checked" : ""}> Show own colors</label>`);
+    const list = this.el.querySelector("#catlist");
+    const draw = () => {
+      const q = this.q.toLowerCase(), groups = {};
+      d.images.filter(i => !q || (i.category + " " + i.name).toLowerCase().includes(q))
+        .forEach(i => (groups[i.category] = groups[i.category] || []).push(i));
+      const color = this.own ? "" : (d.look.header_color || "");
+      list.innerHTML = Object.keys(groups).length ? Object.entries(groups).map(([cat, items]) => `<h2>${esc(cat)}</h2><div class="grid">${
+        items.map(i => `<div class="item ${i.file === d.header || i.file === d.footer ? "cur" : ""}">
+          <div class="pic" style="background:${this.bg()}">${this.pic(i.file, color)}</div>
+          <div class="meta"><b title="${esc(i.name)}">${esc(i.name)}</b>
+            ${i.file === d.header ? '<span class="tag">✓ header</span>' : ""}${i.file === d.footer ? '<span class="tag">✓ footer</span>' : ""}
+            <button data-use="header" data-f="${esc(i.file)}">Use as header</button><button data-use="footer" data-f="${esc(i.file)}">Use as footer</button></div></div>`).join("")}</div>`).join("")
+        : `<p class="empty">Nothing matches “${esc(this.q)}”.</p>`;
+      list.querySelectorAll("[data-use]").forEach(b => b.onclick = () => this.use(b.dataset.use, b.dataset.f));
+    };
+    draw();
+    this.el.querySelector("#catq").oninput = e => { this.q = e.target.value; draw(); };
+    this.el.querySelector("#catown").onchange = e => { this.own = e.target.checked; draw(); };
+    this.el.querySelector("#catup").onclick = () => this.upload("header", false);
+  },
+  logos() {
+    const d = this.data;
+    this.toolbar(`<button id="catup">Upload a logo</button><span>Logos live in the Screensaver Logos folder.</span>`);
+    const list = this.el.querySelector("#catlist");
+    list.innerHTML = d.logos.length ? `<h2>Logos</h2><div class="grid">${d.logos.map(f => `<div class="item ${f === d.logo ? "cur" : ""}">
+        <div class="pic" style="background:${this.bg()}"><img loading="lazy" src="${this.url("catalog_file", { kind: "logo", name: f })}" alt=""></div>
+        <div class="meta"><b title="${esc(f)}">${esc(f)}</b>${f === d.logo ? '<span class="tag">✓ logo</span>' : ""}
+        <button data-use="logo" data-f="${esc(f)}">Use as logo</button></div></div>`).join("")}</div>`
+      : `<p class="empty">No logos yet. Upload one.</p>`;
+    list.querySelectorAll("[data-use]").forEach(b => b.onclick = () => this.use("logo", b.dataset.f));
+    this.el.querySelector("#catup").onclick = () => this.upload("logo", false);
+  },
+  photos() {
+    const d = this.data;
+    this.toolbar(`<select id="catfolder">${d.folders.concat(d.folders.includes(d.folder) ? [] : [d.folder]).map(f =>
+        `<option ${f === d.folder ? "selected" : ""}>${esc(f)}</option>`).join("")}</select>
+      <span>${d.photos.length} photo${d.photos.length === 1 ? "" : "s"}</span><button id="catup">Upload photos</button>
+      <span class="grow"></span><span style="color:#9aa0a6">Removing a photo deletes it from this folder (every screen that uses it).</span>`);
+    const list = this.el.querySelector("#catlist");
+    list.innerHTML = d.photos.length ? `<div class="grid photos" style="margin-top:16px">${d.photos.map(p => `<div class="item">
+        <div class="pic"><img loading="lazy" src="${this.url("catalog_file", { kind: "photo", name: p, folder: d.folder })}" alt=""></div>
+        <div class="meta"><b title="${esc(p)}">${esc(p.split("/").pop())}</b><button class="del" data-del="${esc(p)}">Remove</button></div></div>`).join("")}</div>`
+      : `<p class="empty">No photos in ${esc(d.folder)} yet. Upload some.</p>`;
+    list.querySelectorAll("[data-del]").forEach(b => b.onclick = () => this.remove(b.dataset.del));
+    this.el.querySelector("#catfolder").onchange = async e => { this.folder = e.target.value; await this.load(); this.render(); };
+    this.el.querySelector("#catup").onclick = () => this.upload("photo", true);
+  },
+  async use(kind, file) {
+    const r = await fetch(this.url("catalog_use", { kind, name: file }), { method: "POST" });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { this.say(d.error || "Couldn't use that."); return; }
+    await this.load(); this.render(); this.say(`Using it as the ${kind}. Press Save on the dashboard to keep it.`);
+  },
+  async remove(rel) {
+    if (!confirm(`Remove ${rel.split("/").pop()} from ${this.data.folder}? It's deleted from the folder.`)) return;
+    const r = await fetch(this.url("photo_remove", { folder: this.data.folder, name: rel }), { method: "POST" });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { this.say(d.error || "Couldn't remove it."); return; }
+    await this.load(); this.render(); this.say("Removed.");
+  },
+  upload(kind, many) {
+    const input = document.createElement("input"); input.type = "file"; input.multiple = many;
+    input.accept = kind === "photo" ? ".jpg,.jpeg,.png,.webp" : ".png,.svg,.jpg,.jpeg,.webp,.gif";
+    input.onchange = async () => {
+      const files = [...input.files]; let ok = 0, last = "";
+      for (const [i, f] of files.entries()) {
+        this.say(files.length > 1 ? `Uploading ${i + 1} of ${files.length}: ${f.name}…` : `Uploading ${f.name}…`);
+        const extra = { kind, name: f.name, pick: "0" }; if (kind === "photo") extra.folder = this.data.folder;
+        try {
+          const r = await fetch(this.url("upload", extra), { method: "POST", body: f });
+          const d = await r.json().catch(() => ({}));
+          if (r.ok) ok++; else last = `${f.name}: ${d.error || "couldn't upload it"}`;
+        } catch (e) { last = "Can't reach Home Assistant."; }
+      }
+      if (kind === "photo") await new Promise(res => setTimeout(res, 2500));   // let the rescan list them
+      await this.load(); this.render(); this.say(`Uploaded ${ok} of ${files.length}.` + (last ? "  " + last : ""));
+    };
+    input.click();
+  },
+};
+
 /* ---------------- Start ---------------- */
 async function start() {
   tickClock(); setInterval(tickClock, 1000);
@@ -1417,7 +1581,7 @@ async function start() {
   document.addEventListener("visibilitychange", () => { if (document.hidden) bye(); else safe(pollSettings)(); });
   setTimeout(safeReload, 6 * 3600 * 1000);
 }
-start();
+if (CATALOG) Catalog.start(); else start();
 </script>
 </body>
 </html>

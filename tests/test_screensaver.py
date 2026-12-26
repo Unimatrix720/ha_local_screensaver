@@ -1266,7 +1266,7 @@ async def test_diagnostics_have_no_secrets(hass, media, hass_client_no_auth):
     text = str(diag)
     rec = entry.runtime_data.tablets["lobby_door"]
     assert rec["hash"] not in text and rec["cookie"] not in text
-    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.5.8"
+    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.5.9"
 
 
 # ---------------------------------------------------------------- 0.4.6 ----------------------------------------------------------------
@@ -2305,3 +2305,48 @@ async def test_058_create_flow_and_add_photos(hass, media, hass_client_no_auth):
     assert bad.status == 400
     assert (await client.post(f"/api/ha_local_screensaver/upload?kind=photo&name=a.jpg&token={mgr.draft_token}",
                               data=big.getvalue())).status == 400               # templates: no photos
+
+
+async def test_059_catalog(hass, media, hass_client_no_auth):
+    """0.5.9 Catalog: lists pictures (starters by category, yours first), logos and a folder's photos; serves files
+    and thumbnails; uses a picture in the draft; uploads without picking; removes a photo."""
+    entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}})
+    mgr = entry.runtime_data
+    client = await hass_client_no_auth()
+    E = "screensaver_editor"
+    await _call(hass, "text", "set_value", f"text.{E}_photo_folder_path", value="Wallpapers")
+    await _rescanned(hass, entry)
+    tok = mgr.ed_token
+    d = await (await client.get(f"/api/ha_local_screensaver/catalog?editor={tok}")).json()
+    assert d["editor"] == "screensaver" and d["folder"] == "Wallpapers" and len(d["photos"]) == 2
+    cats = [i["category"] for i in d["images"]]
+    assert "Border" in cats and "look" in d
+    first = d["images"][0]
+    r = await client.get(f"/api/ha_local_screensaver/catalog_file?kind=image&name={first['file']}&editor={tok}")
+    assert r.status == 200
+    r = await client.get(f"/api/ha_local_screensaver/catalog_file?kind=photo&name={d['photos'][0]}&folder=Wallpapers&editor={tok}")
+    assert r.status == 200 and r.headers["Content-Type"] == "image/jpeg"
+    assert any(n.startswith("thumb_") for n in os.listdir(mgr.cache_dir))
+    assert (await client.get(f"/api/ha_local_screensaver/catalog_file?kind=image&name=../x.svg&editor={tok}")).status in (400, 404)
+    assert (await client.get(f"/api/ha_local_screensaver/catalog_file?kind=image&name=nope.svg&editor={tok}")).status == 404
+    # use as footer (draft), and a template token can't use logos or see photos
+    r = await client.post(f"/api/ha_local_screensaver/catalog_use?kind=footer&name={first['file']}&editor={tok}")
+    assert r.status == 200 and mgr.ed_edits["footer_file"] == first["file"]
+    t = await (await client.get(f"/api/ha_local_screensaver/catalog?token={mgr.draft_token}")).json()
+    assert t["editor"] == "template" and "photos" not in t
+    assert (await client.get(f"/api/ha_local_screensaver/catalog_file?kind=photo&name=x&token={mgr.draft_token}")).status == 404
+    # upload without picking
+    png = io.BytesIO(); Image.new("RGB", (50, 20), (1, 2, 3)).save(png, "PNG")
+    r = await client.post(f"/api/ha_local_screensaver/upload?kind=header&name=Mine.png&pick=0&editor={tok}", data=png.getvalue())
+    assert r.status == 200 and "header_file" not in mgr.ed_edits
+    d = await (await client.get(f"/api/ha_local_screensaver/catalog?editor={tok}")).json()
+    assert d["images"][0]["category"] == "Yours" and d["images"][0]["file"] == "Mine.png"
+    # remove a photo
+    rel = d["photos"][0]
+    r = await client.post(f"/api/ha_local_screensaver/photo_remove?folder=Wallpapers&name={rel}&editor={tok}")
+    assert r.status == 200 and not (media / "Wallpapers" / rel).exists()
+    await _rescanned(hass, entry)
+    assert rel not in mgr.index["Wallpapers"]
+    assert (await client.post(f"/api/ha_local_screensaver/photo_remove?folder=Wallpapers&name={rel}&editor={tok}")).status == 400
+    assert (await client.post(f"/api/ha_local_screensaver/photo_remove?folder=Wallpapers&name=x&token={mgr.draft_token}")).status == 404
+    assert (await client.get("/api/ha_local_screensaver/catalog?editor=nope")).status == 404

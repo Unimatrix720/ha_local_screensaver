@@ -1798,7 +1798,83 @@ class ScreensaverManager:
             out.append(msg)
         return out or None
 
-    async def async_add_photo(self, filename: str, blob: bytes) -> str:
+    # ---------------- Catalog (0.5.9): browse headers/footers, logos and photos; use, upload, remove ----------------
+    def catalog_images(self) -> list[dict]:
+        """Header/footer pictures: starters by category ("Category - Name"), your own under Yours (first)."""
+        out = []
+        for f in self.image_files:
+            stem = os.path.splitext(f)[0]
+            starter = f in self.starter_image_names
+            cat, _, name = stem.partition(" - ") if starter and " - " in stem else ("Yours", "", stem)
+            out.append({"file": f, "name": name or stem, "category": cat, "starter": starter})
+        return sorted(out, key=lambda x: (x["category"] != "Yours", x["category"].lower(), x["name"].lower()))
+
+    def catalog_photos(self, folder: str) -> list[str]:
+        return sorted(self.index.get(folder, {}), key=self._natural)
+
+    def catalog_file(self, kind: str, name: str, folder: str = "") -> str | None:
+        """The file a Catalog picture shows: an image or logo from its media folder (by plain name), or a photo's
+        small thumbnail (made from its cached copy). None if it isn't one."""
+        if kind in ("image", "logo"):
+            files = self.image_files if kind == "image" else self.logo_files
+            if name not in files or "/" in name or "\\" in name:
+                return None
+            path = self._folder_path(f"{IMAGES_FOLDER if kind == 'image' else LOGO_FOLDER}/{name}")
+            return path if path and os.path.isfile(path) else None
+        if kind == "photo":
+            src = self.photo_path(folder, name)
+            if not src:
+                return None
+            thumb = os.path.join(self.cache_dir, "thumb_" + os.path.splitext(os.path.basename(src))[0] + ".jpg")
+            if not os.path.isfile(thumb):
+                from PIL import Image                     # noqa: PLC0415
+                try:
+                    with Image.open(src) as im:
+                        im.thumbnail((480, 480))
+                        im.convert("RGB").save(thumb + ".tmp", "JPEG", quality=80)
+                    os.replace(thumb + ".tmp", thumb)
+                except OSError:
+                    return src
+            return thumb
+        return None
+
+    @callback
+    def catalog_use(self, key: str, kind: str, name: str) -> None:
+        """Use a Catalog picture in that editor's draft (unsaved): header, footer or logo."""
+        if kind == "logo" and key == EDITOR_KEY and name in self.logo_files:
+            self.set(key, "logo_file", name)
+        elif kind in ("header", "footer") and (name in self.image_files or (kind == "header" and name == LOGO_HEADER)):
+            self.set(key, f"{kind}_file", name)
+        else:
+            raise ValueError("That picture can't be used there.")
+
+    def catalog_folder(self, folder: str | None) -> str:
+        """A photo folder the Catalog may show: one of the library's, or the edited screensaver's."""
+        own = self.get(EDITOR_KEY, "photo_folder")
+        return folder if folder and (folder in self.folders or folder == own) else own
+
+    async def async_remove_photo(self, folder: str, rel: str) -> None:
+        """Catalog > Photos > Remove: deletes the photo from its folder (every screen using it), then rescans it."""
+        if rel not in self.index.get(folder, {}):
+            raise ValueError("That photo isn't in the folder any more.")
+        base = self._folder_path(folder)
+        path = os.path.realpath(os.path.join(base, rel)) if base else ""
+        if not base or os.path.commonpath([path, os.path.realpath(base)]) != os.path.realpath(base):
+            raise ValueError("That photo can't be removed.")
+
+        def remove() -> None:
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass
+            except OSError as err:
+                raise ValueError(f"Couldn't remove it ({err.strerror}).") from err
+        await self.hass.async_add_executor_job(remove)
+        self.index.get(folder, {}).pop(rel, None)          # gone from the tablets now; the rescan tidies the copy
+        self._notify_all()
+        self.start_rescan([folder])
+
+    async def async_add_photo(self, filename: str, blob: bytes, folder: str | None = None) -> str:
         """Add photos (editor preview page): turned upright, shrunk to the install's Photo size (shape kept) and saved
         as a JPEG in the edited screensaver's photo folder. Only that copy is kept; the folder is rescanned."""
         stem, ext = os.path.splitext(os.path.basename(filename or ""))
@@ -1806,7 +1882,7 @@ class ScreensaverManager:
             raise ValueError("Pick JPG, PNG or WebP photos.")
         if not blob or len(blob) > PHOTO_UPLOAD_MAX:
             raise ValueError(f"That photo is too big (up to {PHOTO_UPLOAD_MAX // (1024 * 1024)} MB).")
-        folder = self.get(EDITOR_KEY, "photo_folder")
+        folder = self.catalog_folder(folder)
         path = self._folder_path(folder) if folder else None
         if not path:
             raise ValueError("The photo folder isn't available.")
@@ -2524,6 +2600,8 @@ class ScreensaverManager:
         used = {e["file"] for f in self.index.values() for e in f.values()} | {
             v["file"] for v in self.logos.values()}
         for name in os.listdir(self.cache_dir):
+            if name.startswith("thumb_") and name[6:-4] in {os.path.splitext(u)[0] for u in used}:
+                continue                                  # a Catalog thumbnail of a copy still in use
             if name != CACHE_INDEX and name not in used and not name.endswith(".tmp"):
                 self._remove(name)
 
@@ -2533,7 +2611,7 @@ class ScreensaverManager:
             if name != CACHE_INDEX:
                 try:
                     total += os.path.getsize(os.path.join(self.cache_dir, name))
-                    files += not name.startswith("logo_")
+                    files += not name.startswith(("logo_", "thumb_"))
                 except OSError:
                     pass
         self.cache_bytes, self.cache_files = total, files
