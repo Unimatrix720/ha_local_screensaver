@@ -1,5 +1,7 @@
-# Screensaver dashboard: simple pages + Advanced + Management          Dashboard v5.4
-# For: HA Local Screensaver 0.6.2+ (fixed entity IDs: works on every install, named or not)
+# Screensaver dashboard: simple pages + Advanced + Management          Dashboard v5.5
+# For: HA Local Screensaver 0.6.4 (fixed entity IDs: works on every install, named or not)
+#   v5.5: for 0.6.4: waiting tablets as Address | Code | Waiting (code with Show pairing codes on), also on
+#         Screensavers & Tablets; picking a request fills its code.
 #   v5.4: for 0.6.2: Access mode and Photo size change only with their confirm switch and Apply (warnings shown).
 #   v5.3: for 0.6.1: Dashboard Management switch IDs; Remove tablet / Remove screensaver / Tablet access and pairing
 #         switches; each page's message by its page; Screens + Reload / Next photo on Screensavers & Tablets.
@@ -4970,9 +4972,13 @@ views:
                 state: Pairing
           - type: markdown
             content: |-
-              {% set w = state_attr('sensor.management_pairing_requests', 'waiting') or [] %}{% if w %}**Waiting:**
-              {% for r in w %}
-              - {{ r }}{% endfor %}{% else %}No tablet is waiting right now.{% endif %}
+              {% set r = state_attr('sensor.management_pairing_requests', 'requests') or [] %}{% if r %}{% if state_attr('sensor.management_pairing_requests', 'show_codes') %}| Address | Code | Waiting |
+              |:--|:--|:--|
+              {% for x in r %}| {{ x.address }} | **{{ x.code }}** | {{ x.waiting }} |
+              {% endfor %}{% else %}| Address | Waiting |
+              |:--|:--|
+              {% for x in r %}| {{ x.address }} | {{ x.waiting }} |
+              {% endfor %}{% endif %}{% else %}No tablet is waiting right now.{% endif %}
             visibility:
               - condition: state
                 entity: select.management_access_mode
@@ -5050,9 +5056,10 @@ views:
                 entity: select.management_access_mode
                 state: Pairing
           - type: markdown
-            text_only: true
-            content: Type the 6-digit code the tablet shows, a name for it and what it should show, then **Pair
-              tablet**. The code is only ever on the tablet.
+            content: '{% if state_attr(''sensor.management_pairing_requests'', ''show_codes'') %}Pick the tablet
+              under **Request** above (by its address): its code fills in. Then type a name, pick what it shows
+              and press **Pair tablet**.{% else %}Type the 6-digit code the tablet shows, a name for it and what
+              it should show, then **Pair tablet**.{% endif %}'
             visibility:
               - condition: state
                 entity: select.management_access_mode
@@ -5335,6 +5342,43 @@ views:
                 state: 'on'
       - type: grid
         cards:
+          - type: heading
+            heading: Waiting to Pair
+            heading_style: title
+            icon: mdi:cellphone-key
+            visibility:
+              - condition: state
+                entity: select.management_access_mode
+                state: Pairing
+              - condition: state
+                entity: switch.dashboard_management_tablet_access_and_pairing
+                state: 'on'
+          - type: markdown
+            content: |-
+              {% set r = state_attr('sensor.management_pairing_requests', 'requests') or [] %}{% if r %}{% if state_attr('sensor.management_pairing_requests', 'show_codes') %}| Address | Code | Waiting |
+              |:--|:--|:--|
+              {% for x in r %}| {{ x.address }} | **{{ x.code }}** | {{ x.waiting }} |
+              {% endfor %}{% else %}| Address | Waiting |
+              |:--|:--|
+              {% for x in r %}| {{ x.address }} | {{ x.waiting }} |
+              {% endfor %}{% endif %}{% else %}No tablet is waiting right now.{% endif %}
+            visibility:
+              - condition: state
+                entity: select.management_access_mode
+                state: Pairing
+              - condition: state
+                entity: switch.dashboard_management_tablet_access_and_pairing
+                state: 'on'
+          - type: markdown
+            text_only: true
+            content: Pair them on **Access & Pairing**.
+            visibility:
+              - condition: state
+                entity: select.management_access_mode
+                state: Pairing
+              - condition: state
+                entity: switch.dashboard_management_tablet_access_and_pairing
+                state: 'on'
           - type: heading
             heading: Tablets
             heading_style: title
