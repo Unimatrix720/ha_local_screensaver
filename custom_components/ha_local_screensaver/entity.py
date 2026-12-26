@@ -4,7 +4,9 @@ from __future__ import annotations
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 
-from .const import DEFAULT_KEY, DOMAIN, EDITOR_KEY, TABLET_PREFIX, TEMPLATES_KEY, VERSION
+from homeassistant.const import EntityCategory
+
+from .const import DASH_KEY, DEFAULT_KEY, DOMAIN, EDITOR_KEY, MANAGE_KEY, TABLET_PREFIX, TEMPLATES_KEY, VERSION
 from .manager import ScreensaverManager, slugify, tablet_key
 
 
@@ -20,7 +22,8 @@ def tablet_keys(mgr: ScreensaverManager) -> list[str]:
 
 # 0.5.11: the Screensaver Editor and Message Templates are one per install, so their entity IDs don't carry the
 # install name (select.screensaver_editor_background on every install): one dashboard fits them all.
-FIXED_PREFIX = {EDITOR_KEY: "screensaver_editor", TEMPLATES_KEY: "message_templates"}
+FIXED_PREFIX = {EDITOR_KEY: "screensaver_editor", TEMPLATES_KEY: "message_templates", MANAGE_KEY: "management",
+                DASH_KEY: "dashboards"}
 
 
 def fixed_object_id(key: str, name: str) -> str | None:
@@ -34,6 +37,10 @@ def device_info(mgr: ScreensaverManager, key: str) -> DeviceInfo:
         model = "Message templates"
     elif key == EDITOR_KEY:
         model = "Screensaver editor"
+    elif key == MANAGE_KEY:
+        model = "Management"
+    elif key == DASH_KEY:
+        model = "Dashboards"
     elif key.startswith(TABLET_PREFIX):
         model = "Tablet"
     else:
@@ -54,8 +61,9 @@ class ScreensaverEntity(Entity):
         self._attr_unique_id = f"{key}_{field}"
         mgr.made.add(self._attr_unique_id)          # anything not made this run is removed at startup
         self._attr_device_info = device_info(mgr, key)
-        if key in (TEMPLATES_KEY, EDITOR_KEY):
-            self._attr_entity_category = None       # the editor's entities all sit under Controls (for dashboards)
+        if key in FIXED_PREFIX:
+            # the editor's / management entities sit under Controls (for dashboards); Dashboards' under Configuration
+            self._attr_entity_category = EntityCategory.CONFIG if key == DASH_KEY else None
             domain = next((c.__module__.split(".")[2] for c in type(self).__mro__
                            if c.__module__.startswith("homeassistant.components.")), None)
             if domain:                              # a fixed ID (no install name): used when it's first added

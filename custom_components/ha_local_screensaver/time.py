@@ -8,13 +8,13 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DEFAULT_KEY
+from .const import DEFAULT_KEY, MANAGE_KEY
 from .entity import ScreensaverEntity
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
     mgr = entry.runtime_data
-    add([NightlyRescanTime(mgr, DEFAULT_KEY, "nightly_rescan_time", "Nightly rescan time")])
+    add([NightlyRescanTime(mgr, k, "nightly_rescan_time", "Nightly rescan time") for k in (DEFAULT_KEY, MANAGE_KEY)])
 
 
 class NightlyRescanTime(ScreensaverEntity, TimeEntity):

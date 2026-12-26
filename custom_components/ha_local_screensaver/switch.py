@@ -7,7 +7,8 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DEFAULT_KEY, EDITOR_KEY, TEMPLATES_KEY
+from .const import DEFAULT_KEY, EDITOR_KEY, MANAGE_KEY, TEMPLATES_KEY
+from . import manage
 from .entity import ScreensaverEntity, screen_keys
 
 SHOW = [
@@ -24,6 +25,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
         ents += [ShowSwitch(mgr, key, f, n, i) for f, n, i in SHOW]
     ents.append(NightlyRescanSwitch(mgr, DEFAULT_KEY, "nightly_rescan", "Nightly rescan"))
     ents.append(PreviewCardsSwitch(mgr, TEMPLATES_KEY, "preview_cards", "Preview cards"))
+    ents += manage.entities(mgr, "switch")
+    ents.append(NightlyRescanSwitch(mgr, MANAGE_KEY, "nightly_rescan", "Nightly rescan"))
     add(ents)
 
 

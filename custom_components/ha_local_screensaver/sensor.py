@@ -12,6 +12,7 @@ from urllib.parse import urlparse
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 
 from .const import ACCESS_PAIRING, DEFAULT_KEY, IMAGES_FOLDER, LOGO_FOLDER, TABLET_PREFIX, TEMPLATES_KEY, EDITOR_KEY
+from . import manage
 from .entity import ScreensaverEntity, screen_keys, tablet_keys
 
 NO_LOCAL_URL = "Set Home Assistant's local network address in Settings > System > Network"
@@ -47,6 +48,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
              PhotoCount(mgr, EDITOR_KEY, "photo_count", "Photo count")]
     if mgr.dashboard_pairing:
         ents.append(PairWaiting(mgr, EDITOR_KEY, "pair_waiting", "Pairing waiting"))
+    ents += manage.entities(mgr, "sensor")
     add(ents)
 
 

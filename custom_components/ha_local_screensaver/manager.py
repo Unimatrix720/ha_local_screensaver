@@ -39,6 +39,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from . import transfer
+from .const import DASH_KEY, DASH_SWITCHES, MANAGE_KEY
 from .const import (
     ACCESS_OPEN,
     ACCESS_PAIRING,
@@ -282,6 +283,12 @@ class ScreensaverManager:
         self.t_new_name = ""                         # New template page (0.5.10): name, Start fresh / Copy, just made
         self.t_new_copy = False
         self.preview_cards = False                   # Preview cards: sample calendar + Room Controls on the preview page
+        self.dash = {f: True for f, _n, _i in DASH_SWITCHES}   # Dashboards device (0.6.0)
+        self.dash_state = {"state": "Off", "error": ""}       # the built-in dashboard: Loaded / Off / Failed
+        # Management picks (0.6.0): kept outside the manager so they survive the reload an option change makes
+        self.m: dict = hass.data.setdefault(DOMAIN, {}).setdefault("manage", {
+            "tablet": "", "request": "", "rename": "", "rename_to": "", "remove": "", "confirm": False,
+            "alarm_mode": "", "note": ""})
         self.t_created = ""
         self.ed_new_copy = False                     # New screensaver start: Copy (True) or Start fresh
         self.created = hass.data.get(DOMAIN, {}).pop("created", "")   # name of the screensaver just made here
@@ -316,6 +323,10 @@ class ScreensaverManager:
     def device_name(self, key: str) -> str:
         if key == TEMPLATES_KEY:
             return f"Message Templates {self.install_name}".strip()
+        if key == MANAGE_KEY:
+            return f"Screensaver Management {self.install_name}".strip()
+        if key == DASH_KEY:
+            return f"Dashboards {self.install_name}".strip()
         if key == EDITOR_KEY:
             return f"Screensaver Editor {self.install_name}".strip()
         if key == DEFAULT_KEY:
@@ -358,6 +369,7 @@ class ScreensaverManager:
         self.starter_copied = list(data.get("starter_copied", []))
         self.starter_templates = list(data.get("starter_templates", []))
         self.preview_cards = bool(data.get("preview_cards", False))
+        self.dash.update({k: bool(v) for k, v in data.get("dash", {}).items() if k in self.dash})
         for i, smp in enumerate(data.get("samples", [])[:SAMPLE_COUNT]):
             if isinstance(smp, dict):
                 self.samples[i].update({k: str(smp.get(k) or "") for k in ("text", "sub", "template")})
@@ -738,6 +750,9 @@ class ScreensaverManager:
     def _notify(self, key: str) -> None:
         for cb in list(self._listeners.get(key, [])):
             cb()
+        if key != MANAGE_KEY:                           # the Management device shows install-wide state
+            for cb in list(self._listeners.get(MANAGE_KEY, [])):
+                cb()
 
     # ---------------- settings ----------------
     def effective(self, key: str) -> dict:
@@ -909,7 +924,8 @@ class ScreensaverManager:
                 "known_calendars": self.known_calendars, "install": self.install, "offline": self.offline,
                 "seen_once": sorted(self.seen_once), "templates": self.templates,
                 "starter_copied": self.starter_copied, "starter_templates": self.starter_templates,
-                "samples": self.samples, "preview_cards": self.preview_cards}
+                "samples": self.samples, "preview_cards": self.preview_cards,
+                "dash": self.dash}
 
     def _migrate_alarm_setting(self) -> str | None:
         """0.3.0 kept an 'alarm_entity' per device. 0.3.1 has one panel in Configure plus a Show alarm switch.

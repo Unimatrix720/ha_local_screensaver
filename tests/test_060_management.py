@@ -1,0 +1,161 @@
+"""0.6.0: Screensaver Management and Dashboards devices, the built-in read-only dashboard."""
+import pytest
+from homeassistant.setup import async_setup_component
+from homeassistant.helpers import issue_registry as ir
+from tests.test_screensaver import _setup, _call, media  # noqa: F401,F811
+
+DOMAIN = "ha_local_screensaver"
+M = "management"
+
+
+async def test_060_fixed_ids_and_dashboard(hass, media, hass_client_no_auth):
+    assert await async_setup_component(hass, "lovelace", {})
+    entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}, "install_name": "Unimatrix"})
+    from homeassistant.components.frontend import DATA_PANELS
+    from homeassistant.components.lovelace.const import LOVELACE_DATA
+    for eid in ("switch.dashboards_sidebar_dashboard", "switch.dashboards_management_calendars",
+                "switch.dashboards_management_access_and_pairing", f"select.{M}_access_mode", f"select.{M}_calendar_add",
+                f"select.{M}_alarm_panel", f"select.{M}_photo_size", f"text.{M}_photo_library",
+                f"switch.{M}_nightly_rescan", f"time.{M}_nightly_rescan_time", f"button.{M}_photo_rescan",
+                f"button.{M}_photo_cache_rebuild", f"sensor.{M}_photo_cache", f"sensor.{M}_tablets",
+                f"sensor.{M}_screensavers", f"button.{M}_remove_screensaver", f"switch.{M}_remove_confirm",
+                f"sensor.{M}_dashboard", f"sensor.{M}_status", f"button.{M}_pair_tablet", f"text.{M}_pairing_code"):
+        assert hass.states.get(eid) is not None, eid
+    ent = er_get(hass, "switch.dashboards_management_photos")
+    assert ent.entity_category == "config"
+    # the dashboard is in the sidebar, read-only from our file
+    assert "screensaver-dashboard" in hass.data[DATA_PANELS]
+    assert hass.data[LOVELACE_DATA].dashboards["screensaver-dashboard"].mode == "yaml"
+    cfg = await hass.data[LOVELACE_DATA].dashboards["screensaver-dashboard"].async_load(False)
+    assert cfg["views"][0]["path"] == "message-templates"
+    assert hass.states.get(f"sensor.{M}_dashboard").state == "Loaded"
+    client = await hass_client_no_auth()
+    r = await client.get("/api/ha_local_screensaver/dashboard.yaml")
+    assert r.status == 200 and (await r.text()).lstrip().startswith("#")
+    # Sidebar dashboard off: gone; on again: back
+    await _call(hass, "switch", "turn_off", "switch.dashboards_sidebar_dashboard")
+    assert "screensaver-dashboard" not in hass.data[DATA_PANELS]
+    assert hass.states.get(f"sensor.{M}_dashboard").state == "Off"
+    await _call(hass, "switch", "turn_on", "switch.dashboards_sidebar_dashboard")
+    assert "screensaver-dashboard" in hass.data[DATA_PANELS]
+    # a reload keeps it (replaces our own)
+    await hass.config_entries.async_reload(entry.entry_id); await hass.async_block_till_done()
+    assert hass.states.get(f"sensor.{M}_dashboard").state == "Loaded"
+
+
+def er_get(hass, eid):
+    from homeassistant.helpers import entity_registry as er
+    return er.async_get(hass).async_get(eid)
+
+
+async def test_060_dashboard_fails_safely(hass, media):
+    """No dashboards loaded (or HA changed them): the integration still runs, a Repair says so."""
+    entry = await _setup(hass, {"calendars": [], "screensavers": {}})
+    assert entry.state.value == "loaded"
+    assert hass.states.get(f"sensor.{M}_dashboard").state == "Failed"
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, "dashboard_failed")
+    assert issue and "dashboard.yaml" in issue.translation_placeholders["link"]
+    await _call(hass, "switch", "turn_off", "switch.dashboards_sidebar_dashboard")
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "dashboard_failed") is None
+
+
+async def test_060_management_actions(hass, media):
+    hass.states.async_set("calendar.ballroom", "off", {"friendly_name": "Ballroom"})
+    hass.states.async_set("calendar.gallery", "off", {"friendly_name": "Gallery"})
+    hass.states.async_set("alarm_control_panel.house", "disarmed", {"friendly_name": "House", "supported_features": 3})
+    entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby", "hall": "Hall"},
+                                "access": "pairing"})
+    # calendars
+    await _call(hass, "select", "select_option", f"select.{M}_calendar_add", option="Ballroom")
+    assert entry.options["calendars"] == ["calendar.ballroom"]
+    assert hass.states.get(f"sensor.{M}_calendars").state == "1"
+    await _call(hass, "select", "select_option", f"select.{M}_add_room_from_calendar", option="Gallery")
+    assert entry.options["screensavers"]["gallery"] == "Gallery" and "calendar.gallery" in entry.options["calendars"]
+    await _call(hass, "select", "select_option", f"select.{M}_calendar_remove", option="Ballroom")
+    assert entry.options["calendars"] == ["calendar.gallery"]
+    # alarm: panel, then an icon for Armed away
+    await _call(hass, "select", "select_option", f"select.{M}_alarm_panel", option="House")
+    assert entry.options["alarm_panel"] == "alarm_control_panel.house"
+    assert "Armed away" in hass.states.get(f"select.{M}_alarm_mode").attributes["options"]
+    await _call(hass, "select", "select_option", f"select.{M}_alarm_mode", option="Armed away")
+    await _call(hass, "select", "select_option", f"select.{M}_alarm_mode_icon", option="Shield lock")
+    assert entry.options["alarm_icons"]["alarm_control_panel.house"] == {"armed_away": "shield_lock"}
+    assert hass.states.get(f"select.{M}_alarm_mode_icon").state == "Shield lock"
+    # photos
+    with pytest.raises(Exception, match="no folder"):
+        await _call(hass, "text", "set_value", f"text.{M}_photo_library", value="/media/Nope")
+    await _call(hass, "text", "set_value", f"text.{M}_photo_library", value="/media/Wallpapers")
+    assert entry.options["photo_library"] == "Wallpapers"
+    await _call(hass, "select", "select_option", f"select.{M}_photo_size", option="1080p")
+    assert entry.options["photo_size"] == "1080p"
+    # pairing: a request, deny it; another, pair it from Management
+    mgr = entry.runtime_data
+    mgr.pair_start("192.168.1.50")
+    await hass.async_block_till_done()
+    assert hass.states.get(f"sensor.{M}_pairing_requests").state == "1"
+    await _call(hass, "button", "press", f"button.{M}_pairing_deny")
+    assert hass.states.get(f"sensor.{M}_pairing_requests").state == "0"
+    req = mgr.pair_start("192.168.1.51")
+    with pytest.raises(Exception, match="turned off"):
+        await _call(hass, "button", "press", f"button.{M}_pair_tablet")
+    await _call(hass, "switch", "turn_on", f"switch.{M}_dashboard_pairing")
+    mgr = entry.runtime_data
+    await _call(hass, "text", "set_value", f"text.{M}_pairing_code", value=req["code"])
+    await _call(hass, "text", "set_value", f"text.{M}_pairing_tablet_name", value="Lobby Door")
+    await _call(hass, "select", "select_option", f"select.{M}_pairing_screensaver", option="Lobby")
+    await _call(hass, "button", "press", f"button.{M}_pair_tablet")
+    await hass.async_block_till_done()
+    mgr = entry.runtime_data
+    assert mgr.tablets["lobby_door"]["screensaver"] == "lobby"
+    assert "Paired Tablet Lobby Door" in hass.states.get(f"sensor.{M}_status").state
+    t = hass.states.get(f"sensor.{M}_tablets")
+    assert t.state == "1" and t.attributes["tablets"][0]["screensaver"] == "Lobby"
+    await _call(hass, "select", "select_option", f"select.{M}_tablet_screensaver", option="Hall")
+    assert mgr.tablets["lobby_door"]["screensaver"] == "hall"
+    # rename
+    await _call(hass, "select", "select_option", f"select.{M}_rename_screensaver", option="Hall")
+    await _call(hass, "text", "set_value", f"text.{M}_rename_to", value="Lobby")
+    with pytest.raises(Exception, match="already"):
+        await _call(hass, "button", "press", f"button.{M}_rename_screensaver")
+    await _call(hass, "text", "set_value", f"text.{M}_rename_to", value="Main Hall")
+    await _call(hass, "button", "press", f"button.{M}_rename_screensaver")
+    assert entry.options["screensavers"]["hall"] == "Main Hall"
+    # remove needs the confirm switch
+    await _call(hass, "select", "select_option", f"select.{M}_remove_screensaver", option="Main Hall")
+    assert hass.states.get(f"sensor.{M}_screensavers").attributes["remove_tablets"] == 1
+    with pytest.raises(Exception, match="Remove confirm"):
+        await _call(hass, "button", "press", f"button.{M}_remove_screensaver")
+    await _call(hass, "switch", "turn_on", f"switch.{M}_remove_confirm")
+    await _call(hass, "button", "press", f"button.{M}_remove_screensaver")
+    mgr = entry.runtime_data
+    assert "hall" not in entry.options["screensavers"] and mgr.tablets["lobby_door"]["screensaver"] == "default"
+    assert hass.states.get(f"switch.{M}_remove_confirm").state == "off"
+    # access back to Open
+    await _call(hass, "select", "select_option", f"select.{M}_access_mode", option="Open")
+    assert entry.options["access"] == "open"
+
+
+async def test_060_confirm_turns_off(hass, media):
+    from datetime import timedelta
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+    await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}})
+    await _call(hass, "switch", "turn_on", f"switch.{M}_remove_confirm")
+    assert hass.states.get(f"switch.{M}_remove_confirm").state == "on"
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=61))
+    await hass.async_block_till_done()
+    assert hass.states.get(f"switch.{M}_remove_confirm").state == "off"
+
+
+async def test_060_dashboard_entities_exist(hass, media):
+    """Every entity the shipped dashboard uses exists on a fully set-up install (named, Pairing, an alarm panel)."""
+    import re
+    from custom_components.ha_local_screensaver.dashboard import yaml_path
+    hass.states.async_set("alarm_control_panel.house", "disarmed", {"friendly_name": "House"})
+    await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}, "install_name": "Unimatrix",
+                        "access": "pairing", "dashboard_pairing": True, "alarm_panel": "alarm_control_panel.house"})
+    text = open(yaml_path()).read()
+    ids = set(re.findall(r"\b(?:select|switch|sensor|button|text|number|light|datetime|time|binary_sensor)\."
+                         r"[a-z0-9_]+", text)) - {"button.press", "number.set_value"}
+    missing = sorted(e for e in ids if hass.states.get(e) is None)
+    assert not missing, missing
