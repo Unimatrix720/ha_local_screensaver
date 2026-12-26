@@ -2,6 +2,9 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.5.13
+- **Preview cards** switch on the Message Templates device (`switch.message_templates_preview_cards`): turn it on and the Template preview page also shows a sample calendar card (agenda style, made-up venue events) and the Room Controls button, drawn in the template's **Card look**, so you can see what Dark, Light and Match background do with that template. Off shows just the message. It's a preview setting only; no screen changes.
+
 ## 0.5.12
 - **Fix: the Template preview page showed no header or footer pictures in Pairing mode.** Its picture requests didn't carry the preview link's key, so Home Assistant refused them on a computer that isn't a paired tablet. (The Catalog and the Screensaver Editor's preview page weren't affected.)
 - A photo that can't be opened safely (a broken file, or one with far too many pixels) gets a clear message on Upload photos ("That file isn't a photo that can be read.") instead of a server error, and its Catalog thumbnail falls back to the photo itself.

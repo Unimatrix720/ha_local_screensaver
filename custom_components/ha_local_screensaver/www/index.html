@@ -320,7 +320,7 @@
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.5.12";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.5.13";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const SCREEN = (P.get("screensaver") || P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
@@ -455,6 +455,8 @@ const PREVIEW_S = { card_side: "right", show_clock: true, clock_over_photo: true
   alarm: false, controls: false, logo: { show: false }, photo_sync: false, background: "board", card_look: "dark",
   clock_24h: false, clock_weather: false, edge_fade: 0, corner_radius: 0, photo_order: "random", screen_label: "",
   message_fade: .8 };
+const PREVIEW_CARDS = { show_calendar: true, calendar_style: "agenda", days: 3, order: { calendar: 13 },
+  controls: true, controls_corner: true, controls_under: false, controls_text: "Room Controls" };
 /* Upload a logo / header / footer picture from a preview page (it's saved and picked in that editor's draft) */
 function uploadButtons(kinds, auth, say, after) {
   const wrap = document.createElement("span"); wrap.className = "pvup";
@@ -580,11 +582,14 @@ async function pollPreview() {
     if (!r.ok) { status.set("pv", r.status === 404 ? "This preview link has expired. Open a new one from Home Assistant." : "Can't reach Home Assistant - retrying"); return; }
     const d = await r.json();
     if (d.version && d.version !== PAGE_VERSION) { safeReload(); return; }
-    S = Object.assign({}, PREVIEW_S, { board: d.board, message_font: d.board.font, content_font: d.board.cfont });
+    const cards = !!d.cards, was = S && S.show_calendar;
+    S = Object.assign({}, PREVIEW_S, { board: d.board, message_font: d.board.font, content_font: d.board.cfont },
+      cards ? PREVIEW_CARDS : {});                     // Preview cards: a sample calendar and the Room Controls button
     MESSAGES = d.messages || [];
     status.set("pv", "Preview" + (d.name ? ": " + d.name : ""));
     PreviewBar.show(d.editor);
     applyLayout();
+    if (cards && !was) safe(loadAgenda)();
   } catch (e) { status.set("pv", "Can't reach Home Assistant - retrying"); }
 }
 async function pollSettingsOnce() {
@@ -1292,6 +1297,7 @@ async function loadAgenda() {
   const end = new Date(start); end.setDate(end.getDate() + days);
   let events;
   if (DEMO) events = demoEvents(start);
+  else if (PREVIEW) events = previewEvents(start);       // the Template preview's sample cards: made-up events
   else {
     try { events = (await getJSON("agenda")).events || []; status.set("cal", ""); }
     catch (e) { status.set("cal", "Calendar unavailable"); return; }
@@ -1417,6 +1423,14 @@ function demoEvents(s) {
   const tm = (t, d, h, m, c) => ({ title: t, start: at(d, h, m), end: at(d, h + 1, m), all_day: false, cal: c });
   return [ad("Taco night", 0, 0), tm("Team meeting", 0, 10, 30, 0), tm("Piano lessons", 0, 16, 0, 0), ad("Early out", 1, 1),
     ad("Pizza night", 1, 0), ad("Field trip", 2, 1), ad("Leftovers", 2, 0), tm("Dentist", 2, 15, 15, 0), ad("Book fair", 3, 1), ad("Grill out", 3, 0)];
+}
+function previewEvents(s) {
+  const at = (d, h, m) => { const x = new Date(s); x.setDate(x.getDate() + d); x.setHours(h, m); return x.toISOString(); };
+  const day = d => { const x = new Date(s); x.setDate(x.getDate() + d); return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); };
+  const tm = (t, d, h, m, c) => ({ title: t, start: at(d, h, m), end: at(d, h + 1, m), all_day: false, cal: c });
+  const h = Math.min(new Date().getHours() + 1, 22);     // today's samples stay ahead of now (not greyed out as past)
+  return [tm("Staff meeting", 0, h, 0, 0), tm("Client tour", 0, h + 1, 30, 1),
+    { title: "Wedding reception", start: day(1), end: day(2), all_day: true, cal: 1 }, tm("Board meeting", 2, 9, 0, 0)];
 }
 function demoWeather() {
   const d = n => { const x = new Date(); x.setDate(x.getDate() + n); return x.toISOString(); };

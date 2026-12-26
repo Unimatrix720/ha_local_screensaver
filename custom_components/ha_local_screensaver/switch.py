@@ -7,7 +7,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DEFAULT_KEY, EDITOR_KEY
+from .const import DEFAULT_KEY, EDITOR_KEY, TEMPLATES_KEY
 from .entity import ScreensaverEntity, screen_keys
 
 SHOW = [
@@ -23,6 +23,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     for key in screen_keys(mgr) + [EDITOR_KEY]:
         ents += [ShowSwitch(mgr, key, f, n, i) for f, n, i in SHOW]
     ents.append(NightlyRescanSwitch(mgr, DEFAULT_KEY, "nightly_rescan", "Nightly rescan"))
+    ents.append(PreviewCardsSwitch(mgr, TEMPLATES_KEY, "preview_cards", "Preview cards"))
     add(ents)
 
 
@@ -58,3 +59,23 @@ class ShowSwitch(ScreensaverEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs) -> None:
         self.mgr.set(self.key, self.field, False)
 
+
+
+class PreviewCardsSwitch(ScreensaverEntity, SwitchEntity):
+    """Preview cards (Message Templates): the Template preview page also shows a sample calendar card and the Room
+    Controls button, in the template's Card look, to see what Dark, Light and Match background do."""
+    _attr_icon = "mdi:card-multiple-outline"
+
+    @property
+    def is_on(self) -> bool:
+        return self.mgr.preview_cards
+
+    async def async_turn_on(self, **kwargs) -> None:
+        self.mgr.preview_cards = True
+        self.mgr._save()
+        self.mgr._notify(self.key)
+
+    async def async_turn_off(self, **kwargs) -> None:
+        self.mgr.preview_cards = False
+        self.mgr._save()
+        self.mgr._notify(self.key)

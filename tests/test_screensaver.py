@@ -1266,7 +1266,7 @@ async def test_diagnostics_have_no_secrets(hass, media, hass_client_no_auth):
     text = str(diag)
     rec = entry.runtime_data.tablets["lobby_door"]
     assert rec["hash"] not in text and rec["cookie"] not in text
-    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.5.12"
+    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.5.13"
 
 
 # ---------------------------------------------------------------- 0.4.6 ----------------------------------------------------------------
@@ -2434,3 +2434,18 @@ async def test_0512_template_preview_images_pairing(hass, media, hass_client_no_
     r = await client.get(f"/api/ha_local_screensaver/image?v={v}&preview={mgr.draft_token}")
     assert r.status == 200
     assert (await client.get(f"/api/ha_local_screensaver/image?v={v}&preview=nope")).status == 404
+
+
+async def test_0513_preview_cards(hass, media, hass_client_no_auth):
+    """Preview cards (Message Templates): the Template preview reply says to show sample cards; kept over restarts."""
+    entry = await _setup(hass, {"calendars": [], "screensavers": {}})
+    mgr = entry.runtime_data
+    client = await hass_client_no_auth()
+    T = "message_templates"
+    d = await (await client.get(f"/api/ha_local_screensaver/preview?token={mgr.draft_token}")).json()
+    assert d["cards"] is False and hass.states.get(f"switch.{T}_preview_cards").state == "off"
+    await _call(hass, "switch", "turn_on", f"switch.{T}_preview_cards")
+    d = await (await client.get(f"/api/ha_local_screensaver/preview?token={mgr.draft_token}")).json()
+    assert d["cards"] is True and d["board"]["card_look"] in ("dark", "light")
+    await hass.config_entries.async_reload(entry.entry_id); await hass.async_block_till_done()
+    assert entry.runtime_data.preview_cards is True
