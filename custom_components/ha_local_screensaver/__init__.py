@@ -12,7 +12,7 @@ from homeassistant.helpers import config_validation as cv, device_registry as dr
 
 from .const import (DEFAULT_KEY, DOMAIN, OPT_ALARM_PANEL, OPT_INSTALL_NAME, OPT_SCREENSAVERS, OPT_TABLETS_OLD,
                     PLATFORMS, RENAMED_0410, RENAMED_051, SETTING_NAMES, TEMPLATES_KEY, EDITOR_KEY)
-from .entity import screen_keys, tablet_keys
+from .entity import FIXED_PREFIX, fixed_object_id, screen_keys, tablet_keys
 from .manager import ScreensaverManager, slugify
 from .views import ALL_VIEWS
 
@@ -68,6 +68,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         _rename_0410(dev_reg, ent_reg, entry, RENAMED_0410)
     if mgr.rename_ids_051:
         _rename_0410(dev_reg, ent_reg, entry, RENAMED_051)
+    _fixed_ids(dev_reg, ent_reg, entry)
 
     mgr.start_fully_link()                  # tablet devices exist now: link them to their Fully Kiosk devices
     entry.async_on_unload(entry.add_update_listener(_options_updated))
@@ -102,6 +103,21 @@ def _rename_entity_ids(dev_reg, ent_reg, entry: ConfigEntry, before: set[str]) -
         new_id = f"{domain}.{slugify(device.name)}_{slugify(ent.original_name)}"
         if new_id != ent.entity_id and not ent_reg.async_get(new_id):
             ent_reg.async_update_entity(ent.entity_id, new_entity_id=new_id)
+
+
+def _fixed_ids(dev_reg, ent_reg, entry: ConfigEntry) -> None:
+    """0.5.11: Screensaver Editor and Message Templates entities get their fixed IDs (no install name), e.g.
+    select.screensaver_editor_unimatrix_background -> select.screensaver_editor_background. These two devices exist
+    for dashboards, so their IDs are kept fixed even after a rename by hand (renamed back at the next start)."""
+    for ent in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
+        device = dev_reg.async_get(ent.device_id) if ent.device_id else None
+        key = next((i[1] for i in (device.identifiers if device else ()) if i[0] == DOMAIN), None)
+        if key not in FIXED_PREFIX or not ent.original_name:
+            continue
+        domain = ent.entity_id.split(".", 1)[0]
+        fixed = f"{domain}.{fixed_object_id(key, ent.original_name)}"
+        if ent.entity_id != fixed and not ent_reg.async_get(fixed):
+            ent_reg.async_update_entity(ent.entity_id, new_entity_id=fixed)
 
 
 def _rename_0410(dev_reg, ent_reg, entry: ConfigEntry, renamed: dict) -> None:

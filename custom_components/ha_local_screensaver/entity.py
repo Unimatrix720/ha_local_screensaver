@@ -5,7 +5,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 
 from .const import DEFAULT_KEY, DOMAIN, EDITOR_KEY, TABLET_PREFIX, TEMPLATES_KEY, VERSION
-from .manager import ScreensaverManager, tablet_key
+from .manager import ScreensaverManager, slugify, tablet_key
 
 
 def screen_keys(mgr: ScreensaverManager) -> list[str]:
@@ -16,6 +16,15 @@ def screen_keys(mgr: ScreensaverManager) -> list[str]:
 def tablet_keys(mgr: ScreensaverManager) -> list[str]:
     """Paired tablets (only in Pairing mode)."""
     return [tablet_key(t) for t in mgr.tablets] if mgr.access == "pairing" else []
+
+
+# 0.5.11: the Screensaver Editor and Message Templates are one per install, so their entity IDs don't carry the
+# install name (select.screensaver_editor_background on every install): one dashboard fits them all.
+FIXED_PREFIX = {EDITOR_KEY: "screensaver_editor", TEMPLATES_KEY: "message_templates"}
+
+
+def fixed_object_id(key: str, name: str) -> str | None:
+    return f"{FIXED_PREFIX[key]}_{slugify(name)}" if key in FIXED_PREFIX else None
 
 
 def device_info(mgr: ScreensaverManager, key: str) -> DeviceInfo:
@@ -47,6 +56,10 @@ class ScreensaverEntity(Entity):
         self._attr_device_info = device_info(mgr, key)
         if key in (TEMPLATES_KEY, EDITOR_KEY):
             self._attr_entity_category = None       # the editor's entities all sit under Controls (for dashboards)
+            domain = next((c.__module__.split(".")[2] for c in type(self).__mro__
+                           if c.__module__.startswith("homeassistant.components.")), None)
+            if domain:                              # a fixed ID (no install name): used when it's first added
+                self.entity_id = f"{domain}.{fixed_object_id(key, name)}"
 
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(self.mgr.async_add_listener(self.key, self.async_write_ha_state))

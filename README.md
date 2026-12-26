@@ -241,6 +241,8 @@ Build a template for a client and send it to them as a file or a code.
 
 ## Screensaver Editor (dashboard)
 
+The Screensaver Editor's and Message Templates' entity IDs are the same on every install (`select.screensaver_editor_…`, `select.message_templates_…`), whatever the install name, so one dashboard works everywhere. Renaming them by hand doesn't stick: they go back at the next start.
+
 One device for a dashboard that edits **any** screensaver, so a dashboard doesn't need a set of cards per screensaver. New screensavers show up in its list by themselves.
 
 - **Screensaver**: pick Default or a screensaver. Its settings load into the editor's entities (the same settings a screensaver has).
