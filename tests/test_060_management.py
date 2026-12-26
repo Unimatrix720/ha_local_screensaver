@@ -289,3 +289,58 @@ async def test_064_show_pairing_codes(hass, media):
     st = hass.states.get(f"sensor.{M}_pairing_requests")
     assert req["code"] not in str(st.attributes)
     assert req["code"] not in str(hass.states.get(f"select.{M}_pairing_request").attributes)
+
+
+ICS = """BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Test//EN
+BEGIN:VEVENT
+UID:1@test
+DTSTAMP:20261201T000000Z
+DTSTART:20261228T150000Z
+DTEND:20261228T160000Z
+SUMMARY:Staff meeting
+END:VEVENT
+END:VCALENDAR
+"""
+
+
+async def test_065_online_calendars(hass, media):
+    """Add online calendar sets up Remote Calendar and adds it to the list without a restart; bad links say why;
+    the link is never shown; Remove deletes it; the switch turns it off."""
+    import respx, httpx
+    entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}})
+    mgr = entry.runtime_data
+    with respx.mock(assert_all_called=False) as rx:
+        rx.get("https://calendar.example.com/good.ics").mock(return_value=httpx.Response(200, text=ICS))
+        rx.get("https://calendar.example.com/bad.ics").mock(return_value=httpx.Response(200, text="<html>nope</html>"))
+        rx.get("https://calendar.example.com/private.ics").mock(return_value=httpx.Response(403))
+        await _call(hass, "text", "set_value", f"text.{M}_online_calendar_name", value="Church")
+        await _call(hass, "text", "set_value", f"text.{M}_online_calendar_link",
+                    value="https://calendar.example.com/bad.ics")
+        assert "example" not in hass.states.get(f"text.{M}_online_calendar_link").state      # never shown
+        with pytest.raises(Exception, match="isn't a calendar feed"):
+            await _call(hass, "button", "press", f"button.{M}_add_online_calendar")
+        await _call(hass, "text", "set_value", f"text.{M}_online_calendar_link",
+                    value="https://calendar.example.com/private.ics")
+        with pytest.raises(Exception, match="needs a sign-in"):
+            await _call(hass, "button", "press", f"button.{M}_add_online_calendar")
+        await _call(hass, "text", "set_value", f"text.{M}_online_calendar_link",
+                    value="webcal://calendar.example.com/good.ics")
+        await _call(hass, "button", "press", f"button.{M}_add_online_calendar")
+        await hass.async_block_till_done()
+    assert entry.runtime_data is mgr
+    assert entry.options["calendars"] == ["calendar.church"]
+    st = hass.states.get(f"sensor.{M}_status")
+    assert st.state.startswith("Added online calendar Church") and "example" not in st.state
+    assert hass.states.get(f"sensor.{M}_calendars").attributes["online"] == ["Church"]
+    assert hass.states.get(f"text.{M}_online_calendar_link").state == ""
+    # Remove
+    await _call(hass, "select", "select_option", f"select.{M}_online_calendar", option="Church")
+    await _call(hass, "button", "press", f"button.{M}_remove_online_calendar")
+    await hass.async_block_till_done()
+    assert entry.options["calendars"] == [] and not hass.config_entries.async_entries("remote_calendar")
+    # switch off: refused
+    await _call(hass, "switch", "turn_off", "switch.dashboard_management_online_calendars")
+    with pytest.raises(Exception, match="turned off"):
+        await _call(hass, "button", "press", f"button.{M}_add_online_calendar")

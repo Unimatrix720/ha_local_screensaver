@@ -372,7 +372,7 @@ The integration puts a **Screensaver** dashboard in the sidebar (at `/screensave
 
 **Management** handles what used to be only in Configure:
 
-- **Calendars:** add or remove the calendars the screensavers can use; Add room from calendar.
+- **Calendars:** add or remove the calendars the screensavers can use, and add **online calendars** from a link (Google's Secret address in iCal format, Outlook, a school or church .ics). They're set up as Home Assistant Remote Calendars and read every 15 minutes.
 - **Alarm:** the alarm panel, and the icon for each alarm mode.
 - **Photos:** photo library, photo size (with a confirmation), Rescan now, Rebuild cache, nightly rescan and its time.
 - **Access & Pairing:** Open or Pairing (with a confirmation), waiting tablets by address (and code, with Show pairing codes on), deny or clear waiting tablets, pair a tablet with its code, unpair.
@@ -383,7 +383,7 @@ The integration puts a **Screensaver** dashboard in the sidebar (at `/screensave
 
 ![Access & Pairing page](docs/screens/management_access.png)
 
-The **Dashboard Management** device (Settings › Devices) decides what shows: **Sidebar dashboard**, a switch for each Management page (**Calendars**, **Alarm**, **Photos**, **Screensavers and tablets**, **Dashboard**), **Tablet access and pairing** (shows Access & Pairing and allows pairing from the dashboard: the same setting as Configure › Access › Allow dashboard pairing, off to start with), **Remove screensaver**, **Remove tablet** and **Show pairing codes** (on to start with: waiting tablets are listed with their address and code, and picking one fills in its code, so you can pair by address from off site). Turn one off to hide it from a client. The switches only hide parts of the dashboard: they don't lock the entities.
+The **Dashboard Management** device (Settings › Devices) decides what shows: **Sidebar dashboard**, a switch for each Management page (**Calendars**, **Alarm**, **Photos**, **Screensavers and tablets**, **Dashboard**), **Tablet access and pairing** (shows Access & Pairing and allows pairing from the dashboard: the same setting as Configure › Access › Allow dashboard pairing, off to start with), **Remove screensaver**, **Remove tablet** and **Online calendars** (on to start with: adding calendars from a link), **Show pairing codes** (on to start with: waiting tablets are listed with their address and code, and picking one fills in its code, so you can pair by address from off site). Turn one off to hide it from a client. The switches only hide parts of the dashboard: they don't lock the entities.
 
 ![Dashboard Management device](docs/screens/dashboard_management_device.png)
 

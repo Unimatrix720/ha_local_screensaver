@@ -284,6 +284,7 @@ class ScreensaverManager:
         self.t_new_copy = False
         self.preview_cards = False                   # Preview cards: sample calendar + Room Controls on the preview page
         self.dash = {f: True for f, _n, _i in DASH_SWITCHES}   # Dashboards device (0.6.0)
+        self.online: dict[str, dict] = {}            # online calendars added here: {Remote Calendar entry id: {"name"}}
         self.dash_state = {"state": "Off", "error": ""}       # the built-in dashboard: Loaded / Off / Failed
         # Management picks (0.6.0): kept outside the manager so they survive the reload an option change makes
         self.m: dict = hass.data.setdefault(DOMAIN, {}).setdefault("manage", {
@@ -370,6 +371,7 @@ class ScreensaverManager:
         self.starter_templates = list(data.get("starter_templates", []))
         self.preview_cards = bool(data.get("preview_cards", False))
         self.dash.update({k: bool(v) for k, v in data.get("dash", {}).items() if k in self.dash})
+        self.online = {k: dict(v) for k, v in data.get("online", {}).items() if isinstance(v, dict)}
         for i, smp in enumerate(data.get("samples", [])[:SAMPLE_COUNT]):
             if isinstance(smp, dict):
                 self.samples[i].update({k: str(smp.get(k) or "") for k in ("text", "sub", "template")})
@@ -391,6 +393,7 @@ class ScreensaverManager:
         self._unsubs.append(async_track_time_interval(self.hass, self._check_showing, timedelta(seconds=5)))
         self._unsubs.append(async_track_time_interval(self.hass, self._weather_tick, timedelta(seconds=60)))
         self._unsubs.append(async_track_time_interval(self.hass, self._offline_tick, timedelta(seconds=60)))
+        self._unsubs.append(async_track_time_interval(self.hass, self._refresh_online, timedelta(minutes=15)))
         self._schedule_nightly()
         if self.hass.state is CoreState.running:
             self.hass.async_create_task(self.async_check_weather())
@@ -926,7 +929,7 @@ class ScreensaverManager:
                 "seen_once": sorted(self.seen_once), "templates": self.templates,
                 "starter_copied": self.starter_copied, "starter_templates": self.starter_templates,
                 "samples": self.samples, "preview_cards": self.preview_cards,
-                "dash": self.dash}
+                "dash": self.dash, "online": self.online}
 
     def _migrate_alarm_setting(self) -> str | None:
         """0.3.0 kept an 'alarm_entity' per device. 0.3.1 has one panel in Configure plus a Show alarm switch.
@@ -945,6 +948,28 @@ class ScreensaverManager:
         if moved:
             self._save()
         return found
+
+    # ---------------- online calendars (0.6.5) ----------------
+    def online_calendars(self) -> dict[str, str]:
+        """{Remote Calendar entry id: its calendar entity (or "")} for the online calendars added here that still
+        exist (one deleted in Settings drops out)."""
+        ent_reg = er.async_get(self.hass)
+        out = {}
+        for entry_id in list(self.online):
+            if self.hass.config_entries.async_get_entry(entry_id) is None:
+                continue
+            out[entry_id] = next((e.entity_id for e in er.async_entries_for_config_entry(ent_reg, entry_id)
+                                  if e.domain == "calendar"), "")
+        return out
+
+    @callback
+    def _refresh_online(self, _now=None) -> None:
+        """Remote Calendar reads a link once a day on its own; the online calendars added here are read every 15
+        minutes so a change in Google Calendar shows up soon."""
+        ids = [e for e in self.online_calendars().values() if e]
+        if ids and self.hass.services.has_service("homeassistant", "update_entity"):
+            self.hass.async_create_task(self.hass.services.async_call(
+                "homeassistant", "update_entity", {"entity_id": ids}, blocking=False))
 
     # ---------------- option changes without a restart (0.6.2) ----------------
     def _live_change(self, old: dict, new: dict) -> bool:

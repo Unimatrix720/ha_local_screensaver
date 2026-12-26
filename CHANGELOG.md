@@ -2,6 +2,12 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.6.5
+- **Online calendars** (Management › Calendars): type a name, paste a calendar link (.ics or webcal://, like Google's Secret address in iCal format) and press **Add online calendar**. It sets up Home Assistant's Remote Calendar for the link and adds the calendar to the screensavers' list, without a restart. A link that can't be used says why (needs a sign-in, can't be reached, not a calendar feed). The link is kept hidden: dots in its box, never in Status, cleared once added. **Remove online calendar** deletes one again.
+- Online calendars added here are read every 15 minutes (Remote Calendar on its own reads a link once a day).
+- **Online calendars** switch on Dashboard Management (on to start with) shows or hides this and allows it.
+- Dashboard v5.6.
+
 ## 0.6.4
 - **Show pairing codes** (Dashboard Management, on by default): the tablets waiting to pair are listed as Address · Code · Waiting on Access & Pairing and on Screensavers & Tablets (Waiting to Pair), and picking a request under **Request** fills in its code. Pair by address with a stack of tablets, or from off site without seeing the screen. Turn it off for a client to keep codes only on the tablets.
 - Dashboard v5.5.

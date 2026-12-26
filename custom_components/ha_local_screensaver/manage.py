@@ -14,7 +14,7 @@ from homeassistant.components.button import ButtonEntity
 from homeassistant.components.select import SelectEntity
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.components.switch import SwitchEntity
-from homeassistant.components.text import TextEntity
+from homeassistant.components.text import TextEntity, TextMode
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_call_later
@@ -78,9 +78,12 @@ def entities(mgr, platform: str) -> list:
                 TabletShows(mgr, M, "tablet_screensaver", "Tablet screensaver"),
                 ScreenPick(mgr, M, "rename", "Rename screensaver"),
                 ScreenPick(mgr, M, "remove", "Remove screensaver"),
-                ReloadPick(mgr, M, "reload", "Screens")]
+                ReloadPick(mgr, M, "reload", "Screens"),
+                OnlinePick(mgr, M, "online_pick", "Online calendar")]
     if platform == "text":
         return [LibraryText(mgr, M, "photo_library", "Photo library"),
+                OnlineText(mgr, M, "online_name", "Online calendar name"),
+                OnlineText(mgr, M, "online_link", "Online calendar link"),
                 MText(mgr, M, "pair_code", "Pairing code"),
                 MText(mgr, M, "pair_name", "Pairing tablet name"),
                 MText(mgr, M, "rename_to", "Rename to")]
@@ -632,7 +635,9 @@ class ConfirmSwitch(ScreensaverEntity, SwitchEntity):
 
 
 # ---------------- buttons ----------------
-BUTTONS = [("page_reload", "Page reload", "mdi:refresh"),
+BUTTONS = [("online_add", "Add online calendar", "mdi:calendar-plus"),
+           ("online_remove", "Remove online calendar", "mdi:calendar-remove"),
+           ("page_reload", "Page reload", "mdi:refresh"),
            ("photo_next", "Photo next", "mdi:skip-next"),
            ("photo_rescan", "Photo rescan", "mdi:folder-refresh"),
            ("photo_cache_rebuild", "Photo cache rebuild", "mdi:database-refresh"),
@@ -654,7 +659,11 @@ class MButton(ScreensaverEntity, ButtonEntity):
 
     async def async_press(self) -> None:  # noqa: C901
         mgr, f = self.mgr, self.field
-        if f in ("page_reload", "photo_next"):
+        if f == "online_add":
+            await add_online(mgr)
+        elif f == "online_remove":
+            await remove_online(mgr)
+        elif f in ("page_reload", "photo_next"):
             key, label = picked_reload(mgr)
             mgr.bump(key, "reload" if f == "page_reload" else "next")
             _done(mgr, "screens", f"{'Reloading' if f == 'page_reload' else 'Next photo on'} {label}.")
@@ -794,7 +803,9 @@ class ListSensor(ScreensaverEntity, SensorEntity):
         if f == "status":
             return {"page": mgr.m.get("page") or None, "at": mgr.m.get("at")}
         if f == "calendars":
-            return {"calendars": list(mgr.calendar_labels(mgr.calendars))}
+            return {"calendars": list(mgr.calendar_labels(mgr.calendars)),
+                    "online": [mgr.online[e]["name"] for e in mgr.online_calendars()],
+                    "online_allowed": bool(mgr.dash.get("online_calendars", True))}
         if f == "photo_folders":
             return {"folders": {"/media/" + fo: len(mgr.index.get(fo, {})) for fo in mgr.folders_in_use()},
                     "photo_library": "/media/" + mgr.photo_library, "photo_size": mgr.photo_size,
@@ -832,3 +843,129 @@ class ListSensor(ScreensaverEntity, SensorEntity):
             return {"screensavers": rows, "remove_tablets": count.get(rm, 0) if rm else 0,
                     "remove_name": mgr.screensavers.get(rm, "")}
         return {}
+
+
+# ---------------- online calendars (0.6.5) ----------------
+ONLINE_ERRORS = {
+    "forbidden": "That link needs a sign-in, so it can't be read. For Google use the calendar's Secret address in "
+                 "iCal format (its settings › Integrate calendar).",
+    "timeout_connect": "That link didn't answer in time. Check it and try again.",
+    "cannot_connect": "Couldn't reach that link. Check it (it should start with https:// or webcal://) and try again.",
+    "invalid_ics_file": "That link isn't a calendar feed (.ics) Home Assistant can read.",
+}
+
+
+class OnlineText(ScreensaverEntity, TextEntity):
+    """Online calendar name / link (Management › Calendars): then Add online calendar. The link is like a password:
+    it's never shown (the box shows dots), never in Status, and cleared once it's added."""
+    _attr_native_max = 1024
+
+    def __init__(self, mgr, key, field, name) -> None:
+        super().__init__(mgr, key, field, name)
+        self._attr_icon = "mdi:link-variant" if field == "online_link" else "mdi:calendar-edit"
+        if field == "online_link":
+            self._attr_mode = TextMode.PASSWORD
+
+    @property
+    def native_value(self) -> str:
+        val = self.mgr.m.get(self.field, "")
+        return ("•" * 8 if val else "") if self.field == "online_link" else val
+
+    async def async_set_value(self, value: str) -> None:
+        value = (value or "").strip()
+        if self.field == "online_link" and value and set(value) == {"•"}:
+            return                                          # the dots shown back: keep the link typed before
+        self.mgr.m[self.field] = value[:NEW_NAME_MAX] if self.field == "online_name" else value
+        self.mgr._notify(M)
+
+
+def _online_names(mgr) -> dict[str, str]:
+    return {mgr.online[e]["name"]: e for e in mgr.online_calendars()}
+
+
+class OnlinePick(_MSelect):
+    """Online calendar: which online calendar Remove online calendar deletes."""
+    _attr_icon = "mdi:calendar-cloud"
+
+    def _choices(self) -> list[str]:
+        return list(_online_names(self.mgr)) or [NONE]
+
+    @property
+    def current_option(self) -> str:
+        names = _online_names(self.mgr)
+        return next((n for n, e in names.items() if e == self.mgr.m.get("online_pick")), next(iter(names), NONE))
+
+    def _pick(self, option: str) -> None:
+        self.mgr.m["online_pick"] = _online_names(self.mgr).get(option, "")
+        self.mgr._notify(M)
+
+
+async def add_online(mgr) -> None:
+    """Add online calendar: sets up Home Assistant's Remote Calendar for the link (like Settings › Add integration ›
+    Remote Calendar), then adds the new calendar to the screensavers' list (no restart)."""
+    import asyncio  # noqa: PLC0415
+    hass, page = mgr.hass, "calendars"
+    if not mgr.dash.get("online_calendars", True):
+        _fail(mgr, page, "Adding online calendars is turned off (Online calendars on the Dashboard Management device).")
+    name = re.sub(r"\s+", " ", mgr.m.get("online_name", "")).strip()
+    link = mgr.m.get("online_link", "").strip()
+    if not name:
+        _fail(mgr, page, "Type a name for it in Online calendar name first.")
+    if not link:
+        _fail(mgr, page, "Paste the calendar's link in Online calendar link first.")
+    if not re.match(r"^(https?|webcal)://", link, re.I):
+        _fail(mgr, page, "That doesn't look like a calendar link: it should start with https:// or webcal://.")
+    try:
+        r = await hass.config_entries.flow.async_init("remote_calendar", context={"source": "user"})
+        data = {"calendar_name": name, "url": link}
+        schema = r.get("data_schema")
+        if schema is not None and any(str(k) == "verify_ssl" for k in schema.schema):
+            data["verify_ssl"] = True
+        r = await hass.config_entries.flow.async_configure(r["flow_id"], data)
+    except Exception as err:  # noqa: BLE001 - Remote Calendar missing or changed
+        _fail(mgr, page, f"Couldn't add it: {str(err) or type(err).__name__}.")
+    if r["type"] == "abort":
+        _fail(mgr, page, f"There's already an online calendar named {name} or with that link.")
+    if r["type"] != "create_entry":
+        code = (r.get("errors") or {}).get("base", "")
+        try:
+            hass.config_entries.flow.async_abort(r["flow_id"])
+        except Exception:  # noqa: BLE001
+            pass
+        _fail(mgr, page, ONLINE_ERRORS.get(code, "Couldn't add that calendar."))
+    entry_id = r["result"].entry_id
+    mgr.online[entry_id] = {"name": name}
+    mgr.m.update(online_name="", online_link="")
+    mgr._save()
+    ent = ""
+    for _ in range(20):                                     # its calendar entity appears once it has loaded
+        ent = mgr.online_calendars().get(entry_id, "")
+        if ent:
+            break
+        await asyncio.sleep(0.5)
+    if ent:
+        _done(mgr, page, f"Added online calendar {name}. Pick it on each screensaver that should show it.")
+        if ent not in mgr.calendars:
+            _set_options(mgr, **{OPT_CALENDARS: [*mgr.calendars, ent]})
+    else:
+        _done(mgr, page, f"Added online calendar {name}. It joins the list once Home Assistant has read it "
+                         "(Add a calendar).")
+
+
+async def remove_online(mgr) -> None:
+    hass, page = mgr.hass, "calendars"
+    if not mgr.dash.get("online_calendars", True):
+        _fail(mgr, page, "Online calendars are turned off on the Dashboard Management device.")
+    names = _online_names(mgr)
+    entry_id = mgr.m.get("online_pick") if mgr.m.get("online_pick") in names.values() else next(iter(names.values()), "")
+    if not entry_id:
+        _fail(mgr, page, "There are no online calendars added here.")
+    name = mgr.online[entry_id]["name"]
+    ent = mgr.online_calendars().get(entry_id, "")
+    mgr.online.pop(entry_id, None)
+    mgr.m["online_pick"] = ""
+    mgr._save()
+    if ent in mgr.calendars:
+        _set_options(mgr, **{OPT_CALENDARS: [c for c in mgr.calendars if c != ent]})
+    await hass.config_entries.async_remove(entry_id)
+    _done(mgr, page, f"Removed online calendar {name}.")
