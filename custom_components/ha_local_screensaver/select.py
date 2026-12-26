@@ -64,6 +64,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     ents += [SampleTemplateSelect(mgr, EDITOR_KEY, i) for i in range(SAMPLE_COUNT)]
     ents.append(NewStartSelect(mgr, EDITOR_KEY, "new_start", "New screensaver start"))
     ents.append(NewTemplateStartSelect(mgr, TEMPLATES_KEY, "new_template_start", "New template start"))
+    ents.append(TemplateForAllSelect(mgr, TEMPLATES_KEY, "template_for_all", "Template for all screens"))
     if mgr.dashboard_pairing:
         ents.append(PairScreensaverSelect(mgr, EDITOR_KEY, "pair_screensaver", "Pairing screensaver"))
     ents += [TabletScreensaverSelect(mgr, key, "screensaver", "Screensaver") for key in tablet_keys(mgr)]
@@ -475,3 +476,26 @@ class NewTemplateStartSelect(ScreensaverEntity, SelectEntity):
     async def async_select_option(self, option: str) -> None:
         self.mgr.t_new_copy = option.startswith("Copy")
         self.mgr._notify(self.key)
+
+
+class TemplateForAllSelect(ScreensaverEntity, SelectEntity):
+    """Template for all screens (Message Templates): the Default's Message template, changed right away (screens
+    with their own keep theirs). The same setting as the Default device's, with an ID that's the same on every
+    install, for dashboards."""
+    _attr_icon = "mdi:television-play"
+
+    @property
+    def options(self) -> list[str]:
+        return [NO_TEMPLATE] + self.mgr.template_names()
+
+    @property
+    def current_option(self) -> str | None:
+        t = self.mgr.templates.get(self.mgr.get(DEFAULT_KEY, "message_template"))
+        return t["name"] if t else NO_TEMPLATE
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(self.mgr.async_add_listener(DEFAULT_KEY, self.async_write_ha_state))
+
+    async def async_select_option(self, option: str) -> None:
+        self.mgr.set(DEFAULT_KEY, "message_template", self.mgr.template_id(option) or "")

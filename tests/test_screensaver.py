@@ -1266,7 +1266,7 @@ async def test_diagnostics_have_no_secrets(hass, media, hass_client_no_auth):
     text = str(diag)
     rec = entry.runtime_data.tablets["lobby_door"]
     assert rec["hash"] not in text and rec["cookie"] not in text
-    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.5.10"
+    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.5.11"
 
 
 # ---------------------------------------------------------------- 0.4.6 ----------------------------------------------------------------
@@ -1555,7 +1555,7 @@ async def test_templates_dashboard_editor(hass, media, hass_client_no_auth):
     mgr = entry.runtime_data
     client = await hass_client_no_auth()
     cfg = lambda q="?screensaver=lobby": client.get(f"/api/ha_local_screensaver/config{q}")
-    T = "message_templates_venue"
+    T = "message_templates"                                       # fixed IDs (0.5.11)
     dev = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, "templates")})
     assert dev.name == "Message Templates Venue" and dev.model == "Message templates"
     starters = sorted((t["name"] for t in mgr.templates.values()), key=str.lower)
@@ -2383,3 +2383,28 @@ async def test_0510_new_template_flow(hass, media):
     await _call(hass, "select", "select_option", f"select.{T}_new_template_start", option="Start fresh")
     await _call(hass, "button", "press", f"button.{T}_create_template")
     assert mgr.templates[mgr.template_id("Plain")]["board_color"] == mgr.get("default", "board_color")
+
+
+async def test_0511_fixed_editor_ids(hass, media):
+    """0.5.11: with an install name, the Screensaver Editor's and Message Templates' entity IDs stay fixed (one
+    dashboard for every install); old install-name IDs move to them, IDs you renamed yourself don't."""
+    from homeassistant.helpers import entity_registry as er
+    entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}, "install_name": "Unimatrix"})
+    assert hass.states.get("select.screensaver_editor_background") is not None
+    assert hass.states.get("select.message_templates_template") is not None
+    assert hass.states.get("select.message_templates_template_for_all_screens") is not None
+    assert hass.states.get("select.default_screensaver_unimatrix_background") is not None   # others keep the name
+    reg = er.async_get(hass)
+    # an old install-name ID and one renamed by hand
+    reg.async_update_entity("select.screensaver_editor_card_side", new_entity_id="select.screensaver_editor_unimatrix_card_side")
+    reg.async_update_entity("select.screensaver_editor_clock_style", new_entity_id="select.server_clock_style")
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert reg.async_get("select.screensaver_editor_card_side") is not None
+    assert reg.async_get("select.screensaver_editor_clock_style") is not None        # renamed by hand: put back
+    # Template for all screens = the Default's template, right away
+    mgr = entry.runtime_data
+    await _call(hass, "select", "select_option", "select.message_templates_template_for_all_screens",
+                option="Event - Wedding")
+    assert mgr.get("default", "message_template") == mgr.template_id("Event - Wedding")
+    assert hass.states.get("select.default_screensaver_unimatrix_message_template").state == "Event - Wedding"
