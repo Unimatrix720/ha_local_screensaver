@@ -2,6 +2,13 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.5.9
+- **Catalog page**: browse every picture without scrolling pick lists. Open it from the preview page (📚 Catalog) or the dashboard.
+  - **Headers & footers**: grouped by category (your own under Yours, first), a search box, each drawn on your background in your header color (or its own colors). Tap **Use as header** / **Use as footer** (unsaved until Save). **Upload a picture** adds one.
+  - **Logos** (Screensaver Editor): **Use as logo**, **Upload a logo**.
+  - **Photos** (Screensaver Editor): the photo folder's photos as thumbnails, any library folder. **Upload photos** (shrunk to the Photo size) and **Remove** (deletes the photo from the folder, after a check).
+- **Preview page buttons renamed and grouped**: **Files: Export / Import** and **Upload: Photos / Logo / Header / Footer** (templates: Header / Footer), plus **📚 Catalog**.
+
 ## 0.5.8
 - **Calendars scale to big venues.** Each screen keeps a list of calendars instead of a switch per calendar: **Calendar show add** and **Calendar show remove** pick lists plus a **Calendars shown** sensor on the Default, every screensaver and the Screensaver Editor. Every screen shows the same calendars as before the update.
 - **Configure → Screensaver calendars**: pick a screensaver and tick its calendars. **Set calendars** action for automations.

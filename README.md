@@ -260,6 +260,19 @@ One device for a dashboard that edits **any** screensaver, so a dashboard doesn'
 
 [![Screensaver Editor preview page](docs/screens/editor_preview.jpg)](docs/screens/editor_preview.jpg)
 
+## Preview & Files, and the Catalog
+
+The preview link (Screensaver Editor's **Preview link**, Message Templates' **Template preview link**) opens the **Preview & Files** page: the screensaver or template with your unsaved changes, live. Its buttons, at the bottom:
+- **Files: Export / Import**: a settings or template file to email, or one someone sent you.
+- **Upload: Photos / Logo / Header / Footer** (templates: Header / Footer): from the computer, picked in the draft.
+- **📚 Catalog**: every picture on one scrolling page.
+  - **Headers & footers**: by category (your uploads first, under Yours), with a search box, drawn on your background in your header color (**Show own colors** for the image as-is). **Use as header** / **Use as footer**; **Upload a picture**.
+  - **Logos** (screensavers): **Use as logo**; **Upload a logo**.
+  - **Photos** (screensavers): the photo folder's photos as thumbnails (any library folder). **Upload photos** (shrunk to the Photo size) and **Remove** (deletes it from the folder, for every screen using it, after a check).
+- Add `&catalog=headers`, `logos` or `photos` to a preview link to open the Catalog on that section. Home network only, and only with the link's token.
+
+[![Catalog page](docs/screens/catalog.jpg)](docs/screens/catalog.jpg)
+
 ## Screensaver export and import
 
 Build a screensaver's look once and use it at the next client.

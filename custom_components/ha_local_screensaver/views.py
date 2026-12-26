@@ -464,10 +464,10 @@ class UploadView(_Base):
             if (request.content_length or 0) > PHOTO_UPLOAD_MAX:
                 return web.json_response({"error": "That photo is too big (up to 40 MB)."}, status=413, headers=NO_STORE)
             try:
-                saved = await mgr.async_add_photo(q.get("name", ""), await request.read())
+                saved = await mgr.async_add_photo(q.get("name", ""), await request.read(), q.get("folder"))
             except ValueError as err:
                 return web.json_response({"error": str(err)}, status=400, headers=NO_STORE)
-            return web.json_response({"saved": saved, "kind": kind, "folder": mgr.get(EDITOR_KEY, "photo_folder")},
+            return web.json_response({"saved": saved, "kind": kind, "folder": mgr.catalog_folder(q.get("folder"))},
                                      headers=NO_STORE)
         if (request.content_length or 0) > transfer.MAX_IMAGE:
             return web.json_response({"error": "That file is too big (up to 8 MB)."}, status=413, headers=NO_STORE)
@@ -476,10 +476,111 @@ class UploadView(_Base):
         except ValueError as err:
             return web.json_response({"error": str(err)}, status=400, headers=NO_STORE)
         field = {"logo": "logo_file", "header": "header_file", "footer": "footer_file"}[kind]
-        mgr.set(key, field, saved)
+        if q.get("pick") != "0":                      # the Catalog adds to the library without picking it
+            mgr.set(key, field, saved)
         return web.json_response({"saved": saved, "renamed": saved != q.get("name"), "kind": kind}, headers=NO_STORE)
+
+
+def _editor_for(mgr, q) -> str | None:
+    """Which editor a Catalog / preview request belongs to, by its token: the Screensaver Editor or Message
+    Templates (None = no valid token)."""
+    if mgr and mgr.editor_token_ok(q.get("editor")):
+        return EDITOR_KEY
+    if mgr and q.get("token") and hmac.compare_digest(q.get("token", ""), mgr.draft_token):
+        return TEMPLATES_KEY
+    return None
+
+
+class CatalogView(_Base):
+    """Catalog (0.5.9): the header/footer pictures, logos (Screensaver Editor) and the photos in a folder
+    (Screensaver Editor, ?folder=). With an editor's token; home network only."""
+    url = "/api/ha_local_screensaver/catalog"
+    name = "api:ha_local_screensaver:catalog"
+
+    async def get(self, request: web.Request) -> web.Response:
+        if not _local_only(self.hass, request):
+            return web.Response(status=404)
+        mgr = _manager(self.hass)
+        key = _editor_for(mgr, request.query)
+        if not key:
+            return web.json_response({"error": "expired"}, status=404, headers=NO_STORE)
+        look = mgr.page_board(mgr.look(key) if key == EDITOR_KEY else mgr.effective(TEMPLATES_KEY))
+        out = {"editor": "screensaver" if key == EDITOR_KEY else "template", "images": mgr.catalog_images(),
+               "look": {k: look[k] for k in ("style", "color", "color2", "header_color", "footer_color")},
+               "header": mgr.get(key, "header_file"), "footer": mgr.get(key, "footer_file")}
+        if key == EDITOR_KEY:
+            folder = mgr.catalog_folder(request.query.get("folder"))
+            out.update(logos=list(mgr.logo_files), logo=mgr.get(key, "logo_file"), folders=list(mgr.folders),
+                       folder=folder, photos=mgr.catalog_photos(folder), screensaver=mgr.screen_label(mgr.ed_key))
+        else:
+            out["template"] = mgr.draft.get("name") or "New template"
+        return web.json_response(out, headers=NO_STORE)
+
+
+class CatalogFileView(_Base):
+    """A Catalog picture: ?kind=image|logo|photo&name=...(&folder=). Photos come as small thumbnails."""
+    url = "/api/ha_local_screensaver/catalog_file"
+    name = "api:ha_local_screensaver:catalog_file"
+
+    async def get(self, request: web.Request) -> web.StreamResponse:
+        if not _local_only(self.hass, request):
+            return web.Response(status=404)
+        mgr = _manager(self.hass)
+        q = request.query
+        key = _editor_for(mgr, q)
+        kind = q.get("kind", "")
+        if not key or (kind in ("logo", "photo") and key != EDITOR_KEY):
+            return web.Response(status=404)
+        folder = mgr.catalog_folder(q.get("folder")) if kind == "photo" else ""
+        path = await self.hass.async_add_executor_job(mgr.catalog_file, kind, q.get("name", ""), folder)
+        if not path:
+            return web.Response(status=404)
+        ctype = _LOGO_TYPES.get(os.path.splitext(path)[1].lower()) or (
+            "image/jpeg" if path.lower().endswith((".jpg", ".jpeg")) else "image/webp" if path.lower().endswith(".webp")
+            else "application/octet-stream")
+        return web.FileResponse(path, headers={"Cache-Control": "private, max-age=3600", "Content-Type": ctype,
+                                               "Content-Security-Policy": "script-src 'none'"})
+
+
+class CatalogUseView(_Base):
+    """Use a Catalog picture: ?kind=header|footer|logo&name=... (set in that editor's draft, unsaved)."""
+    url = "/api/ha_local_screensaver/catalog_use"
+    name = "api:ha_local_screensaver:catalog_use"
+
+    async def post(self, request: web.Request) -> web.Response:
+        if not _local_only(self.hass, request):
+            return web.Response(status=404)
+        mgr = _manager(self.hass)
+        key = _editor_for(mgr, request.query)
+        if not key:
+            return web.json_response({"error": "expired"}, status=404, headers=NO_STORE)
+        try:
+            mgr.catalog_use(key, request.query.get("kind", ""), request.query.get("name", ""))
+        except ValueError as err:
+            return web.json_response({"error": str(err)}, status=400, headers=NO_STORE)
+        return web.json_response({"ok": True}, headers=NO_STORE)
+
+
+class PhotoRemoveView(_Base):
+    """Catalog > Photos > Remove: delete a photo from a folder (Screensaver Editor token only)."""
+    url = "/api/ha_local_screensaver/photo_remove"
+    name = "api:ha_local_screensaver:photo_remove"
+
+    async def post(self, request: web.Request) -> web.Response:
+        if not _local_only(self.hass, request):
+            return web.Response(status=404)
+        mgr = _manager(self.hass)
+        if _editor_for(mgr, request.query) != EDITOR_KEY:
+            return web.json_response({"error": "expired"}, status=404, headers=NO_STORE)
+        folder = mgr.catalog_folder(request.query.get("folder"))
+        try:
+            await mgr.async_remove_photo(folder, request.query.get("name", ""))
+        except ValueError as err:
+            return web.json_response({"error": str(err)}, status=400, headers=NO_STORE)
+        return web.json_response({"ok": True}, headers=NO_STORE)
 
 
 ALL_VIEWS = [PageView, ConfigView, ByeView, PhotosView, PhotoView, SyncView, LogoView, ImageView, FontView, AgendaView,
              WeatherView, PairStartView, PairStatusView, PreviewView,
-             TemplateExportView, TemplateImportView, ScreensaverExportView, ScreensaverImportView, UploadView]
+             TemplateExportView, TemplateImportView, ScreensaverExportView, ScreensaverImportView, UploadView,
+             CatalogView, CatalogFileView, CatalogUseView, PhotoRemoveView]
