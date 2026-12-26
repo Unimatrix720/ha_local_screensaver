@@ -86,6 +86,10 @@ class _Base(HomeAssistantView):
             if not mgr.editor_token_ok(request.query.get("editor")):
                 return None, None, None, web.json_response({"error": "expired"}, status=404, headers=NO_STORE)
             return hass, mgr, (EDITOR_KEY, None), None
+        if "preview" in request.query:                # Template preview link (its pictures, Pairing mode too)
+            if not _local_only(hass, request) or not mgr.preview_for_token(request.query.get("preview", "")):
+                return None, None, None, web.json_response({"error": "expired"}, status=404, headers=NO_STORE)
+            return hass, mgr, (DEFAULT_KEY, None), None
         if mgr.access == ACCESS_PAIRING:
             tid = mgr.tablet_from_cookies(request.cookies)
             if tid is None:

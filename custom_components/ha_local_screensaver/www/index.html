@@ -320,7 +320,7 @@
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.5.11";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.5.12";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const SCREEN = (P.get("screensaver") || P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
@@ -328,7 +328,8 @@ const PREVIEW = P.get("preview") || "";   // a Message template preview link: th
 const EDITOR = P.get("editor") || "";
 const CATALOG = P.get("catalog") || "";   // the Catalog page (headers, logos, photos) instead of the screensaver     // a Screensaver Editor preview link: the screensaver with the unsaved changes
 const API = "/api/ha_local_screensaver/";
-const q = extra => "?" + new URLSearchParams(Object.assign(SCREEN ? { screensaver: SCREEN } : {}, EDITOR ? { editor: EDITOR } : {}, extra || {})).toString();
+const q = extra => "?" + new URLSearchParams(Object.assign(SCREEN ? { screensaver: SCREEN } : {}, EDITOR ? { editor: EDITOR } : {},
+  PREVIEW ? { preview: PREVIEW } : {}, extra || {})).toString();   // a preview link's key goes with every request
 const CAL_COLORS = ["#4f8df7", "#f2b33d", "#58c98a", "#e2679b", "#a98bf5"];
 const $ = id => document.getElementById(id);
 const status = { set(k, msg) { this[k] = msg; $("status").textContent = Object.values(this).filter(v => typeof v === "string" && v).join("  ·  "); } };
