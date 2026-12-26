@@ -2,6 +2,15 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.6.6
+- **Uploading is in the 📚 Catalog only:** the preview pages' Upload buttons are gone; the bar is Files: Export · Import · 📚 Catalog. The Catalog uploads and picks pictures, and no longer deletes anything (photos included).
+- **Manage catalog** (Management › Files › **Open manage catalog**): a one-use link, made when you press the button, that must be opened within 5 minutes and stops working once opened (a bookmarked or forwarded link is no use). There: upload, tick pictures or photos, **Select all**, and **Move to Trash**.
+  - Headers and footers that come with the integration can't be deleted (Built-in).
+  - Headers, footers and logos a screensaver or template uses can't be deleted (In use: who).
+  - Photos in a folder a screensaver rotates through can only be deleted with **Allow deleting photos from folders a screensaver uses** ticked.
+- **Trash:** deleted pictures go to a hidden Trash (`/media/.screensaver_trash`); photos to a hidden `.screensaver_trash` folder inside their own photo folder (on a NAS too, so it's a quick move). The Manage catalog's Trash tab can **Restore** (a taken name gets " (2)") or **Delete forever**. Anything in Trash longer than **Trash keep days** (30, 7–90) is deleted for good. **Empty trash** needs its confirm switch. Removing the integration leaves Trash alone and says where it is.
+- Dashboard v5.7: a **Files** page on Management, and every note now says to upload in the 📚 Catalog.
+
 ## 0.6.5
 - **Online calendars** (Management › Calendars): type a name, paste a calendar link (.ics or webcal://, like Google's Secret address in iCal format) and press **Add online calendar**. It sets up Home Assistant's Remote Calendar for the link and adds the calendar to the screensavers' list, without a restart. A link that can't be used says why (needs a sign-in, can't be reached, not a calendar feed). The link is kept hidden: dots in its box, never in Status, cleared once added. **Remove online calendar** deletes one again.
 - Online calendars added here are read every 15 minutes (Remote Calendar on its own reads a link once a day).

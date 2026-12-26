@@ -11,6 +11,7 @@ import os
 import re
 
 from homeassistant.components.button import ButtonEntity
+from homeassistant.components.number import NumberEntity, NumberMode
 from homeassistant.components.select import SelectEntity
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.components.switch import SwitchEntity
@@ -20,7 +21,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
 
-from . import dashboard
+from . import dashboard, files
 from .const import (ACCESS_OPEN, ACCESS_PAIRING, ALARM_ICON_AUTO, ALARM_ICONS, ALARM_MODES, DASH_KEY,
                     DASH_SWITCHES, DEFAULT_KEY, MANAGE_KEY, NEW_NAME_MAX, OPT_ACCESS, OPT_ALARM_ICONS,
                     OPT_ALARM_PANEL, OPT_CALENDARS, OPT_DASHBOARD_PAIRING, OPT_PHOTO_LIBRARY, OPT_PHOTO_SIZE,
@@ -92,7 +93,10 @@ def entities(mgr, platform: str) -> list:
                 + [DashboardPairing(mgr, DASH_KEY, "access", "Tablet access and pairing"),
                    ConfirmSwitch(mgr, M, "remove_confirm", "Remove confirm"),
                    ConfirmSwitch(mgr, M, "access_mode_confirm", "Access mode confirm"),
-                   ConfirmSwitch(mgr, M, "photo_size_confirm", "Photo size confirm")])
+                   ConfirmSwitch(mgr, M, "photo_size_confirm", "Photo size confirm"),
+                   ConfirmSwitch(mgr, M, "empty_trash_confirm", "Empty trash confirm")])
+    if platform == "number":
+        return [TrashKeepDays(mgr, M, "trash_keep_days", "Trash keep days")]
     if platform == "button":
         return [MButton(mgr, M, f, n, i) for f, n, i in BUTTONS]
     if platform == "sensor":
@@ -635,7 +639,9 @@ class ConfirmSwitch(ScreensaverEntity, SwitchEntity):
 
 
 # ---------------- buttons ----------------
-BUTTONS = [("online_add", "Add online calendar", "mdi:calendar-plus"),
+BUTTONS = [("open_manage", "Open manage catalog", "mdi:folder-open"),
+           ("empty_trash", "Empty trash", "mdi:delete-empty"),
+           ("online_add", "Add online calendar", "mdi:calendar-plus"),
            ("online_remove", "Remove online calendar", "mdi:calendar-remove"),
            ("page_reload", "Page reload", "mdi:refresh"),
            ("photo_next", "Photo next", "mdi:skip-next"),
@@ -659,7 +665,16 @@ class MButton(ScreensaverEntity, ButtonEntity):
 
     async def async_press(self) -> None:  # noqa: C901
         mgr, f = self.mgr, self.field
-        if f == "online_add":
+        if f == "open_manage":
+            files.new_link(mgr)
+            _done(mgr, "files", "A new Manage catalog link is ready below. Open it within 5 minutes; it works once.")
+        elif f == "empty_trash":
+            if not mgr.m.get("empty_trash_confirm"):
+                _fail(mgr, "files", "Turn on Empty trash confirm first (it turns off by itself after a minute).")
+            mgr.m["empty_trash_confirm"] = False
+            n = await files.async_purge(mgr)
+            _done(mgr, "files", f"Emptied the trash: {n} file{'s' if n != 1 else ''} deleted for good.")
+        elif f == "online_add":
             await add_online(mgr)
         elif f == "online_remove":
             await remove_online(mgr)
@@ -770,7 +785,8 @@ SENSORS = [("calendars", "Calendars", "mdi:calendar-multiple"),
            ("pairing_requests", "Pairing requests", "mdi:cellphone-key"),
            ("tablets", "Tablets", "mdi:tablet"),
            ("screensavers", "Screensavers", "mdi:monitor-dashboard"),
-           ("status", "Status", "mdi:information-outline")]
+           ("status", "Status", "mdi:information-outline"),
+           ("files", "Files", "mdi:folder-image")]
 
 
 class ListSensor(ScreensaverEntity, SensorEntity):
@@ -795,6 +811,8 @@ class ListSensor(ScreensaverEntity, SensorEntity):
             return len(mgr.tablets)
         if f == "screensavers":
             return len(mgr.screen_keys())
+        if f == "files":
+            return len(mgr.trash)
         return (mgr.m.get("note") or "Ready")[:255]
 
     @property
@@ -802,6 +820,11 @@ class ListSensor(ScreensaverEntity, SensorEntity):
         mgr, f = self.mgr, self.field
         if f == "status":
             return {"page": mgr.m.get("page") or None, "at": mgr.m.get("at")}
+        if f == "files":
+            lk = files.link(mgr)
+            until = mgr.manage_link.get("until_utc") if lk else None
+            return {"link": lk, "link_until": dt_util.utc_from_timestamp(until).isoformat() if until else None,
+                    "trash": len(mgr.trash), "keep_days": int(mgr.install.get("trash_keep_days", 30))}
         if f == "calendars":
             return {"calendars": list(mgr.calendar_labels(mgr.calendars)),
                     "online": [mgr.online[e]["name"] for e in mgr.online_calendars()],
@@ -969,3 +992,23 @@ async def remove_online(mgr) -> None:
         _set_options(mgr, **{OPT_CALENDARS: [c for c in mgr.calendars if c != ent]})
     await hass.config_entries.async_remove(entry_id)
     _done(mgr, page, f"Removed online calendar {name}.")
+
+
+class TrashKeepDays(ScreensaverEntity, NumberEntity):
+    """Trash keep days: anything in Trash longer than this is deleted for good (checked every few hours)."""
+    _attr_icon = "mdi:delete-clock"
+    _attr_native_min_value = 7
+    _attr_native_max_value = 90
+    _attr_native_step = 1
+    _attr_native_unit_of_measurement = "d"
+    _attr_mode = NumberMode.BOX
+
+    @property
+    def native_value(self) -> float:
+        return int(self.mgr.install.get("trash_keep_days", 30))
+
+    async def async_set_native_value(self, value: float) -> None:
+        self.mgr.install["trash_keep_days"] = int(value)
+        self.mgr._save()
+        self.mgr._notify(M)
+        await self.mgr._trash_tick()

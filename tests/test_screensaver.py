@@ -967,7 +967,8 @@ async def test_nightly_rescan(hass, media):
         assert len(calls) == 1
     await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
-    assert entry.runtime_data.install == {"nightly_rescan": False, "nightly_rescan_time": "02:15"}   # kept
+    assert entry.runtime_data.install == {"nightly_rescan": False, "nightly_rescan_time": "02:15",
+                                          "trash_keep_days": 30}   # kept
 
 
 # ---------------------------------------------------------------- 0.4.3 ----------------------------------------------------------------
@@ -1269,7 +1270,7 @@ async def test_diagnostics_have_no_secrets(hass, media, hass_client_no_auth):
     text = str(diag)
     rec = entry.runtime_data.tablets["lobby_door"]
     assert rec["hash"] not in text and rec["cookie"] not in text
-    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.6.5"
+    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.6.6"
 
 
 # ---------------------------------------------------------------- 0.4.6 ----------------------------------------------------------------
@@ -2344,14 +2345,10 @@ async def test_059_catalog(hass, media, hass_client_no_auth):
     assert r.status == 200 and "header_file" not in mgr.ed_edits
     d = await (await client.get(f"/api/ha_local_screensaver/catalog?editor={tok}")).json()
     assert d["images"][0]["category"] == "Yours" and d["images"][0]["file"] == "Mine.png"
-    # remove a photo
+    # 0.6.6: the normal Catalog can't remove photos (the Manage catalog moves them to Trash)
     rel = d["photos"][0]
     r = await client.post(f"/api/ha_local_screensaver/photo_remove?folder=Wallpapers&name={rel}&editor={tok}")
-    assert r.status == 200 and not (media / "Wallpapers" / rel).exists()
-    await _rescanned(hass, entry)
-    assert rel not in mgr.index["Wallpapers"]
-    assert (await client.post(f"/api/ha_local_screensaver/photo_remove?folder=Wallpapers&name={rel}&editor={tok}")).status == 400
-    assert (await client.post(f"/api/ha_local_screensaver/photo_remove?folder=Wallpapers&name=x&token={mgr.draft_token}")).status == 404
+    assert r.status in (404, 405) and (media / "Wallpapers" / rel).exists()
     assert (await client.get("/api/ha_local_screensaver/catalog?editor=nope")).status == 404
 
 

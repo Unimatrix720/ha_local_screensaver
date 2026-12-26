@@ -251,15 +251,15 @@ One device for a dashboard that edits **any** screensaver, so a dashboard doesn'
 - **Discard changes** goes back to what's saved. **Reset to default** makes the screensaver follow the Default for everything (its message stays; not on the Default).
 - **Status**: Saved or Unsaved changes. Attributes: `screensaver`, `unsaved` (what isn't saved), `own` (settings the screensaver has as its own), `follows_default` (how many follow the Default), `note` (e.g. unsaved changes thrown away when you picked another screensaver).
 - **Preview on**: a screensaver whose tablets show the unsaved changes for 2 minutes, then go back by themselves.
-- **Preview link**: open it on a computer on the home network. It shows the screensaver with your unsaved changes (photos, calendar, weather and all) and follows the editor live. At the bottom center: **Files: Export / Import**, **Upload: Photos / Logo / Header / Footer** and **📚 Catalog** (see Preview & Files, below).
+- **Preview link**: open it on a computer on the home network. It shows the screensaver with your unsaved changes (photos, calendar, weather and all) and follows the editor live. At the bottom center: **Files: Export / Import** and **📚 Catalog** (upload and pick pictures; see Preview & Files, below).
 - **Photo next** and **Page reload** act on the picked screensaver's tablets right away (on the Default: every tablet).
 - **New screensaver name** + **Add screensaver** (follows the Default) or **Save as new screensaver** (a copy of what's in the editor, unsaved changes included). The integration reloads for a few seconds and the editor opens the new one. Removing a screensaver stays in Configure.
 - **Pairing** (Pairing mode, with **Pair from the dashboard** on in Configure > Access): **Pairing waiting** shows how many tablets show a code (and their addresses, never the codes). Type the code from the tablet in **Pairing code**, a **Pairing tablet name** and its **Pairing screensaver**, then **Pair tablet**. Five wrong codes pause it for 5 minutes. **Pairing clear requests** clears old codes. Unpairing stays admin-only.
 - **New screensaver start** + **Create screensaver**: Start fresh or Copy of the screensaver being edited, in one button. The Status sensor's `new_name` / `new_name_error` show whether the typed name can be used, and `created` names the one just made.
-- **Upload: Photos** on the preview page (or **Upload photos** in the Catalog): pick photos on the computer; each is turned upright, shrunk to the Photo size (Configure → Photo size) and saved as a JPEG in the edited screensaver's photo folder (the full-size file isn't kept), then the folder is rescanned. JPG, PNG and WebP, up to 40 MB each.
+- **Upload photos** in the Catalog: pick photos on the computer; each is turned upright, shrunk to the Photo size (Configure → Photo size) and saved as a JPEG in the edited screensaver's photo folder (the full-size file isn't kept), then the folder is rescanned. JPG, PNG and WebP, up to 40 MB each.
 - **Sample 1–3 title / content / template**: sample messages the previews rotate through instead of the real ones, each with its own template (like a calendar event's). Never shown on the screens.
 - **Background colors swap**: Color 1 and Color 2 trade places (a draft change; waits for Save).
-- **Upload: Logo / Header / Footer** on the preview page: the picture goes into Screensaver Logos or Screensaver Images (a taken name gets " (2)") and is picked in the draft.
+- Uploading a logo, header or footer is in the **📚 Catalog**: the picture goes into Screensaver Logos or Screensaver Images (a taken name gets " (2)"); then **Use** it.
 
 [![Screensaver Editor preview page](docs/screens/editor_preview.jpg)](docs/screens/editor_preview.jpg)
 
@@ -267,12 +267,12 @@ One device for a dashboard that edits **any** screensaver, so a dashboard doesn'
 
 The preview link (Screensaver Editor's **Preview link**, Message Templates' **Template preview link**) opens the **Preview & Files** page: the screensaver or template with your unsaved changes, live. Its buttons, at the bottom:
 - **Files: Export / Import**: a settings or template file to email, or one someone sent you.
-- **Upload: Photos / Logo / Header / Footer** (templates: Header / Footer): from the computer, picked in the draft.
-- **📚 Catalog**: every picture on one scrolling page.
+- **📚 Catalog**: every picture on one scrolling page, to upload and pick (it can't delete anything: that's the Manage catalog, below).
   - **Headers & footers**: by category (your uploads first, under Yours), with a search box, drawn on your background in your header color (**Show own colors** for the image as-is). **Use as header** / **Use as footer**; **Upload a picture**.
   - **Logos** (screensavers): **Use as logo**; **Upload a logo**.
-  - **Photos** (screensavers): the photo folder's photos as thumbnails (any library folder). **Upload photos** (shrunk to the Photo size) and **Remove** (deletes it from the folder, for every screen using it, after a check).
+  - **Photos** (screensavers): the photo folder's photos as thumbnails (any library folder). **Upload photos** (shrunk to the Photo size).
 - Add `&catalog=headers`, `logos` or `photos` to a preview link to open the Catalog on that section. Home network only, and only with the link's token.
+- **Manage catalog** (Management › Files › **Open manage catalog**, Manager and admins): a one-use link, valid 5 minutes and used up when opened. Tick pictures or photos (or **Select all**) and **Move to Trash**. Built-in headers and footers and pictures in use can't be deleted; photos in a folder a screensaver rotates through need **Allow deleting photos from folders a screensaver uses** ticked. The **Trash** tab restores or deletes for good; Trash empties itself after Trash keep days (30).
 
 [![Catalog page](docs/screens/catalog.jpg)](docs/screens/catalog.jpg)
 
@@ -357,7 +357,7 @@ For venues where several tablets show the same screensaver: turn on **Photo sync
 ## Client setup (quick start)
 
 1. **Install** through HACS (custom repository), restart Home Assistant, then Settings › Devices & services › Add integration › **HA Local Screensaver**. Give it an install name (the client's name) if you like.
-2. **Photos:** put photos in `/media/Screensaver` (or point **Photo library** at another folder in /media, a NAS share included), or add them from the preview page's **Upload: Photos**.
+2. **Photos:** put photos in `/media/Screensaver` (or point **Photo library** at another folder in /media, a NAS share included), or upload them in the preview page's **📚 Catalog** › Photos.
 3. **Calendars and weather:** Management › Calendars › **Add a calendar** for each one the screens may use; each screensaver then picks its own (Screensavers › Calendar). Weather is picked on each screensaver.
 4. **Screensavers:** Management › Screensavers & Tablets › **New screensaver** for each room or screen group, then style it on the **Screensavers** tab (Save when done).
 5. **Tablets:** in Fully Kiosk, set the screensaver URL to the **Screensaver Link** on the Management tab. **Open** mode: the link shows the Default; each screensaver has its own link there too (`?screensaver=<name>`). **Pairing** mode: each tablet shows a code; turn on **Tablet access and pairing**, then pair it on Management › Access & Pairing and pick what it shows.
@@ -377,6 +377,7 @@ The integration puts a **Screensaver** dashboard in the sidebar (at `/screensave
 - **Photos:** photo library, photo size (with a confirmation), Rescan now, Rebuild cache, nightly rescan and its time.
 - **Access & Pairing:** Open or Pairing (with a confirmation), waiting tablets by address (and code, with Show pairing codes on), deny or clear waiting tablets, pair a tablet with its code, unpair.
 - **Screensavers & Tablets:** reload or skip to the next photo on all screens, one screensaver's screens or one tablet; add, rename and remove screensavers (Remove only works while **Remove confirm** is on; it turns off by itself after a minute), and what each tablet shows.
+- **Files:** **Open manage catalog** makes a one-use link (open it within 5 minutes) to the Manage catalog, where pictures and photos can be selected and moved to **Trash**: built-in headers and footers and anything in use are protected, and photos in a screensaver's rotation need a tick first. Trash keeps them for 30 days (Trash keep days), then deletes them; **Empty trash** needs its confirm switch.
 - **Dashboard:** whether the sidebar dashboard loaded, and **Get YAML**.
 
 ![Screensavers & Tablets page](docs/screens/management_screensavers.png)

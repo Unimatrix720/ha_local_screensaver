@@ -209,6 +209,15 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     from .const import CACHE_FOLDER
     from .manager import STORE_VERSION
 
+    settings = await Store(hass, STORE_VERSION, "ha_local_screensaver.settings").async_load() or {}
+    trash = [r for r in settings.get("trash", []) if isinstance(r, dict)]
+    if trash:                                            # Trash is your files: left alone, but say where it is
+        places = sorted({os.path.dirname(r.get("trash", "")) for r in trash if r.get("trash")})
+        persistent_notification.async_create(
+            hass, f"HA Local Screensaver was removed with {len(trash)} file{'s' if len(trash) != 1 else ''} still in "
+            "its Trash. They were left alone (they're your files). Delete these hidden folders if you don't need "
+            "them:\n\n" + "\n".join(f"- `{p}`" for p in places),
+            title="Screensaver Trash left behind", notification_id="ha_local_screensaver_trash")
     for name in ("ha_local_screensaver.settings", "ha_local_screensaver.pairing"):
         await Store(hass, STORE_VERSION, name).async_remove()
     dirs = [os.path.join(tempfile.gettempdir(), "ha_local_screensaver_cache")]

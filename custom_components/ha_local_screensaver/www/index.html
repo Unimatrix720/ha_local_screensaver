@@ -257,6 +257,12 @@
   #cat #catmsg { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: #2b3138; padding: 10px 16px;
     border-radius: 10px; max-width: 70vw; z-index: 3; } #cat #catmsg:empty { display: none; }
   #cat .empty { color: #9aa0a6; padding: 20px 0; }
+  #cat .item { position: relative; } #cat .item.sel { border-color: #e57368; box-shadow: 0 0 0 1px #e57368; }
+  #cat .chk { position: absolute; top: 8px; left: 8px; z-index: 1; width: 22px; height: 22px; cursor: pointer; accent-color: #e57368; }
+  #cat .lock { color: #9aa0a6; font-size: 12px; } #cat .lock.use { color: #f0b860; }
+  #cat .bar2 { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 14px 0 4px; }
+  #cat button.danger { background: #5a1d1d; border-color: #8a2b2b; color: #ffcdc7; } #cat button:disabled { opacity: .45; cursor: default; }
+  #cat .warn { background: #3a2a12; border: 1px solid #7a5a22; color: #ffe2b0; border-radius: 10px; padding: 10px 14px; margin-top: 12px; }
   #pvbar .pvlbl { color: rgba(255,255,255,.85); font-size: .9em; margin-left: 8px; background: rgba(14,18,28,.6);
     padding: 3px 8px; border-radius: 6px; }   /* readable on light backgrounds too */
   #pvbar .pvup { display: flex; gap: 10px; align-items: center; } #pvbar .pvup[hidden] { display: none; }
@@ -320,12 +326,13 @@
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.6.5";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.6.6";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const SCREEN = (P.get("screensaver") || P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
 const PREVIEW = P.get("preview") || "";   // a Message template preview link: the template with a sample message
 const EDITOR = P.get("editor") || "";
+const MANAGE = P.get("manage") || "";     // 0.6.6: the one-use Manage catalog link (delete, Trash)
 const CATALOG = P.get("catalog") || "";   // the Catalog page (headers, logos, photos) instead of the screensaver     // a Screensaver Editor preview link: the screensaver with the unsaved changes
 const API = "/api/ha_local_screensaver/";
 const q = extra => "?" + new URLSearchParams(Object.assign(SCREEN ? { screensaver: SCREEN } : {}, EDITOR ? { editor: EDITOR } : {},
@@ -457,29 +464,6 @@ const PREVIEW_S = { card_side: "right", show_clock: true, clock_over_photo: true
   message_fade: .8 };
 const PREVIEW_CARDS = { show_calendar: true, calendar_style: "agenda", days: 3, order: { calendar: 13 },
   controls: true, controls_corner: true, controls_under: false, controls_text: "Room Controls" };
-/* Upload a logo / header / footer picture from a preview page (it's saved and picked in that editor's draft) */
-function uploadButtons(kinds, auth, say, after) {
-  const wrap = document.createElement("span"); wrap.className = "pvup";
-  const input = document.createElement("input"); input.type = "file"; input.hidden = true;
-  input.accept = ".png,.svg,.jpg,.jpeg,.webp,.gif,image/*";
-  let kind = "";
-  input.onchange = async e => {
-    const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-    say("Uploading " + f.name + "…");
-    try {
-      const r = await fetch(API + "upload?" + new URLSearchParams(Object.assign({ kind, name: f.name }, auth)), { method: "POST", body: f });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) { say(d.error === "expired" ? "This preview link has expired." : (d.error || "Couldn't upload that file.")); return; }
-      say(`Uploaded ${d.saved}${d.renamed ? " (that name was taken)" : ""} and picked it as the ${kind}. Press Save on the dashboard to keep it.`);
-      after();
-    } catch (err) { say("Can't reach Home Assistant."); }
-  };
-  const lbl = document.createElement("span"); lbl.className = "pvlbl"; lbl.textContent = "Upload:";
-  wrap.append(lbl, input);
-  kinds.forEach(k => { const b = document.createElement("button"); b.textContent = k[0].toUpperCase() + k.slice(1);
-    b.onclick = () => { kind = k; input.click(); }; wrap.appendChild(b); });
-  return wrap;
-}
 /* Download the template shown (a file to email), or import one into the Message Templates editor */
 const PreviewBar = {
   show(editor) {
@@ -494,8 +478,7 @@ const PreviewBar = {
       $("pvdl").href = API + "template_export?" + new URLSearchParams({ token: PREVIEW });
       $("pvim").onclick = () => $("pvfile").click();
       $("pvfile").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) f.text().then(t => this.send(t)); };
-      $("pvim").after(uploadButtons(["header", "footer"], { token: PREVIEW }, t => this.say(t), () => pollPreview()));
-      const cat = document.createElement("a"); cat.className = "pvup"; cat.textContent = "📚 Catalog";
+      const cat = document.createElement("a"); cat.className = "pvup"; cat.textContent = "📚 Catalog (upload, pick)";
       cat.href = location.pathname + "?" + new URLSearchParams({ preview: PREVIEW, catalog: "headers" }); bar.appendChild(cat);
     }
     $("pvim").hidden = !editor;                          // Configure's test links can download, not import
@@ -534,35 +517,10 @@ const EditorBar = {
       $("pvdl").href = API + "screensaver_export?" + new URLSearchParams({ editor: EDITOR });
       $("pvim").onclick = () => $("pvfile").click();
       $("pvfile").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) f.text().then(t => this.send(t)); };
-      const up = uploadButtons(["logo", "header", "footer"], { editor: EDITOR }, t => this.say(t), () => pollSettings());
-      up.insertBefore(this.photoButton(), up.querySelector("button"));
-      $("pvim").after(up);
-      const cat = document.createElement("a"); cat.textContent = "📚 Catalog";
+      const cat = document.createElement("a"); cat.textContent = "📚 Catalog (upload, pick)";
       cat.href = location.pathname + "?" + new URLSearchParams({ editor: EDITOR, catalog: "headers" }); bar.appendChild(cat);
     }
     status.set("pv", "Preview: " + ed.screensaver + (ed.unsaved ? "  ·  unsaved changes" : ""));
-  },
-  /* Add photos: several at once, one after another; each is shrunk and saved in the screensaver's photo folder */
-  photoButton() {
-    const input = document.createElement("input"); input.type = "file"; input.multiple = true; input.hidden = true;
-    input.accept = ".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp";
-    const b = document.createElement("button"); b.textContent = "Photos"; b.onclick = () => input.click();
-    input.onchange = async e => {
-      const files = [...e.target.files]; e.target.value = ""; if (!files.length) return;
-      let ok = 0, folder = "", last = "";
-      for (const [i, f] of files.entries()) {
-        this.say(`Adding photo ${i + 1} of ${files.length}: ${f.name}…`);
-        try {
-          const r = await fetch(API + "upload?" + new URLSearchParams({ kind: "photo", name: f.name, editor: EDITOR }), { method: "POST", body: f });
-          const d = await r.json().catch(() => ({}));
-          if (r.ok) { ok++; folder = d.folder || folder; } else last = `${f.name}: ${d.error === "expired" ? "this preview link has expired" : (d.error || "couldn't add it")}`;
-        } catch (err) { last = "Can't reach Home Assistant."; }
-      }
-      this.say(`Added ${ok} of ${files.length} photo${files.length === 1 ? "" : "s"}${folder ? " to " + folder : ""}. They show up in a moment.` + (last ? "  " + last : ""));
-      [3000, 10000, 30000].forEach(ms => setTimeout(safe(() => Photos.refreshList()), ms));   // after the rescan
-    };
-    const wrap = document.createDocumentFragment(); wrap.append(input, b);
-    return wrap;
   },
   say(t) { $("pvmsg").textContent = t; clearTimeout(this.t); if (t) this.t = setTimeout(() => { $("pvmsg").textContent = ""; }, 15000); },
   async send(text) {
@@ -1446,26 +1404,55 @@ function pixelShift() {
   document.body.style.transform = (x || y) ? `translate(${x}px, ${y}px)` : "";
 }
 
-/* ---------------- Catalog page (?catalog=headers|logos|photos with an editor's token) ---------------- */
+/* ---------------- Catalog page (?catalog=headers|logos|photos with an editor's token) ----------------
+   Normal Catalog (from a preview page): upload and use pictures, no deleting.
+   Manage catalog (0.6.6, ?manage=<one-use link> from the Management tab): upload, select, delete (to Trash), Trash. */
 const Catalog = {
-  auth() { return EDITOR ? { editor: EDITOR } : { token: PREVIEW }; },
+  sess: "",
+  auth() { return this.sess ? { manage: this.sess } : EDITOR ? { editor: EDITOR } : { token: PREVIEW }; },
   url(path, extra) { return API + path + "?" + new URLSearchParams(Object.assign(this.auth(), extra || {})); },
-  tab: CATALOG, data: null, q: "", folder: "",
+  tab: CATALOG, data: null, q: "", folder: "", picked: new Set(), allowUse: false,
+  get manage() { return !!this.sess; },
   async start() {
-    document.title = "Catalog";
+    document.title = MANAGE ? "Manage catalog" : "Catalog";
     const el = document.createElement("div"); el.id = "cat"; document.body.appendChild(el); this.el = el;
+    if (MANAGE) {                                      // use up the one-use link; the session isn't in the address
+      try {
+        const r = await fetch(API + "manage_claim?" + new URLSearchParams({ token: MANAGE }), { method: "POST" });
+        const d = await r.json().catch(() => ({}));
+        if (r.ok && d.session) this.sess = d.session;
+      } catch (e) { /* shown below */ }
+      history.replaceState(null, "", location.pathname + "?catalog=" + encodeURIComponent(CATALOG));
+      if (!this.sess) {
+        this.el.innerHTML = `<main><h1>Manage catalog</h1><p class="empty">This link has expired or was already used. ` +
+          `Get a new one: Management tab › Files › Open manage catalog.</p></main>`;
+        return;
+      }
+      setInterval(() => fetch(this.url("manage_trash", { action: "ping" }), { method: "POST" }).catch(() => {}), 60000);
+    }
     await this.load(); this.render();
   },
-  say(t) { const m = this.el.querySelector("#catmsg"); if (m) { m.textContent = t; clearTimeout(this.t); this.t = setTimeout(() => { m.textContent = ""; }, 8000); } },
+  say(t) { const m = this.el.querySelector("#catmsg"); if (m) { m.textContent = t; clearTimeout(this.t); this.t = setTimeout(() => { m.textContent = ""; }, 10000); } },
   async load() {
     try {
       const r = await fetch(this.url("catalog", this.folder ? { folder: this.folder } : {}), { cache: "no-store" });
-      if (!r.ok) { this.data = null; this.err = r.status === 404 ? "This link has expired. Open a new one from Home Assistant." : "Can't reach Home Assistant."; return; }
+      if (!r.ok) {
+        this.data = null;
+        this.err = r.status === 404 ? (this.manage ? "This Manage catalog page has timed out. Get a new link from the Management tab."
+                                                   : "This link has expired. Open a new one from Home Assistant.") : "Can't reach Home Assistant.";
+        return;
+      }
       this.data = await r.json(); this.err = "";
       this.folder = this.data.folder || "";
-      if (this.data.editor !== "screensaver" && this.tab !== "headers") this.tab = "headers";
-      if (!["headers", "logos", "photos"].includes(this.tab)) this.tab = "headers";
+      const tabs = this.tabs().map(t => t[0]);
+      if (!tabs.includes(this.tab)) this.tab = "headers";
     } catch (e) { this.data = null; this.err = "Can't reach Home Assistant."; }
+  },
+  tabs() {
+    const d = this.data, t = [["headers", "Headers & footers"]];
+    if (d.editor !== "template") t.push(["logos", "Logos"], ["photos", "Photos"]);
+    if (d.editor === "manage") t.push(["trash", `Trash (${d.trash.length})`]);
+    return t;
   },
   bg() {
     const L = this.data.look, a = L.color, b = L.color2 || L.color;
@@ -1477,21 +1464,55 @@ const Catalog = {
                  : `<img loading="lazy" src="${src}" alt="">`;
   },
   render() {
-    const d = this.data, back = location.pathname + "?" + new URLSearchParams(this.auth()).toString().replace("token=", "preview=");
-    if (!d) { this.el.innerHTML = `<main><h1>Catalog</h1><p class="empty">${esc(this.err)}</p></main>`; return; }
-    const who = d.editor === "screensaver" ? `Editing ${esc(d.screensaver)}` : `Editing ${esc(d.template)}`;
-    const tabs = [["headers", "Headers & footers"]].concat(d.editor === "screensaver" ? [["logos", "Logos"], ["photos", "Photos"]] : []);
-    this.el.innerHTML = `<header><h1>Catalog <small>${who}</small></h1>
-      <div class="tabs">${tabs.map(([k, n]) => `<button data-tab="${k}" class="${k === this.tab ? "on" : ""}">${n}</button>`).join("")}</div>
-      <span class="grow"></span><a class="btn" href="${esc(back)}">← Preview</a></header><main id="catmain"></main><div id="catmsg"></div>`;
+    const d = this.data;
+    if (!d) { this.el.innerHTML = `<main><h1>${this.manage ? "Manage catalog" : "Catalog"}</h1><p class="empty">${esc(this.err)}</p></main>`; return; }
+    this.picked = new Set();
+    let who, right;
+    if (this.manage) { who = "upload, delete, Trash"; right = ""; }
+    else {
+      const back = location.pathname + "?" + new URLSearchParams(this.auth()).toString().replace("token=", "preview=");
+      who = d.editor === "screensaver" ? `Editing ${esc(d.screensaver)}` : `Editing ${esc(d.template)}`;
+      right = `<a class="btn" href="${esc(back)}">← Preview</a>`;
+    }
+    this.el.innerHTML = `<header><h1>${this.manage ? "Manage catalog" : "Catalog"} <small>${who}</small></h1>
+      <div class="tabs">${this.tabs().map(([k, n]) => `<button data-tab="${k}" class="${k === this.tab ? "on" : ""}">${esc(n)}</button>`).join("")}</div>
+      <span class="grow"></span>${right}</header><main id="catmain"></main><div id="catmsg"></div>`;
     this.el.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { this.tab = b.dataset.tab; this.render(); });
-    ({ headers: () => this.headers(), logos: () => this.logos(), photos: () => this.photos() })[this.tab]();
+    ({ headers: () => this.headers(), logos: () => this.logos(), photos: () => this.photos(), trash: () => this.trash() })[this.tab]();
   },
-  toolbar(html) { const m = this.el.querySelector("#catmain"); m.innerHTML = `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">${html}</div><div id="catlist"></div>`; return m; },
+  toolbar(html) { const m = this.el.querySelector("#catmain"); m.innerHTML = `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">${html}</div><div id="catsel"></div><div id="catlist"></div>`; return m; },
+  /* Manage: the select / delete bar and the checkboxes in #catlist */
+  selectBar(kind, label) {
+    const box = this.el.querySelector("#catsel"); if (!this.manage) return;
+    box.innerHTML = `<div class="bar2"><button id="selall">Select all</button><button id="selnone">Clear</button>
+      <button class="danger" id="seldel" disabled>Move to Trash</button><span id="selcnt" style="color:#9aa0a6"></span></div>`;
+    const list = this.el.querySelector("#catlist");
+    const sync = () => {
+      const n = this.picked.size;
+      box.querySelector("#seldel").disabled = !n; box.querySelector("#seldel").textContent = n ? `Move ${n} to Trash` : "Move to Trash";
+      box.querySelector("#selcnt").textContent = n ? `${n} selected` : "";
+      list.querySelectorAll(".chk").forEach(c => { c.checked = this.picked.has(c.dataset.f); c.closest(".item").classList.toggle("sel", c.checked); });
+    };
+    list.querySelectorAll(".chk").forEach(c => c.onchange = () => { c.checked ? this.picked.add(c.dataset.f) : this.picked.delete(c.dataset.f); sync(); });
+    box.querySelector("#selall").onclick = () => { list.querySelectorAll(".chk").forEach(c => this.picked.add(c.dataset.f)); sync(); };
+    box.querySelector("#selnone").onclick = () => { this.picked.clear(); sync(); };
+    box.querySelector("#seldel").onclick = () => this.del(kind, label);
+    sync();
+  },
+  chk(file, locked) {
+    if (!this.manage) return "";
+    return locked ? "" : `<input type="checkbox" class="chk" data-f="${esc(file)}" aria-label="Select ${esc(file)}">`;
+  },
+  lockTag(i) {
+    if (!this.manage) return "";
+    if (i.starter) return '<span class="lock">Built-in</span>';
+    if (i.users && i.users.length) return `<span class="lock use" title="${esc(i.users.join(", "))}">In use: ${esc(i.users.join(", "))}</span>`;
+    return "";
+  },
   headers() {
     const d = this.data;
     this.toolbar(`<input type="search" id="catq" placeholder="Search (wedding, stars…)" value="${esc(this.q)}">
-      <button id="catup">Upload a picture</button><span class="grow"></span>
+      <button id="catup">Upload pictures</button><span class="grow"></span>
       <label><input type="checkbox" id="catown" ${this.own ? "checked" : ""}> Show own colors</label>`);
     const list = this.el.querySelector("#catlist");
     const draw = () => {
@@ -1500,58 +1521,117 @@ const Catalog = {
         .forEach(i => (groups[i.category] = groups[i.category] || []).push(i));
       const color = this.own ? "" : (d.look.header_color || "");
       list.innerHTML = Object.keys(groups).length ? Object.entries(groups).map(([cat, items]) => `<h2>${esc(cat)}</h2><div class="grid">${
-        items.map(i => `<div class="item ${i.file === d.header || i.file === d.footer ? "cur" : ""}">
+        items.map(i => `<div class="item ${!this.manage && (i.file === d.header || i.file === d.footer) ? "cur" : ""}">
+          ${this.chk(i.file, i.starter || (i.users && i.users.length))}
           <div class="pic" style="background:${this.bg()}">${this.pic(i.file, color)}</div>
-          <div class="meta"><b title="${esc(i.name)}">${esc(i.name)}</b>
-            ${i.file === d.header ? '<span class="tag">✓ header</span>' : ""}${i.file === d.footer ? '<span class="tag">✓ footer</span>' : ""}
-            <button data-use="header" data-f="${esc(i.file)}">Use as header</button><button data-use="footer" data-f="${esc(i.file)}">Use as footer</button></div></div>`).join("")}</div>`).join("")
+          <div class="meta"><b title="${esc(i.name)}">${esc(i.name)}</b>${this.lockTag(i)}
+            ${!this.manage && i.file === d.header ? '<span class="tag">✓ header</span>' : ""}${!this.manage && i.file === d.footer ? '<span class="tag">✓ footer</span>' : ""}
+            ${this.manage ? "" : `<button data-use="header" data-f="${esc(i.file)}">Use as header</button><button data-use="footer" data-f="${esc(i.file)}">Use as footer</button>`}</div></div>`).join("")}</div>`).join("")
         : `<p class="empty">Nothing matches “${esc(this.q)}”.</p>`;
       list.querySelectorAll("[data-use]").forEach(b => b.onclick = () => this.use(b.dataset.use, b.dataset.f));
+      this.selectBar("image", "headers and footers");
     };
     draw();
     this.el.querySelector("#catq").oninput = e => { this.q = e.target.value; draw(); };
     this.el.querySelector("#catown").onchange = e => { this.own = e.target.checked; draw(); };
-    this.el.querySelector("#catup").onclick = () => this.upload("header", false);
+    this.el.querySelector("#catup").onclick = () => this.upload("header", true);
   },
   logos() {
     const d = this.data;
-    this.toolbar(`<button id="catup">Upload a logo</button><span>Logos live in the Screensaver Logos folder.</span>`);
+    const logos = d.logos.map(f => typeof f === "string" ? { file: f, users: [] } : f);
+    this.toolbar(`<button id="catup">Upload logos</button><span>Logos live in the Screensaver Logos folder.</span>`);
     const list = this.el.querySelector("#catlist");
-    list.innerHTML = d.logos.length ? `<h2>Logos</h2><div class="grid">${d.logos.map(f => `<div class="item ${f === d.logo ? "cur" : ""}">
-        <div class="pic" style="background:${this.bg()}"><img loading="lazy" src="${this.url("catalog_file", { kind: "logo", name: f })}" alt=""></div>
-        <div class="meta"><b title="${esc(f)}">${esc(f)}</b>${f === d.logo ? '<span class="tag">✓ logo</span>' : ""}
-        <button data-use="logo" data-f="${esc(f)}">Use as logo</button></div></div>`).join("")}</div>`
+    list.innerHTML = logos.length ? `<h2>Logos</h2><div class="grid">${logos.map(l => `<div class="item ${!this.manage && l.file === d.logo ? "cur" : ""}">
+        ${this.chk(l.file, l.users.length)}
+        <div class="pic" style="background:${this.bg()}"><img loading="lazy" src="${this.url("catalog_file", { kind: "logo", name: l.file })}" alt=""></div>
+        <div class="meta"><b title="${esc(l.file)}">${esc(l.file)}</b>${this.lockTag(l)}${!this.manage && l.file === d.logo ? '<span class="tag">✓ logo</span>' : ""}
+        ${this.manage ? "" : `<button data-use="logo" data-f="${esc(l.file)}">Use as logo</button>`}</div></div>`).join("")}</div>`
       : `<p class="empty">No logos yet. Upload one.</p>`;
     list.querySelectorAll("[data-use]").forEach(b => b.onclick = () => this.use("logo", b.dataset.f));
-    this.el.querySelector("#catup").onclick = () => this.upload("logo", false);
+    this.el.querySelector("#catup").onclick = () => this.upload("logo", true);
+    this.selectBar("logo", "logos");
   },
   photos() {
-    const d = this.data;
+    const d = this.data, users = d.folder_users || [];
+    const locked = this.manage && users.length && !this.allowUse;
     this.toolbar(`<select id="catfolder">${d.folders.concat(d.folders.includes(d.folder) ? [] : [d.folder]).map(f =>
         `<option ${f === d.folder ? "selected" : ""}>${esc(f)}</option>`).join("")}</select>
       <span>${d.photos.length} photo${d.photos.length === 1 ? "" : "s"}</span><button id="catup">Upload photos</button>
-      <span class="grow"></span><span style="color:#9aa0a6">Removing a photo deletes it from this folder (every screen that uses it).</span>`);
+      ${this.manage && users.length ? `<span class="grow"></span><label><input type="checkbox" id="catallow" ${this.allowUse ? "checked" : ""}>
+        Allow deleting photos from folders a screensaver uses</label>` : ""}`);
     const list = this.el.querySelector("#catlist");
-    list.innerHTML = d.photos.length ? `<div class="grid photos" style="margin-top:16px">${d.photos.map(p => `<div class="item">
+    list.innerHTML = (this.manage && users.length ? `<div class="warn">${esc(d.folder)} is in the photo rotation of ${esc(users.join(", "))}.` +
+        (this.allowUse ? " Photos moved to Trash leave the rotation." : " Tick the box above to delete from it.") + `</div>` : "") +
+      (d.photos.length ? `<div class="grid photos" style="margin-top:16px">${d.photos.map(p => `<div class="item">
+        ${this.chk(p, locked)}
         <div class="pic"><img loading="lazy" src="${this.url("catalog_file", { kind: "photo", name: p, folder: d.folder })}" alt=""></div>
-        <div class="meta"><b title="${esc(p)}">${esc(p.split("/").pop())}</b><button class="del" data-del="${esc(p)}">Remove</button></div></div>`).join("")}</div>`
-      : `<p class="empty">No photos in ${esc(d.folder)} yet. Upload some.</p>`;
-    list.querySelectorAll("[data-del]").forEach(b => b.onclick = () => this.remove(b.dataset.del));
-    this.el.querySelector("#catfolder").onchange = async e => { this.folder = e.target.value; await this.load(); this.render(); };
+        <div class="meta"><b title="${esc(p)}">${esc(p.split("/").pop())}</b>${locked ? '<span class="lock use">In use</span>' : ""}</div></div>`).join("")}</div>`
+      : `<p class="empty">No photos in ${esc(d.folder)} yet. Upload some.</p>`);
+    this.el.querySelector("#catfolder").onchange = async e => { this.folder = e.target.value; this.allowUse = false; await this.load(); this.render(); };
     this.el.querySelector("#catup").onclick = () => this.upload("photo", true);
+    const allow = this.el.querySelector("#catallow");
+    if (allow) allow.onchange = e => { this.allowUse = e.target.checked; this.render(); };
+    this.selectBar("photo", "photos");
+  },
+  trash() {
+    const d = this.data;
+    this.toolbar(`<span>Things moved to Trash are deleted for good after ${d.keep_days} days (Management › Files › Trash keep days).</span>`);
+    const list = this.el.querySelector("#catlist");
+    list.innerHTML = d.trash.length ? `<div class="grid photos" style="margin-top:16px">${d.trash.map(t => `<div class="item">
+        <input type="checkbox" class="chk" data-f="${esc(t.id)}" aria-label="Select ${esc(t.name)}">
+        <div class="pic" style="${t.kind === "photo" ? "" : "background:" + this.bg()}"><img loading="lazy" src="${this.url("catalog_file", { kind: "trash", name: t.id })}" alt=""
+          style="${t.kind === "photo" ? "" : "object-fit:contain;padding:12px;box-sizing:border-box"}"></div>
+        <div class="meta"><b title="${esc(t.name)}">${esc(t.name)}</b><span class="lock">${esc(t.from)} · ${t.days ? t.days + " day" + (t.days === 1 ? "" : "s") + " ago" : "today"} · gone in ${t.left} day${t.left === 1 ? "" : "s"}</span></div></div>`).join("")}</div>`
+      : `<p class="empty">Trash is empty.</p>`;
+    const box = this.el.querySelector("#catsel");
+    box.innerHTML = d.trash.length ? `<div class="bar2"><button id="selall">Select all</button><button id="selnone">Clear</button>
+      <button id="trres" disabled>Restore</button><button class="danger" id="trdel" disabled>Delete forever</button><span id="selcnt" style="color:#9aa0a6"></span></div>` : "";
+    if (!d.trash.length) return;
+    const sync = () => {
+      const n = this.picked.size;
+      box.querySelector("#trres").disabled = box.querySelector("#trdel").disabled = !n;
+      box.querySelector("#trres").textContent = n ? `Restore ${n}` : "Restore";
+      box.querySelector("#trdel").textContent = n ? `Delete ${n} forever` : "Delete forever";
+      box.querySelector("#selcnt").textContent = n ? `${n} selected` : "";
+      list.querySelectorAll(".chk").forEach(c => { c.checked = this.picked.has(c.dataset.f); c.closest(".item").classList.toggle("sel", c.checked); });
+    };
+    list.querySelectorAll(".chk").forEach(c => c.onchange = () => { c.checked ? this.picked.add(c.dataset.f) : this.picked.delete(c.dataset.f); sync(); });
+    box.querySelector("#selall").onclick = () => { list.querySelectorAll(".chk").forEach(c => this.picked.add(c.dataset.f)); sync(); };
+    box.querySelector("#selnone").onclick = () => { this.picked.clear(); sync(); };
+    box.querySelector("#trres").onclick = () => this.trashAct("restore");
+    box.querySelector("#trdel").onclick = () => this.trashAct("purge");
+    sync();
+  },
+  async del(kind, label) {
+    const names = [...this.picked], n = names.length; if (!n) return;
+    const where = kind === "photo" ? ` from ${this.data.folder}` : "";
+    const nas = kind === "photo" ? "\n\nThe files are moved out of the folder (on a NAS too) into its hidden Trash." : "";
+    if (!confirm(`Move ${n} ${n === 1 ? label.replace(/s$/, "") : label}${where} to Trash?${nas}\n\nYou can restore them from Trash for ${this.data.keep_days} days.`)) return;
+    const extra = { kind }; if (kind === "photo") { extra.folder = this.data.folder; if (this.allowUse) extra.allow_in_use = "1"; }
+    try {
+      const r = await fetch(this.url("manage_delete", extra), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ names }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { this.say(d.error === "expired" ? "This page has timed out. Get a new link from the Management tab." : (d.error || "Couldn't move them.")); return; }
+      await this.load(); this.render();
+      this.say(`Moved ${d.moved.length} to Trash.` + (d.skipped.length ? `  Skipped ${d.skipped.length}: ${d.skipped.slice(0, 3).join("; ")}${d.skipped.length > 3 ? "…" : ""}` : ""));
+    } catch (e) { this.say("Can't reach Home Assistant."); }
+  },
+  async trashAct(action) {
+    const ids = [...this.picked], n = ids.length; if (!n) return;
+    if (action === "purge" && !confirm(`Delete ${n} file${n === 1 ? "" : "s"} forever? This can't be undone.`)) return;
+    try {
+      const r = await fetch(this.url("manage_trash", { action }), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { this.say(d.error === "expired" ? "This page has timed out. Get a new link from the Management tab." : (d.error || "Couldn't do that.")); return; }
+      await this.load(); this.render();
+      this.say(action === "restore" ? `Restored ${d.restored.length}.` + (d.failed ? `  ${d.failed} couldn't be restored.` : "") : `Deleted ${d.deleted} for good.`);
+    } catch (e) { this.say("Can't reach Home Assistant."); }
   },
   async use(kind, file) {
     const r = await fetch(this.url("catalog_use", { kind, name: file }), { method: "POST" });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) { this.say(d.error || "Couldn't use that."); return; }
     await this.load(); this.render(); this.say(`Using it as the ${kind}. Press Save on the dashboard to keep it.`);
-  },
-  async remove(rel) {
-    if (!confirm(`Remove ${rel.split("/").pop()} from ${this.data.folder}? It's deleted from the folder.`)) return;
-    const r = await fetch(this.url("photo_remove", { folder: this.data.folder, name: rel }), { method: "POST" });
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) { this.say(d.error || "Couldn't remove it."); return; }
-    await this.load(); this.render(); this.say("Removed.");
   },
   upload(kind, many) {
     const input = document.createElement("input"); input.type = "file"; input.multiple = many;

@@ -10,6 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import EDITOR_KEY, PHOTO_LOOK_MAX, TEMPLATES_KEY
+from . import manage
 from .entity import ScreensaverEntity, screen_keys
 
 NUMBERS = [
@@ -34,7 +35,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     add([SettingNumber(mgr, key, *n) for key in screen_keys(mgr) + [EDITOR_KEY] for n in NUMBERS]
         + [SettingNumber(mgr, TEMPLATES_KEY, *n) for n in NUMBERS if n[0] in ("header_size", "footer_size",
                                                                                "message_height")]
-        + [OfflineAfter(mgr, key, "offline_after", "Offline repair after") for key in mgr.viewer_keys()])
+        + [OfflineAfter(mgr, key, "offline_after", "Offline repair after") for key in mgr.viewer_keys()]
+        + manage.entities(mgr, "number"))
 
 
 class SettingNumber(ScreensaverEntity, NumberEntity):

@@ -21,8 +21,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.network import is_cloud_connection
 from homeassistant.util.network import is_local
 
-from .const import ACCESS_PAIRING, COOKIE_MAX_AGE, DEFAULT_KEY, DOMAIN, EDITOR_KEY, TEMPLATES_KEY, UPLOAD_KINDS, PHOTO_UPLOAD_MAX, MESSAGE_FONTS, VERSION
-from . import transfer
+from .const import ACCESS_PAIRING, COOKIE_MAX_AGE, DEFAULT_KEY, DOMAIN, EDITOR_KEY, MANAGE_KEY, TEMPLATES_KEY, UPLOAD_KINDS, PHOTO_UPLOAD_MAX, MESSAGE_FONTS, VERSION
+from . import files, transfer
 from .manager import DataUnavailable, tablet_key
 
 NO_STORE = {"Cache-Control": "no-store, max-age=0"}
@@ -460,9 +460,11 @@ class UploadView(_Base):
             key = EDITOR_KEY
         elif mgr and q.get("token") and hmac.compare_digest(q.get("token", ""), mgr.draft_token):
             key = TEMPLATES_KEY
+        elif mgr and files.session_ok(mgr, q.get("manage")):
+            key = MANAGE_KEY                              # Manage catalog (0.6.6): adds to the library, picks nothing
         else:
             return web.json_response({"error": "expired"}, status=404, headers=NO_STORE)
-        if kind not in UPLOAD_KINDS or (kind in ("logo", "photo") and key != EDITOR_KEY):
+        if kind not in UPLOAD_KINDS or (kind in ("logo", "photo") and key == TEMPLATES_KEY):
             return web.json_response({"error": "Pick logo, header, footer or photo."}, status=400, headers=NO_STORE)
         if kind == "photo":                              # Add photos: shrunk and saved in the photo folder
             if (request.content_length or 0) > PHOTO_UPLOAD_MAX:
@@ -480,7 +482,7 @@ class UploadView(_Base):
         except ValueError as err:
             return web.json_response({"error": str(err)}, status=400, headers=NO_STORE)
         field = {"logo": "logo_file", "header": "header_file", "footer": "footer_file"}[kind]
-        if q.get("pick") != "0":                      # the Catalog adds to the library without picking it
+        if q.get("pick") != "0" and key != MANAGE_KEY:   # the Catalog adds to the library without picking it
             mgr.set(key, field, saved)
         return web.json_response({"saved": saved, "renamed": saved != q.get("name"), "kind": kind}, headers=NO_STORE)
 
@@ -505,6 +507,10 @@ class CatalogView(_Base):
         if not _local_only(self.hass, request):
             return web.Response(status=404)
         mgr = _manager(self.hass)
+        if mgr and "manage" in request.query:             # Manage catalog (0.6.6)
+            if not files.session_ok(mgr, request.query.get("manage")):
+                return web.json_response({"error": "expired"}, status=404, headers=NO_STORE)
+            return web.json_response(_manage_catalog(mgr, request.query.get("folder")), headers=NO_STORE)
         key = _editor_for(mgr, request.query)
         if not key:
             return web.json_response({"error": "expired"}, status=404, headers=NO_STORE)
@@ -531,12 +537,18 @@ class CatalogFileView(_Base):
             return web.Response(status=404)
         mgr = _manager(self.hass)
         q = request.query
-        key = _editor_for(mgr, q)
         kind = q.get("kind", "")
-        if not key or (kind in ("logo", "photo") and key != EDITOR_KEY):
+        if mgr and "manage" in q and files.session_ok(mgr, q.get("manage")):
+            key = MANAGE_KEY
+        else:
+            key = _editor_for(mgr, q)
+        if not key or (kind in ("logo", "photo") and key == TEMPLATES_KEY) or (kind == "trash" and key != MANAGE_KEY):
             return web.Response(status=404)
         folder = mgr.catalog_folder(q.get("folder")) if kind == "photo" else ""
-        path = await self.hass.async_add_executor_job(mgr.catalog_file, kind, q.get("name", ""), folder)
+        if kind == "trash":
+            path = await self.hass.async_add_executor_job(files.trash_file, mgr, q.get("name", ""))
+        else:
+            path = await self.hass.async_add_executor_job(mgr.catalog_file, kind, q.get("name", ""), folder)
         if not path:
             return web.Response(status=404)
         ctype = _LOGO_TYPES.get(os.path.splitext(path)[1].lower()) or (
@@ -565,23 +577,86 @@ class CatalogUseView(_Base):
         return web.json_response({"ok": True}, headers=NO_STORE)
 
 
-class PhotoRemoveView(_Base):
-    """Catalog > Photos > Remove: delete a photo from a folder (Screensaver Editor token only)."""
-    url = "/api/ha_local_screensaver/photo_remove"
-    name = "api:ha_local_screensaver:photo_remove"
+def _manage_catalog(mgr, folder: str | None) -> dict:
+    """The Manage catalog's lists: what can be deleted, what can't and why, the photos in a folder, and Trash."""
+    img_users, logo_users = files.image_users(mgr), files.logo_users(mgr)
+    folder = mgr.catalog_folder(folder)
+    look = mgr.page_board(mgr.look(DEFAULT_KEY))
+    images = [dict(i, users=img_users.get(i["file"], [])) for i in mgr.catalog_images()]
+    return {"editor": "manage", "images": images, "header": "", "footer": "", "logo": "",
+            "look": {k: look[k] for k in ("style", "color", "color2", "header_color", "footer_color")},
+            "logos": [{"file": f, "users": logo_users.get(f, [])} for f in mgr.logo_files],
+            "folders": list(mgr.folders), "folder": folder, "photos": mgr.catalog_photos(folder),
+            "folder_users": files.folder_users(mgr, folder), "trash": files.trash_list(mgr),
+            "keep_days": int(mgr.install.get("trash_keep_days", 30))}
+
+
+class ManageClaimView(_Base):
+    """Open the Manage catalog link (0.6.6): the link is used up and the page gets its own session."""
+    url = "/api/ha_local_screensaver/manage_claim"
+    name = "api:ha_local_screensaver:manage_claim"
 
     async def post(self, request: web.Request) -> web.Response:
         if not _local_only(self.hass, request):
             return web.Response(status=404)
         mgr = _manager(self.hass)
-        if _editor_for(mgr, request.query) != EDITOR_KEY:
+        sess = files.claim(mgr, request.query.get("token", "")) if mgr else None
+        if not sess:
             return web.json_response({"error": "expired"}, status=404, headers=NO_STORE)
-        folder = mgr.catalog_folder(request.query.get("folder"))
+        return web.json_response({"session": sess}, headers=NO_STORE)
+
+
+async def _manage_body(request: web.Request) -> dict:
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        body = {}
+    return body if isinstance(body, dict) else {}
+
+
+class ManageDeleteView(_Base):
+    """Manage catalog > Delete selected: move to Trash. ?manage=&kind=image|logo|photo&folder=&allow_in_use=1,
+    body {"names": [...]}."""
+    url = "/api/ha_local_screensaver/manage_delete"
+    name = "api:ha_local_screensaver:manage_delete"
+
+    async def post(self, request: web.Request) -> web.Response:
+        if not _local_only(self.hass, request):
+            return web.Response(status=404)
+        mgr = _manager(self.hass)
+        q = request.query
+        if not mgr or not files.session_ok(mgr, q.get("manage")):
+            return web.json_response({"error": "expired"}, status=404, headers=NO_STORE)
+        body = await _manage_body(request)
         try:
-            await mgr.async_remove_photo(folder, request.query.get("name", ""))
+            out = await files.async_delete(mgr, q.get("kind", ""), list(body.get("names") or []), q.get("folder", ""),
+                                           q.get("allow_in_use") == "1")
         except ValueError as err:
             return web.json_response({"error": str(err)}, status=400, headers=NO_STORE)
-        return web.json_response({"ok": True}, headers=NO_STORE)
+        return web.json_response(out, headers=NO_STORE)
+
+
+class ManageTrashView(_Base):
+    """Manage catalog > Trash: ?manage=&action=restore|purge (or ping to keep the page's session), body {"ids": [...]}."""
+    url = "/api/ha_local_screensaver/manage_trash"
+    name = "api:ha_local_screensaver:manage_trash"
+
+    async def post(self, request: web.Request) -> web.Response:
+        if not _local_only(self.hass, request):
+            return web.Response(status=404)
+        mgr = _manager(self.hass)
+        q = request.query
+        if not mgr or not files.session_ok(mgr, q.get("manage")):
+            return web.json_response({"error": "expired"}, status=404, headers=NO_STORE)
+        action = q.get("action", "")
+        if action == "ping":
+            return web.json_response({"ok": True}, headers=NO_STORE)
+        ids = [i for i in (await _manage_body(request)).get("ids") or [] if isinstance(i, str)]
+        if action == "restore":
+            return web.json_response(await files.async_restore(mgr, ids), headers=NO_STORE)
+        if action == "purge":
+            return web.json_response({"deleted": await files.async_purge(mgr, ids)}, headers=NO_STORE)
+        return web.json_response({"error": "Pick restore or purge."}, status=400, headers=NO_STORE)
 
 
 class DashboardYamlView(_Base):
@@ -612,4 +687,5 @@ class DashboardYamlView(_Base):
 ALL_VIEWS = [PageView, ConfigView, ByeView, PhotosView, PhotoView, SyncView, LogoView, ImageView, FontView, AgendaView,
              WeatherView, PairStartView, PairStatusView, PreviewView,
              TemplateExportView, TemplateImportView, ScreensaverExportView, ScreensaverImportView, UploadView,
-             CatalogView, CatalogFileView, CatalogUseView, PhotoRemoveView, DashboardYamlView]
+             CatalogView, CatalogFileView, CatalogUseView, DashboardYamlView,
+             ManageClaimView, ManageDeleteView, ManageTrashView]

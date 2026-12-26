@@ -1,7 +1,7 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.6.5"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.6.6"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
 PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text", "time", "datetime", "light"]
 
@@ -232,7 +232,7 @@ SETTING_NAMES = {
 OFFLINE_DEFAULT = 30          # minutes without a check-in before the offline repair (0 = never)
 
 # Install-wide settings on the Default device (no following, no reset)
-INSTALL_SETTINGS = {"nightly_rescan": True, "nightly_rescan_time": "03:00"}
+INSTALL_SETTINGS = {"nightly_rescan": True, "nightly_rescan_time": "03:00", "trash_keep_days": 30}
 
 PHOTO_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp")
 PHOTO_ORIGINAL_MAX_BYTES = 5 * 1024 * 1024   # if a photo can't be resized, copy the original only below this size

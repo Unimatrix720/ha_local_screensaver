@@ -285,6 +285,9 @@ class ScreensaverManager:
         self.preview_cards = False                   # Preview cards: sample calendar + Room Controls on the preview page
         self.dash = {f: True for f, _n, _i in DASH_SWITCHES}   # Dashboards device (0.6.0)
         self.online: dict[str, dict] = {}            # online calendars added here: {Remote Calendar entry id: {"name"}}
+        self.trash: list[dict] = []                   # Trash (0.6.6): deleted pictures and photos, see files.py
+        self.manage_link: dict = {}                   # the one-use Manage catalog link (token, until)
+        self.manage_sessions: dict[str, float] = {}   # open Manage catalog pages (session -> last seen)
         self.dash_state = {"state": "Off", "error": ""}       # the built-in dashboard: Loaded / Off / Failed
         # Management picks (0.6.0): kept outside the manager so they survive the reload an option change makes
         self.m: dict = hass.data.setdefault(DOMAIN, {}).setdefault("manage", {
@@ -372,6 +375,7 @@ class ScreensaverManager:
         self.preview_cards = bool(data.get("preview_cards", False))
         self.dash.update({k: bool(v) for k, v in data.get("dash", {}).items() if k in self.dash})
         self.online = {k: dict(v) for k, v in data.get("online", {}).items() if isinstance(v, dict)}
+        self.trash = [dict(r) for r in data.get("trash", []) if isinstance(r, dict) and r.get("id")]
         for i, smp in enumerate(data.get("samples", [])[:SAMPLE_COUNT]):
             if isinstance(smp, dict):
                 self.samples[i].update({k: str(smp.get(k) or "") for k in ("text", "sub", "template")})
@@ -394,6 +398,8 @@ class ScreensaverManager:
         self._unsubs.append(async_track_time_interval(self.hass, self._weather_tick, timedelta(seconds=60)))
         self._unsubs.append(async_track_time_interval(self.hass, self._offline_tick, timedelta(seconds=60)))
         self._unsubs.append(async_track_time_interval(self.hass, self._refresh_online, timedelta(minutes=15)))
+        self._unsubs.append(async_track_time_interval(self.hass, self._trash_tick, timedelta(hours=6)))
+        self.hass.async_create_task(self._trash_tick())
         self._schedule_nightly()
         if self.hass.state is CoreState.running:
             self.hass.async_create_task(self.async_check_weather())
@@ -929,7 +935,7 @@ class ScreensaverManager:
                 "seen_once": sorted(self.seen_once), "templates": self.templates,
                 "starter_copied": self.starter_copied, "starter_templates": self.starter_templates,
                 "samples": self.samples, "preview_cards": self.preview_cards,
-                "dash": self.dash, "online": self.online}
+                "dash": self.dash, "online": self.online, "trash": self.trash}
 
     def _migrate_alarm_setting(self) -> str | None:
         """0.3.0 kept an 'alarm_entity' per device. 0.3.1 has one panel in Configure plus a Show alarm switch.
@@ -948,6 +954,17 @@ class ScreensaverManager:
         if moved:
             self._save()
         return found
+
+    # ---------------- Trash (0.6.6) ----------------
+    async def _trash_tick(self, _now=None) -> None:
+        """Anything in Trash longer than Trash keep days is deleted for good."""
+        from . import files  # noqa: PLC0415
+        if self.trash:
+            await files.async_purge(self, older_than_days=int(self.install.get("trash_keep_days", 30)))
+
+    @callback
+    def _notify_manage(self) -> None:
+        self._notify(MANAGE_KEY)
 
     # ---------------- online calendars (0.6.5) ----------------
     def online_calendars(self) -> dict[str, str]:

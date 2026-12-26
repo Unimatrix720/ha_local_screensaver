@@ -1,5 +1,7 @@
-# Screensaver dashboard: simple pages + Advanced + Management          Dashboard v5.6
-# For: HA Local Screensaver 0.6.5 (fixed entity IDs: works on every install, named or not)
+# Screensaver dashboard: simple pages + Advanced + Management          Dashboard v5.7
+# For: HA Local Screensaver 0.6.6 (fixed entity IDs: works on every install, named or not)
+#   v5.7: for 0.6.6: Files page on Management (Open manage catalog one-use link, Trash, Empty trash, keep days);
+#         notes say to upload in the 📚 Catalog (the preview pages have no upload buttons now).
 #   v5.6: for 0.6.5: Online Calendars on Management › Calendars (name, link, Add, Remove), behind the Online
 #         calendars switch on Dashboard Management.
 #   v5.5: for 0.6.4: waiting tablets as Address | Code | Waiting (code with Show pairing codes on), also on
@@ -105,7 +107,7 @@ views:
           - type: markdown
             content: |-
               ### <a href="{{ state_attr('sensor.message_templates_template_preview_link', 'url') }}" target="_blank">👁 Open Preview &amp; Files</a>
-              See your changes live, plus **Export** / **Import** and **Upload** a header or footer. <a href="{{ state_attr('sensor.message_templates_template_preview_link', 'url') }}&catalog=headers" target="_blank">📚 Open the Catalog</a> to browse every picture.
+              See your changes live, plus **Export** / **Import**. <a href="{{ state_attr('sensor.message_templates_template_preview_link', 'url') }}&catalog=headers" target="_blank">📚 Open the Catalog</a> to upload and pick pictures.
 
               *Opens in a new tab · home network only.*
           - type: markdown
@@ -340,7 +342,7 @@ views:
           - type: markdown
             content: |-
               ### <a href="{{ state_attr('sensor.screensaver_editor_preview_link', 'url') }}" target="_blank">👁 Open Preview &amp; Files</a>
-              See your changes live, plus **Export** / **Import** and **Upload** photos, a logo, header or footer. <a href="{{ state_attr('sensor.screensaver_editor_preview_link', 'url') }}&catalog=headers" target="_blank">📚 Open the Catalog</a> to browse every picture.
+              See your changes live, plus **Export** / **Import**. <a href="{{ state_attr('sensor.screensaver_editor_preview_link', 'url') }}&catalog=headers" target="_blank">📚 Open the Catalog</a> to upload and pick pictures.
 
               *Opens in a new tab · home network only.*
           - type: markdown
@@ -728,6 +730,23 @@ views:
               - condition: state
                 entity: switch.dashboard_management_dashboard
                 state: 'on'
+          - type: tile
+            entity: sensor.management_files
+            name: Files
+            icon: mdi:folder-image
+            color: brown
+            vertical: true
+            hide_state: false
+            tap_action:
+              action: navigate
+              navigation_path: management-files
+            icon_tap_action:
+              action: navigate
+              navigation_path: management-files
+            grid_options:
+              columns: 6
+              rows: 2
+            visibility: []
       - type: grid
         cards:
           - type: heading
@@ -1001,7 +1020,7 @@ views:
           - type: markdown
             content: 📚 <a href="{{ state_attr('sensor.message_templates_template_preview_link', 'url') }}&catalog=headers"
               target="_blank">Open catalog</a> to browse every header picture, or 📤 <a href="{{ state_attr('sensor.message_templates_template_preview_link',
-              'url') }}" target="_blank">Preview &amp; Files</a> → **Upload Header** to add your own.
+              'url') }}" target="_blank">Preview &amp; Files</a> → **📚 Catalog** to upload your own.
           - type: heading
             heading: Header Color & Size
             heading_style: title
@@ -1050,7 +1069,7 @@ views:
           - type: markdown
             content: 📚 <a href="{{ state_attr('sensor.message_templates_template_preview_link', 'url') }}&catalog=headers"
               target="_blank">Open catalog</a> to browse every footer picture, or 📤 <a href="{{ state_attr('sensor.message_templates_template_preview_link',
-              'url') }}" target="_blank">Preview &amp; Files</a> → **Upload Footer** to add your own.
+              'url') }}" target="_blank">Preview &amp; Files</a> → **📚 Catalog** to upload your own.
           - type: heading
             heading: Footer Color & Size
             heading_style: title
@@ -1191,7 +1210,7 @@ views:
               ### <a href="{{ state_attr('sensor.message_templates_template_preview_link', 'url') }}" target="_blank">👁 Open Preview &amp; Files</a>
 
 
-              It opens in a new tab and follows your changes live. At the bottom: **Files: Export / Import** (a file you can email, or one someone sent you), **Upload** your own pictures, and **📚 Catalog** to browse them. Then press **Save**.
+              It opens in a new tab and follows your changes live. At the bottom: **Files: Export / Import** (a file you can email, or one someone sent you), and **📚 Catalog** to upload and pick pictures. Then press **Save**.
 
 
               *Works on the home network only.*
@@ -1533,7 +1552,7 @@ views:
           - type: markdown
             content: 📚 <a href="{{ state_attr('sensor.message_templates_template_preview_link', 'url') }}&catalog=headers"
               target="_blank">Open catalog</a> to browse every header picture, or 📤 <a href="{{ state_attr('sensor.message_templates_template_preview_link',
-              'url') }}" target="_blank">Preview &amp; Files</a> → **Upload Header** to add your own.
+              'url') }}" target="_blank">Preview &amp; Files</a> → **📚 Catalog** to upload your own.
           - type: heading
             heading: Header Color & Size
             heading_style: title
@@ -1582,7 +1601,7 @@ views:
           - type: markdown
             content: 📚 <a href="{{ state_attr('sensor.message_templates_template_preview_link', 'url') }}&catalog=headers"
               target="_blank">Open catalog</a> to browse every footer picture, or 📤 <a href="{{ state_attr('sensor.message_templates_template_preview_link',
-              'url') }}" target="_blank">Preview &amp; Files</a> → **Upload Footer** to add your own.
+              'url') }}" target="_blank">Preview &amp; Files</a> → **📚 Catalog** to upload your own.
           - type: heading
             heading: Footer Color & Size
             heading_style: title
@@ -1697,7 +1716,7 @@ views:
               ### <a href="{{ state_attr('sensor.message_templates_template_preview_link', 'url') }}" target="_blank">👁 Open Preview &amp; Files</a>
 
 
-              It opens in a new tab and follows your changes live. At the bottom: **Files: Export / Import** (a file you can email, or one someone sent you), **Upload** your own pictures, and **📚 Catalog** to browse them. Then press **Save**.
+              It opens in a new tab and follows your changes live. At the bottom: **Files: Export / Import** (a file you can email, or one someone sent you), and **📚 Catalog** to upload and pick pictures. Then press **Save**.
 
 
               *Works on the home network only.*
@@ -1851,7 +1870,7 @@ views:
           - type: markdown
             content: 📚 <a href="{{ state_attr('sensor.screensaver_editor_preview_link', 'url') }}&catalog=photos"
               target="_blank">Open catalog</a> to see, add or remove photos in this folder (or 📤 <a href="{{ state_attr('sensor.screensaver_editor_preview_link',
-              'url') }}" target="_blank">Preview &amp; Files</a> → **Upload Photos**).
+              'url') }}" target="_blank">Preview &amp; Files</a> → **📚 Catalog** › Photos).
           - type: tile
             entity: select.screensaver_editor_photo_order
             name: Photo order
@@ -2368,7 +2387,7 @@ views:
           - type: markdown
             content: 📚 <a href="{{ state_attr('sensor.screensaver_editor_preview_link', 'url') }}&catalog=headers"
               target="_blank">Open catalog</a> to browse every header picture, or 📤 <a href="{{ state_attr('sensor.screensaver_editor_preview_link',
-              'url') }}" target="_blank">Preview &amp; Files</a> → **Upload Header** to add your own.
+              'url') }}" target="_blank">Preview &amp; Files</a> → **📚 Catalog** to upload your own.
           - type: heading
             heading: Header Color & Size
             heading_style: title
@@ -2419,7 +2438,7 @@ views:
           - type: markdown
             content: 📚 <a href="{{ state_attr('sensor.screensaver_editor_preview_link', 'url') }}&catalog=headers"
               target="_blank">Open catalog</a> to browse every footer picture, or 📤 <a href="{{ state_attr('sensor.screensaver_editor_preview_link',
-              'url') }}" target="_blank">Preview &amp; Files</a> → **Upload Footer** to add your own.
+              'url') }}" target="_blank">Preview &amp; Files</a> → **📚 Catalog** to upload your own.
           - type: heading
             heading: Footer Color & Size
             heading_style: title
@@ -2728,7 +2747,7 @@ views:
           - type: markdown
             content: 📚 <a href="{{ state_attr('sensor.screensaver_editor_preview_link', 'url') }}&catalog=logos"
               target="_blank">Open catalog</a> to browse and pick a logo, or 📤 <a href="{{ state_attr('sensor.screensaver_editor_preview_link',
-              'url') }}" target="_blank">Preview &amp; Files</a> → **Upload Logo** to add your own.
+              'url') }}" target="_blank">Preview &amp; Files</a> → **📚 Catalog** › Logos to upload your own.
           - type: heading
             heading: Logo Style & Size
             heading_style: title
@@ -2926,7 +2945,7 @@ views:
               ### <a href="{{ state_attr('sensor.screensaver_editor_preview_link', 'url') }}" target="_blank">👁 Open Preview &amp; Files</a>
 
 
-              It opens in a new tab and follows your changes live. At the bottom: **Files: Export / Import** (a file you can email, or one someone sent you), **Upload** your own pictures, and **📚 Catalog** to browse them. Then press **Save**.
+              It opens in a new tab and follows your changes live. At the bottom: **Files: Export / Import** (a file you can email, or one someone sent you), and **📚 Catalog** to upload and pick pictures. Then press **Save**.
 
 
               *Works on the home network only.*
@@ -3403,7 +3422,7 @@ views:
           - type: markdown
             content: 📚 <a href="{{ state_attr('sensor.screensaver_editor_preview_link', 'url') }}&catalog=photos"
               target="_blank">Open catalog</a> to see, add or remove photos in this folder (or 📤 <a href="{{ state_attr('sensor.screensaver_editor_preview_link',
-              'url') }}" target="_blank">Preview &amp; Files</a> → **Upload Photos**).
+              'url') }}" target="_blank">Preview &amp; Files</a> → **📚 Catalog** › Photos).
           - type: tile
             entity: select.screensaver_editor_photo_order
             name: Photo order
@@ -3794,7 +3813,7 @@ views:
           - type: markdown
             content: 📚 <a href="{{ state_attr('sensor.screensaver_editor_preview_link', 'url') }}&catalog=logos"
               target="_blank">Open catalog</a> to browse and pick a logo, or 📤 <a href="{{ state_attr('sensor.screensaver_editor_preview_link',
-              'url') }}" target="_blank">Preview &amp; Files</a> → **Upload Logo** to add your own.
+              'url') }}" target="_blank">Preview &amp; Files</a> → **📚 Catalog** › Logos to upload your own.
           - type: heading
             heading: Logo Style & Size
             heading_style: title
@@ -4044,7 +4063,7 @@ views:
           - type: markdown
             content: 📚 <a href="{{ state_attr('sensor.screensaver_editor_preview_link', 'url') }}&catalog=headers"
               target="_blank">Open catalog</a> to browse every header picture, or 📤 <a href="{{ state_attr('sensor.screensaver_editor_preview_link',
-              'url') }}" target="_blank">Preview &amp; Files</a> → **Upload Header** to add your own.
+              'url') }}" target="_blank">Preview &amp; Files</a> → **📚 Catalog** to upload your own.
           - type: heading
             heading: Header Color & Size
             heading_style: title
@@ -4093,7 +4112,7 @@ views:
           - type: markdown
             content: 📚 <a href="{{ state_attr('sensor.screensaver_editor_preview_link', 'url') }}&catalog=headers"
               target="_blank">Open catalog</a> to browse every footer picture, or 📤 <a href="{{ state_attr('sensor.screensaver_editor_preview_link',
-              'url') }}" target="_blank">Preview &amp; Files</a> → **Upload Footer** to add your own.
+              'url') }}" target="_blank">Preview &amp; Files</a> → **📚 Catalog** to upload your own.
           - type: heading
             heading: Footer Color & Size
             heading_style: title
@@ -4423,7 +4442,7 @@ views:
               ### <a href="{{ state_attr('sensor.screensaver_editor_preview_link', 'url') }}" target="_blank">👁 Open Preview &amp; Files</a>
 
 
-              It opens in a new tab and follows your changes live. At the bottom: **Files: Export / Import** (a file you can email, or one someone sent you), **Upload** your own pictures, and **📚 Catalog** to browse them. Then press **Save**.
+              It opens in a new tab and follows your changes live. At the bottom: **Files: Export / Import** (a file you can email, or one someone sent you), and **📚 Catalog** to upload and pick pictures. Then press **Save**.
 
 
               *Works on the home network only.*
@@ -5585,3 +5604,104 @@ views:
             content: '<a href="/api/ha_local_screensaver/dashboard.yaml" target="_blank">📄 Get YAML</a>: the same
               dashboard as a file. To make your own editable copy: Settings › Dashboards › Add dashboard › New dashboard
               from scratch, open it, pencil › three dots › Raw configuration editor, paste it over everything, Save.'
+  - title: Files
+    path: management-files
+    icon: mdi:folder-image
+    type: sections
+    subview: true
+    max_columns: 4
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Manage Catalog
+            heading_style: title
+            icon: mdi:folder-open
+          - type: markdown
+            content: '{% set s = states(''sensor.management_status'') %}{% set at = state_attr(''sensor.management_status'',
+              ''at'') %}{% set age = (now() - as_datetime(at)).total_seconds() if at else 9999 %}{% if state_attr(''sensor.management_status'',
+              ''page'') == ''files'' and age < 300 %}ℹ️ {{ s }}{% else %}Changes here apply right away. Back (←)
+              to Management.{% endif %}'
+          - type: markdown
+            text_only: true
+            content: Delete headers, footers, logos and photos, and look in **Trash**. Built-in headers and footers
+              can't be deleted, and nor can pictures a screensaver or template uses. Uploading and picking pictures
+              is in the **📚 Catalog** on each preview page.
+          - type: tile
+            entity: button.management_open_manage_catalog
+            name: Open manage catalog
+            icon: mdi:folder-open
+            color: brown
+            hide_state: true
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.management_open_manage_catalog
+            icon_tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.management_open_manage_catalog
+            grid_options:
+              columns: full
+          - type: markdown
+            content: |-
+              {% set l = state_attr('sensor.management_files', 'link') %}{% set u = state_attr('sensor.management_files', 'link_until') %}{% if l %}🔗 <a href="{{ l }}" target="_blank">Open the Manage catalog</a>
+
+              Works once, until {{ as_timestamp(u) | timestamp_custom('%-I:%M %p') }}. Need it again? Press **Open manage catalog** again.{% else %}Press **Open manage catalog** for a link. It works once and only for 5 minutes, so a bookmarked or forwarded link is no use.{% endif %}
+      - type: grid
+        cards:
+          - type: heading
+            heading: Trash
+            heading_style: title
+            icon: mdi:delete
+          - type: markdown
+            content: '{% set n = states(''sensor.management_files'') | int(0) %}{% if n %}**{{ n }}** file{{ ''''
+              if n == 1 else ''s'' }} in Trash. Restore or delete them in the Manage catalog''s **Trash**.{% else
+              %}Trash is empty.{% endif %}'
+          - type: entities
+            show_header_toggle: false
+            state_color: false
+            entities:
+              - entity: number.management_trash_keep_days
+                name: Delete for good after (days)
+                icon: mdi:delete-clock
+          - type: markdown
+            text_only: true
+            content: Deleted pictures and photos wait in Trash this long, then are deleted for good. Photos wait
+              in a hidden folder inside their own photo folder (on a NAS too).
+          - type: tile
+            entity: switch.management_empty_trash_confirm
+            name: I understand, empty it
+            icon: mdi:alert
+            features_position: inline
+            features:
+              - type: toggle
+            grid_options:
+              columns: full
+          - type: tile
+            entity: button.management_empty_trash
+            name: Empty trash
+            icon: mdi:delete-empty
+            color: red
+            hide_state: true
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.management_empty_trash
+              confirmation:
+                text: Delete everything in Trash for good?
+            icon_tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.management_empty_trash
+              confirmation:
+                text: Delete everything in Trash for good?
+            grid_options:
+              columns: full
+          - type: markdown
+            text_only: true
+            content: The switch turns off by itself after a minute.
