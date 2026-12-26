@@ -88,6 +88,11 @@ async def test_060_management_actions(hass, media):
     await _call(hass, "text", "set_value", f"text.{M}_photo_library", value="/media/Wallpapers")
     assert entry.options["photo_library"] == "Wallpapers"
     await _call(hass, "select", "select_option", f"select.{M}_photo_size", option="1080p")
+    assert entry.options.get("photo_size", "4K") == "4K"                     # picked, not applied yet
+    with pytest.raises(Exception, match="Photo size confirm"):
+        await _call(hass, "button", "press", f"button.{M}_photo_size_apply")
+    await _call(hass, "switch", "turn_on", f"switch.{M}_photo_size_confirm")
+    await _call(hass, "button", "press", f"button.{M}_photo_size_apply")
     assert entry.options["photo_size"] == "1080p"
     # pairing: a request, deny it; another, pair it from Management
     mgr = entry.runtime_data
@@ -133,6 +138,10 @@ async def test_060_management_actions(hass, media):
     assert hass.states.get(f"switch.{M}_remove_confirm").state == "off"
     # access back to Open
     await _call(hass, "select", "select_option", f"select.{M}_access_mode", option="Open")
+    assert entry.options["access"] == "pairing"
+    assert hass.states.get(f"sensor.{M}_pairing_requests").attributes["access_pending"] == "Open"
+    await _call(hass, "switch", "turn_on", f"switch.{M}_access_mode_confirm")
+    await _call(hass, "button", "press", f"button.{M}_access_mode_apply")
     assert entry.options["access"] == "open"
 
 
@@ -200,3 +209,32 @@ async def test_061_reload_status_page_and_upgrade_ids(hass, media):
     assert entry.options["dashboard_pairing"] is False and not entry.runtime_data.dashboard_pairing
     names = [d.name for d in __import__("homeassistant.helpers.device_registry", fromlist=["x"]).async_get(hass).devices.values()]
     assert "Dashboard Management" in names
+
+
+async def test_062_live_changes_and_rename_ids(hass, media):
+    """Calendars, photo size, dashboard pairing and renames apply without a restart; a rename moves the entity IDs."""
+    hass.states.async_set("calendar.ballroom", "off", {"friendly_name": "Ballroom"})
+    entry = await _setup(hass, {"calendars": [], "screensavers": {"hall": "Hall"}, "access": "pairing"})
+    mgr = entry.runtime_data
+    await _call(hass, "select", "select_option", f"select.{M}_calendar_add", option="Ballroom")
+    assert entry.runtime_data is mgr and mgr.known_calendars == ["calendar.ballroom"]
+    assert "Ballroom" in hass.states.get("select.screensaver_hall_calendar_show_remove").attributes["options"]
+    assert hass.states.get("button.screensaver_editor_pair_tablet").state == "unavailable"
+    await _call(hass, "switch", "turn_on", "switch.dashboard_management_tablet_access_and_pairing")
+    assert entry.runtime_data is mgr and hass.states.get("button.screensaver_editor_pair_tablet").state != "unavailable"
+    await _call(hass, "select", "select_option", f"select.{M}_rename_screensaver", option="Hall")
+    await _call(hass, "text", "set_value", f"text.{M}_rename_to", value="Main Hall")
+    await _call(hass, "button", "press", f"button.{M}_rename_screensaver")
+    assert entry.runtime_data is mgr
+    assert hass.states.get("select.screensaver_hall_background") is None
+    st = hass.states.get("select.screensaver_main_hall_background")
+    assert st is not None and st.attributes["friendly_name"].startswith("Screensaver Main Hall")
+    await _call(hass, "select", "select_option", f"select.{M}_photo_size", option="1080p")
+    await _call(hass, "switch", "turn_on", f"switch.{M}_photo_size_confirm")
+    await _call(hass, "button", "press", f"button.{M}_photo_size_apply")
+    assert entry.runtime_data is mgr and mgr.photo_size == "1080p"
+    # Access mode still restarts (tablet devices come and go)
+    await _call(hass, "select", "select_option", f"select.{M}_access_mode", option="Open")
+    await _call(hass, "switch", "turn_on", f"switch.{M}_access_mode_confirm")
+    await _call(hass, "button", "press", f"button.{M}_access_mode_apply")
+    assert entry.runtime_data is not mgr

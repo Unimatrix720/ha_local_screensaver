@@ -362,12 +362,14 @@ The integration puts a **Screensaver** dashboard in the sidebar (at `/screensave
 
 - **Calendars:** add or remove the calendars the screensavers can use; Add room from calendar.
 - **Alarm:** the alarm panel, and the icon for each alarm mode.
-- **Photos:** photo library, photo size, Rescan now, Rebuild cache, nightly rescan and its time.
-- **Access & Pairing:** Open or Pairing, Allow dashboard pairing, deny or clear waiting tablets, pair a tablet with its code, unpair.
+- **Photos:** photo library, photo size (with a confirmation), Rescan now, Rebuild cache, nightly rescan and its time.
+- **Access & Pairing:** Open or Pairing (with a confirmation), deny or clear waiting tablets, pair a tablet with its code, unpair.
 - **Screensavers & Tablets:** reload or skip to the next photo on all screens, one screensaver's screens or one tablet; add, rename and remove screensavers (Remove only works while **Remove confirm** is on; it turns off by itself after a minute), and what each tablet shows.
 - **Dashboard:** whether the sidebar dashboard loaded, and **Get YAML**.
 
 The **Dashboard Management** device (Settings › Devices) decides what shows: **Sidebar dashboard**, a switch for each Management page (**Calendars**, **Alarm**, **Photos**, **Screensavers and tablets**, **Dashboard**), **Tablet access and pairing** (shows Access & Pairing and allows pairing from the dashboard: the same setting as Configure › Access › Allow dashboard pairing, off to start with), **Remove screensaver** and **Remove tablet**. Turn one off to hide it from a client. The switches only hide parts of the dashboard: they don't lock the entities.
+
+Most changes apply without restarting the integration. Access mode, adding or removing a screensaver, and pairing or unpairing a tablet restart it for a few seconds. Renaming a screensaver renames its entity IDs too.
 
 **If the sidebar dashboard ever can't load** (for example after a Home Assistant change), the screensavers keep working, a Repair says so, and the Dashboard sensor shows Failed. Open **Get YAML** (`/api/ha_local_screensaver/dashboard.yaml`, home network only), and paste it into a new dashboard's Raw configuration editor until an update fixes it. The same file is how to make your own editable copy.
 

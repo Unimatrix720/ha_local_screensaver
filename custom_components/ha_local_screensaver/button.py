@@ -38,9 +38,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     ents += [SwapColorsButton(mgr, k, "board_colors_swap", "Background colors swap") for k in (EDITOR_KEY, TEMPLATES_KEY)]
     ents.append(DiscardTemplateButton(mgr, TEMPLATES_KEY, "template_discard", "Template discard changes"))
     ents.append(CreateTemplateButton(mgr, TEMPLATES_KEY, "template_create", "Create template"))
-    if mgr.dashboard_pairing:
-        ents += [EditorButton(mgr, EDITOR_KEY, "pair_tablet", "Pair tablet", "mdi:link-variant-plus"),
-                 EditorButton(mgr, EDITOR_KEY, "pair_clear", "Pairing clear requests", "mdi:playlist-remove")]
+    # editor pairing: always made (0.6.2), unavailable while dashboard pairing is off
+    ents += [EditorButton(mgr, EDITOR_KEY, "pair_tablet", "Pair tablet", "mdi:link-variant-plus"),
+             EditorButton(mgr, EDITOR_KEY, "pair_clear", "Pairing clear requests", "mdi:playlist-remove")]
     ents += manage.entities(mgr, "button")
     add(ents)
 
@@ -182,6 +182,8 @@ class EditorButton(ScreensaverEntity, ButtonEntity):
     def available(self) -> bool:
         if self.field == "editor_reset":
             return self.mgr.ed_key != DEFAULT_KEY
+        if self.field in ("pair_tablet", "pair_clear"):
+            return self.mgr.dashboard_pairing
         return True
 
     async def async_press(self) -> None:

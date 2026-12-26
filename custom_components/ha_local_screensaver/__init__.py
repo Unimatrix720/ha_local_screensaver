@@ -73,6 +73,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     mgr.start_fully_link()                  # tablet devices exist now: link them to their Fully Kiosk devices
     dashboard.async_apply(hass, mgr)        # the built-in read-only dashboard (never stops the integration)
+    mgr._opts_seen = {k: (dict(v) if isinstance(v, dict) else v) for k, v in entry.options.items()}
     entry.async_on_unload(entry.add_update_listener(_options_updated))
     return True
 
@@ -175,6 +176,11 @@ def _calendars_service(hass: HomeAssistant):
 
 
 async def _options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """0.6.2: changes that don't add or remove devices or entities apply without a restart (calendars, alarm icons,
+    one alarm panel to another, photo library, photo size, dashboard pairing, renaming a screensaver)."""
+    mgr = getattr(entry, "runtime_data", None)
+    if mgr is not None and await mgr.async_apply_options():
+        return
     await hass.config_entries.async_reload(entry.entry_id)
 
 
