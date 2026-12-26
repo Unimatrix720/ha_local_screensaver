@@ -1,7 +1,7 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.6.4"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.6.5"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
 PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text", "time", "datetime", "light"]
 
@@ -21,6 +21,7 @@ DASH_SWITCHES = [("sidebar", "Sidebar dashboard", "mdi:view-dashboard"),
                  ("remove_screensaver", "Remove screensaver", "mdi:delete"),
                  ("remove_tablet", "Remove tablet", "mdi:link-off"),
                  ("show_codes", "Show pairing codes", "mdi:numeric"),
+                 ("online_calendars", "Online calendars", "mdi:calendar-cloud"),
                  ("dashboard", "Dashboard", "mdi:view-dashboard-outline")]
 TABLET_PREFIX = "tablet:"    # device key of a paired tablet = "tablet:<id>"
 DEFAULT_FOLDER = "Screensaver"

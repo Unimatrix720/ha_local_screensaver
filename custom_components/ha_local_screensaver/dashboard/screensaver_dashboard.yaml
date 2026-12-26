@@ -1,5 +1,7 @@
-# Screensaver dashboard: simple pages + Advanced + Management          Dashboard v5.5
-# For: HA Local Screensaver 0.6.4 (fixed entity IDs: works on every install, named or not)
+# Screensaver dashboard: simple pages + Advanced + Management          Dashboard v5.6
+# For: HA Local Screensaver 0.6.5 (fixed entity IDs: works on every install, named or not)
+#   v5.6: for 0.6.5: Online Calendars on Management › Calendars (name, link, Add, Remove), behind the Online
+#         calendars switch on Dashboard Management.
 #   v5.5: for 0.6.4: waiting tablets as Address | Code | Waiting (code with Show pairing codes on), also on
 #         Screensavers & Tablets; picking a request fills its code.
 #   v5.4: for 0.6.2: Access mode and Photo size change only with their confirm switch and Apply (warnings shown).
@@ -4653,6 +4655,108 @@ views:
               - type: select-options
             grid_options:
               columns: full
+      - type: grid
+        cards:
+          - type: heading
+            heading: Online Calendars
+            heading_style: title
+            icon: mdi:calendar-cloud
+            visibility:
+              - condition: state
+                entity: switch.dashboard_management_online_calendars
+                state: 'on'
+          - type: markdown
+            text_only: true
+            content: Add a calendar from a link (.ics or webcal://), like Google, Outlook or a school or church
+              calendar. **Google:** the calendar's Settings › Integrate calendar › **Secret address in iCal format**
+              (no need to make it public). It's checked every 15 minutes.
+            visibility:
+              - condition: state
+                entity: switch.dashboard_management_online_calendars
+                state: 'on'
+          - type: entities
+            show_header_toggle: false
+            state_color: false
+            entities:
+              - entity: text.management_online_calendar_name
+                name: Name (tap to type)
+                icon: mdi:calendar-edit
+              - entity: text.management_online_calendar_link
+                name: Link (tap to paste; kept hidden)
+                icon: mdi:link-variant
+            visibility:
+              - condition: state
+                entity: switch.dashboard_management_online_calendars
+                state: 'on'
+          - type: tile
+            entity: button.management_add_online_calendar
+            name: Add online calendar
+            icon: mdi:calendar-plus
+            color: green
+            hide_state: true
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.management_add_online_calendar
+            icon_tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.management_add_online_calendar
+            grid_options:
+              columns: full
+            visibility:
+              - condition: state
+                entity: switch.dashboard_management_online_calendars
+                state: 'on'
+          - type: markdown
+            content: '{% set o = state_attr(''sensor.management_calendars'', ''online'') or [] %}{% if o %}**Added
+              here:** {{ o | join('', '') }}{% else %}No online calendars added yet.{% endif %}'
+            visibility:
+              - condition: state
+                entity: switch.dashboard_management_online_calendars
+                state: 'on'
+          - type: tile
+            entity: select.management_online_calendar
+            name: Online calendar
+            icon: mdi:calendar-cloud
+            hide_state: true
+            features_position: bottom
+            features:
+              - type: select-options
+            grid_options:
+              columns: full
+            visibility:
+              - condition: state
+                entity: switch.dashboard_management_online_calendars
+                state: 'on'
+          - type: tile
+            entity: button.management_remove_online_calendar
+            name: Remove online calendar
+            icon: mdi:calendar-remove
+            color: red
+            hide_state: true
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.management_remove_online_calendar
+              confirmation:
+                text: Remove this online calendar? Screens stop showing it.
+            icon_tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.management_remove_online_calendar
+              confirmation:
+                text: Remove this online calendar? Screens stop showing it.
+            grid_options:
+              columns: full
+            visibility:
+              - condition: state
+                entity: switch.dashboard_management_online_calendars
+                state: 'on'
   - title: Alarm
     path: management-alarm
     icon: mdi:shield-home
