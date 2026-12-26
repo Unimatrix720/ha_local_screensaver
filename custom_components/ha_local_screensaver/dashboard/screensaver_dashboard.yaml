@@ -1,5 +1,5 @@
 # Screensaver dashboard: simple pages + Advanced + Management          Dashboard v5.4
-# For: HA Local Screensaver 0.6.2 (fixed entity IDs: works on every install, named or not)
+# For: HA Local Screensaver 0.6.2+ (fixed entity IDs: works on every install, named or not)
 #   v5.4: for 0.6.2: Access mode and Photo size change only with their confirm switch and Apply (warnings shown).
 #   v5.3: for 0.6.1: Dashboard Management switch IDs; Remove tablet / Remove screensaver / Tablet access and pairing
 #         switches; each page's message by its page; Screens + Reload / Next photo on Screensavers & Tablets.

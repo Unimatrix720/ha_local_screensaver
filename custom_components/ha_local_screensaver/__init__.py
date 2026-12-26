@@ -191,3 +191,41 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await entry.runtime_data.async_unload()
         hass.data[DOMAIN].pop("manager", None)
     return ok
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Deleted from Settings (0.6.3): remove what the integration keeps for itself, so nothing is left behind and a
+    later install starts fresh: its saved settings and templates, the pairing records, the photo cache (the resized
+    copies, which can be several GB), its repairs and notifications. Your own files stay: the photos, Screensaver
+    Logos and Screensaver Images (headers and footers) in the media folder."""
+    import os
+    import shutil
+    import tempfile
+
+    from homeassistant.components import persistent_notification
+    from homeassistant.helpers import issue_registry as ir
+    from homeassistant.helpers.storage import Store
+
+    from .const import CACHE_FOLDER
+    from .manager import STORE_VERSION
+
+    for name in ("ha_local_screensaver.settings", "ha_local_screensaver.pairing"):
+        await Store(hass, STORE_VERSION, name).async_remove()
+    dirs = [os.path.join(tempfile.gettempdir(), "ha_local_screensaver_cache")]
+    media = hass.config.media_dirs or {}
+    root = media.get("local") or next(iter(media.values()), None)
+    if root:
+        dirs.append(os.path.join(root, CACHE_FOLDER))
+
+    def wipe() -> None:
+        for d in dirs:
+            if os.path.basename(d.rstrip(os.sep)) in (CACHE_FOLDER, "ha_local_screensaver_cache") and os.path.isdir(d):
+                shutil.rmtree(d, ignore_errors=True)
+    await hass.async_add_executor_job(wipe)
+    reg = ir.async_get(hass)
+    for issue in [i for i in reg.issues.values() if i.domain == DOMAIN]:
+        ir.async_delete_issue(hass, DOMAIN, issue.issue_id)
+    persistent_notification.async_dismiss(hass, "ha_local_screensaver_pair")
+    data = hass.data.get(DOMAIN, {})
+    for key in [k for k in data if k != "views"]:     # web views stay registered until HA restarts
+        data.pop(key, None)

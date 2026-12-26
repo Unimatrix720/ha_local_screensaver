@@ -988,7 +988,7 @@ class ScreensaverManager:
     def _rename_device(self, slug: str, old_name: str) -> None:
         """Rename screensaver: its device takes the new name and its entity IDs follow it
         (select.screensaver_hall_background -> select.screensaver_main_hall_background)."""
-        dev_reg, ent_reg = dr.async_get(self.hass), er.async_get(self.hass)
+        dev_reg = dr.async_get(self.hass)
         device = dev_reg.async_get_device(identifiers={(DOMAIN, slug)})
         if not device:
             return
