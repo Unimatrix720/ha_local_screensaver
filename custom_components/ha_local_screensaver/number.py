@@ -22,6 +22,7 @@ NUMBERS = [
     ("photo_corner_radius", "Photo corner radius", 0, PHOTO_LOOK_MAX, 0.5, PERCENTAGE, NumberMode.SLIDER,
      "mdi:rounded-corner"),
     ("logo_size", "Logo size", 3, 20, 0.5, PERCENTAGE, NumberMode.SLIDER, "mdi:resize"),
+    ("clock_size", "Clock size", 50, 200, 10, PERCENTAGE, NumberMode.SLIDER, "mdi:format-size"),
     ("message_rotate", "Message rotate", 3, 60, 1, UnitOfTime.SECONDS, NumberMode.SLIDER, "mdi:rotate-right"),
     ("message_height", "Message height", 0, 100, 1, None, NumberMode.SLIDER, "mdi:arrow-up-down"),
     ("message_fade", "Message fade", 0, 3, 0.1, UnitOfTime.SECONDS, NumberMode.SLIDER, "mdi:transition"),

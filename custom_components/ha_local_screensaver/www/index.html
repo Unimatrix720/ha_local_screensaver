@@ -45,11 +45,12 @@
     border-radius: 1.4vw; padding: 2.2vh 1.6vw; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
 
   #clock { padding-top: 1.6vh; padding-bottom: 1.8vh; }
-  #time { font-size: 9vh; font-weight: 300; line-height: 1; letter-spacing: -.02em; }
-  #time small { font-size: 3.2vh; font-weight: 400; margin-left: .5vw; letter-spacing: 0; opacity: .85; }
-  #date { font-size: 2.9vh; margin-top: .9vh; color: #d6dde8; }
+  #time { font-size: calc(9vh * var(--clk, 1)); font-weight: 300; line-height: 1; letter-spacing: -.02em; }
+  #time small { font-size: calc(3.2vh * var(--clk, 1)); font-weight: 400; margin-left: .5vw; letter-spacing: 0; opacity: .85; }
+  #date { font-size: calc(2.9vh * var(--clk, 1)); margin-top: calc(.9vh * var(--clk, 1)); color: #d6dde8; }
+  #date.hidden { display: none; }
   /* Clock weather: icon + current temperature next to the time, in the clock's font */
-  #time .cw { display: inline-flex; align-items: center; gap: .5vw; font-size: 5.6vh; font-weight: 300;
+  #time .cw { display: inline-flex; align-items: center; gap: .5vw; font-size: calc(5.6vh * var(--clk, 1)); font-weight: 300;
     margin-left: 1.6vw; letter-spacing: 0; vertical-align: .6vh; }
   #time .cw svg { flex: 0 0 auto; width: 6.7vh; height: 6.7vh; }
 
@@ -104,9 +105,8 @@
   #logo img { height: var(--logo, 7vh); width: auto; max-width: 100%; object-fit: contain; display: block; }
   #logo.light { background: rgba(244,241,234,.93); border-color: rgba(255,255,255,.4); }
   #logo.bare { background: none; border-color: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; padding: 0; }
-  #logo.foot { margin-top: auto; align-self: flex-end; padding: 1vh 1.2vw; }
-  .side-left #logo.foot { align-self: flex-start; }
-  #logo.foot.bare { padding: 0; }
+  .corner #logo { padding: 1vh 1.2vw; }
+  .corner #logo.bare { padding: 0; }
   /* Logo style Shadow / Darker shadow / Glow: the clock's looks, on the logo itself (no card) */
   #logo.shadow img { filter: drop-shadow(0 2px 7px rgba(0,0,0,.85)) drop-shadow(0 0 2px rgba(0,0,0,.6)); }
   #logo.shadow2 img { filter: drop-shadow(0 1px 2px rgba(0,0,0,1)) drop-shadow(0 0 5px rgba(0,0,0,.9))
@@ -155,10 +155,15 @@
   #alarm { display: none; line-height: 0; }
   #alarm.on { display: flex; align-items: center; }
   #alarm svg { flex: 0 0 auto; }
-  #clockzone #alarm { position: absolute; bottom: 0; left: 1.5vw;
-    filter: drop-shadow(0 2px 6px rgba(0,0,0,.85)) drop-shadow(0 0 2px rgba(0,0,0,.6)); }
-  .side-left #clockzone #alarm { left: auto; right: 1.5vw; }
-  #clockzone #alarm svg { width: 7.5vh; height: 7.5vh; }
+  /* 0.6.7: the bottom left / right corners: Logo, Alarm and Controls side by side, bottoms lined up, from the
+     corner inward Controls, Alarm, Logo (the left corner is the mirror image) */
+  .corner { position: absolute; bottom: var(--pad); z-index: 3; display: flex; align-items: flex-end; gap: 1.2vw;
+    pointer-events: none; max-width: calc(100vw - 2 * var(--gap)); }
+  .corner:empty { display: none; }
+  #cornerL { left: calc(var(--gap) + .5vw); flex-direction: row-reverse; }
+  #cornerR { right: calc(var(--gap) + .5vw); }
+  .corner #alarm { filter: drop-shadow(0 2px 6px rgba(0,0,0,.85)) drop-shadow(0 0 2px rgba(0,0,0,.6)); }
+  .corner #alarm svg { width: 7.5vh; height: 7.5vh; }
   #side #alarm { gap: 1.2vw; padding-top: 1.6vh; padding-bottom: 1.6vh; }
   #side #alarm svg { width: 5vh; height: 5vh; }
   #alarm .lbl { display: none; font-size: 2.6vh; line-height: 1.2; color: #e8edf5; }
@@ -174,22 +179,10 @@
   #ctl svg { flex: 0 0 auto; width: 3.4vh; height: 3.4vh; }
   #ctl .t { font-size: 2.6vh; color: #eef2f8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   #ctl .chev { width: 2.4vh; height: 2.4vh; opacity: .55; margin-left: .2vw; }
-  #clockzone #ctl { position: absolute; bottom: .75vh; left: calc(1.5vw + 7.5vh + 1.2vw); height: 6vh;
-    max-width: calc(100% - 7.5vh - 5vw); padding: 0 1.2vw 0 1.3vw;
+  .corner #ctl { height: 6vh; margin-bottom: .75vh; max-width: 40vw; padding: 0 1.2vw 0 1.3vw;
     background: rgba(14,18,28,.62); border: 1px solid rgba(255,255,255,.16); border-radius: 1.4vw;
     backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: 0 4px 16px rgba(0,0,0,.45); }
-  .noalarm #clockzone #ctl { left: 1.5vw; max-width: calc(100% - 3vw); }
-  .side-left #clockzone #ctl { left: auto; right: calc(1.5vw + 7.5vh + 1.2vw); }
-  .side-left.noalarm #clockzone #ctl { right: 1.5vw; }
   #side #ctl { gap: 1.2vw; padding-top: 1.6vh; padding-bottom: 1.6vh; }
-  /* Controls position Bottom of cards: the same button as in the corner, in the screen corner under the cards */
-  #side #ctl.under { margin-top: auto; align-self: flex-end; height: 6vh; padding: 0 1.2vw 0 1.3vw; gap: .9vw;
-    max-width: 100%; margin-bottom: .75vh; background: rgba(14,18,28,.62); border: 1px solid rgba(255,255,255,.16);
-    border-radius: 1.4vw; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-    box-shadow: 0 4px 16px rgba(0,0,0,.45); }
-  .side-left #side #ctl.under { align-self: flex-start; }
-  #side #ctl.under svg:first-child { width: 3.4vh; height: 3.4vh; }
-  #side #ctl.under .t { flex: 0 1 auto; }
   #side #ctl svg:first-child { width: 5vh; height: 5vh; }
   #side #ctl .t { flex: 1; }
   #status { position: absolute; left: var(--pad); bottom: 1vh; font-size: 1.5vh; color: rgba(255,255,255,.45); z-index: 3; }
@@ -300,7 +293,7 @@
   .lightcards #agenda.fade::after { background: linear-gradient(transparent, rgba(246,246,246,.95)); }
   .lightcards #msg .m + .m { border-top-color: rgba(0,0,0,.12); }
   /* ... and the Controls button follows (light glass, dark text), in the corner or in the stack */
-  .lightcards #clockzone #ctl, .lightcards #side #ctl, .lightcards #side #ctl.under { background: rgba(255,255,255,.78);
+  .lightcards .corner #ctl, .lightcards #side #ctl { background: rgba(255,255,255,.78);
     border-color: rgba(0,0,0,.1); color: #1d2a44; box-shadow: 0 4px 16px rgba(0,0,0,.18); }
   .lightcards #ctl .t { color: #1d2a44; }
 </style>
@@ -321,12 +314,13 @@
   <div class="card" id="alarm"></div>
   <div class="card" id="ctl"></div>
 </div>
+<div class="corner" id="cornerL"></div><div class="corner" id="cornerR"></div>
 <div id="status"></div>
 <div id="pair"><h1 id="pairTitle">Pair this screen</h1><div class="code" id="pairCode"></div><p id="pairText"></p></div>
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.6.6";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.6.7";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const SCREEN = (P.get("screensaver") || P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
@@ -418,10 +412,11 @@ const DEMO_S = { card_side: P.get("side") === "left" ? "left" : "right", show_cl
   show_weather: P.get("weather") !== "0" && P.get("wx_card") !== "off", show_calendar: P.get("calendar") !== "0",
   clock_over_photo: P.get("clock_pos") !== "cards", clock_style: +(P.get("clock_style") || 3),
   weather_first: P.get("order") !== "calendar", card_width: +(P.get("cards") || 32), interval: 60, days: 7, folder: "", weather: "",
-  alarm: !!P.get("alarm"), alarm_corner: P.get("alarm_pos") !== "cards",
+  alarm: !!P.get("alarm"), alarm_corner: ({ cards: "", left: "left", right: "right" })[P.get("alarm_pos")] ?? (P.get("side") === "left" ? "right" : "left"),
   edge_fade: (P.get("edge") ? +P.get("edge") : 2) / 100, corner_radius: (P.get("corner") ? +P.get("corner") : 3.5) / 100,
-  controls: !!P.get("controls"), controls_corner: !["cards", "under"].includes(P.get("controls_pos")),
-  controls_under: P.get("controls_pos") === "under",
+  controls: !!P.get("controls"), controls_corner: ({ cards: "", left: "left", right: "right" })[P.get("controls_pos")] ?? (P.get("side") === "left" ? "right" : "left"),
+  clock_above: P.get("clock_pos") === "above", clock_date: P.get("date") !== "0", clock_size: +(P.get("clock_size") || 100) / 100,
+  message_always: P.get("malways") === "1",
   controls_text: P.get("controls") || "Room Controls",
   photo_order: P.get("photo_order") || "random",
   weather_mode: P.get("wx_current") === "1" ? "current" : (P.get("wx_card") || "both"), clock_weather: P.get("cw") === "1",
@@ -442,7 +437,7 @@ const DEMO_S = { card_side: P.get("side") === "left" ? "left" : "right", show_cl
     font: P.get("font") || "", cfont: P.get("cfont") === null ? null : P.get("cfont"),
     height: P.get("mheight") === null ? 47 : +P.get("mheight"), card_look: P.get("blook") || undefined,
     footer_pos: P.get("fpos") || "under" },
-  logo: P.get("logo") ? { show: true, card: P.get("logo") === "card", v: "demo", size: +(P.get("logo_size") || 7),
+  logo: P.get("logo") ? { show: true, card: P.get("logo") === "card", corner: ["left", "right"].includes(P.get("logo")) ? P.get("logo") : "", v: "demo", size: +(P.get("logo_size") || 7),
     backing: P.get("logo_backing") || "dark" } : { show: false } };
 let MESSAGES = DEMO ? (P.get("msg") || "").split("|").filter(Boolean).map(m => { const [text, sub] = m.split("~"); return { text, sub: sub || "" }; }) : [];
 /* Demo: looks=[{...}, null, ...] gives messages their own template look (as a calendar event's template line does) */
@@ -463,7 +458,7 @@ const PREVIEW_S = { card_side: "right", show_clock: true, clock_over_photo: true
   clock_24h: false, clock_weather: false, edge_fade: 0, corner_radius: 0, photo_order: "random", screen_label: "",
   message_fade: .8 };
 const PREVIEW_CARDS = { show_calendar: true, calendar_style: "agenda", days: 3, order: { calendar: 13 },
-  controls: true, controls_corner: true, controls_under: false, controls_text: "Room Controls" };
+  controls: true, controls_corner: "left", controls_text: "Room Controls" };
 /* Download the template shown (a file to email), or import one into the Message Templates editor */
 const PreviewBar = {
   show(editor) {
@@ -588,7 +583,7 @@ async function pollSettingsOnce() {
 
 function applyLayout() {
   const b = document.body.classList, o = S.order || {}, logo = S.logo || {};
-  const msgOn = !!(S.show_message && o.message && MESSAGES.length);
+  const msgOn = !!(S.show_message && o.message && (MESSAGES.length || S.message_always));
   const logoCard = !!(logo.show && logo.card && o.logo);
   // Cards that make a stack; without any, the clock, alarm and controls go back over the photo
   const cardsShown = S.show_weather || S.show_calendar || msgOn || logoCard;
@@ -609,8 +604,12 @@ function applyLayout() {
   const home = overPhoto ? $("clockzone") : $("side");
   if ($("clock").parentElement !== home) home.prepend($("clock"));
   $("clock").classList.toggle("card", !overPhoto);
+  $("clock").style.setProperty("--clk", S.clock_size || 1);
+  $("date").classList.toggle("hidden", S.clock_date === false);
   renderAlarm(cardsShown);
   renderControls(cardsShown);
+  reserveCorner(cardsShown);
+  aboveClock(overPhoto);
   renderBackground();
   fitPhotos();                                          // card side/width or edge settings may have changed
   alignClock();
@@ -622,7 +621,7 @@ let msgShown = "";
 function renderMessages(on) {
   const el = $("msg");
   el.classList.toggle("hidden", !on);
-  const mini = on && S.message_card === "rotate";
+  const mini = on && (S.message_card === "rotate" || !MESSAGES.length);   // nothing to say: the empty template card
   el.classList.toggle("mini", mini);
   if (!mini) Mini.stop();
   if (mini) { msgShown = ""; Mini.render(); return; }
@@ -635,16 +634,18 @@ function renderMessages(on) {
    look (or the screensaver's). Fixed shape (3:2), so the cards below don't move. New messages fade in over the old. */
 const Mini = {
   key: "", idx: 0, timer: null,
-  stop() { clearInterval(this.timer); this.timer = null; this.key = ""; const el = $("msg"); if (el.querySelector(".ml")) el.innerHTML = ""; },
+  stop() { clearInterval(this.timer); this.timer = null; this.key = ""; this.shown = false; const el = $("msg"); if (el.querySelector(".ml")) el.innerHTML = ""; },
   look(m) { return (m && m.look) || S.board || {}; },
+  list() { return MESSAGES.length ? MESSAGES : [{ text: "", sub: "" }]; },   // Message card always: an empty card
   render() {
     const key = JSON.stringify([MESSAGES, S.board, S.message_fade]);
     if (key === this.key) return;
     this.key = key;
-    if (this.idx >= MESSAGES.length) this.idx = 0;
+    if (this.idx >= this.list().length) this.idx = 0;
     [S.board, ...MESSAGES.map(m => m.look).filter(Boolean)].forEach(L => lookFonts(L).forEach(loadFont));
     clearInterval(this.timer); this.timer = null;
-    this.show(false);
+    this.show(!!this.shown);
+    this.shown = true;
     if (MESSAGES.length > 1) this.timer = setInterval(() => { this.idx = (this.idx + 1) % MESSAGES.length; this.show(true); },
       Math.max(3, (S.board || {}).rotate || 10) * 1000);
   },
@@ -679,7 +680,7 @@ const Mini = {
     }
   },
   show(fade) {
-    const el = $("msg"), m = MESSAGES[this.idx];
+    const el = $("msg"), m = this.list()[this.idx];
     if (!m) return;
     const t = fade ? fadeSecs() : 0, idx = this.idx;
     fontsReady(this.look(m)).then(() => {
@@ -698,8 +699,8 @@ function renderLogo(cardsShown) {
   const on = !!(L.show && (L.card ? S.order.logo : true));
   el.classList.toggle("hidden", !on);
   if (!on) return;
-  el.classList.toggle("foot", !L.card);
-  el.style.order = L.card ? S.order.logo : 999;
+  if (L.card) { if (el.parentElement !== $("side")) $("side").appendChild(el); el.style.order = S.order.logo; }
+  else { toCorner(el, L.corner || cardCorner()); el.style.order = ""; }
   const bare = !["dark", "light"].includes(L.backing);           // None, Shadow, Darker shadow, Glow: no card
   el.classList.toggle("light", L.backing === "light");
   el.classList.toggle("bare", bare);
@@ -708,6 +709,7 @@ function renderLogo(cardsShown) {
   el.style.setProperty("--logo", Math.min(20, Math.max(3, L.size || 7)) + "vh");
   const src = DEMO ? (P.get("logo_src") || "") : API + "logo" + q({ v: L.v });
   const img = el.querySelector("img");
+  img.onload = () => S && reserveCorner(document.body.classList.contains("nocards") === false);   // its real size
   if (src && img.getAttribute("src") !== src) img.src = src;
 }
 
@@ -840,7 +842,7 @@ const Board = {
     // Keep clear of the clock over the photo (top) and the alarm / controls in the corner (bottom)
     const clockTop = S.show_clock && $("clock").parentElement === $("clockzone") && !$("clock").classList.contains("hidden");
     el.style.setProperty("--btop", clockTop ? "14vh" : "1vh");
-    el.style.setProperty("--bbot", $("clockzone").querySelector("#alarm.on, #ctl.on") ? "8vh" : "1vh");
+    el.style.setProperty("--bbot", document.querySelector(".corner > #alarm.on, .corner > #ctl.on, .corner > #logo:not(.hidden)") ? "8vh" : "1vh");
     const items = mode === "msgs" ? MESSAGES : mode === "default" ? [B0.default] : [];
     const key = JSON.stringify([items, B0, mode]);
     if (key === this.key) { this.dress(); this.fit(); return; }
@@ -1007,9 +1009,8 @@ let alarmShown = "";
 function renderAlarm(cardsShown) {
   const el = $("alarm");
   if (!S || !S.alarm || !ALARM) { el.classList.remove("on"); alarmShown = ""; return; }
-  const corner = S.alarm_corner || !cardsShown;       // no cards on screen: use the corner
-  const home = corner ? $("clockzone") : $("side");
-  if (el.parentElement !== home) home.appendChild(el);
+  const corner = S.alarm_corner || (cardsShown ? "" : cardCorner());   // no cards: the card side's corner
+  if (corner) toCorner(el, corner); else if (el.parentElement !== $("side")) $("side").appendChild(el);
   el.classList.toggle("card", !corner);
   let [kind, color, label, anim] = ALARM_LOOK[ALARM] || ["outline", GREY, "Unavailable"];
   if (ALARM_ICON && PICKED_ICON[ALARM_ICON]) kind = PICKED_ICON[ALARM_ICON];   // chosen in Configure
@@ -1024,6 +1025,22 @@ function renderAlarm(cardsShown) {
   el.classList.add("on");
 }
 
+/* ---------------- Bottom corners (0.6.7) ---------------- */
+const CORNER_ORDER = ["logo", "alarm", "ctl"];      // in each row: Logo, Alarm, Controls (Controls at the corner)
+const cardCorner = () => S && S.card_side === "left" ? "left" : "right";
+function toCorner(el, where) {
+  const row = where === "left" ? $("cornerL") : $("cornerR");
+  if (el.parentElement === row) return;
+  const after = [...row.children].find(c => CORNER_ORDER.indexOf(c.id) > CORNER_ORDER.indexOf(el.id));
+  row.insertBefore(el, after || null);
+}
+/* The cards' side: keep the card stack above that corner's row, so nothing hides behind it */
+function reserveCorner(cardsShown) {
+  const row = cardCorner() === "left" ? $("cornerL") : $("cornerR");
+  const h = cardsShown ? row.getBoundingClientRect().height : 0;
+  $("side").style.bottom = h ? `calc(var(--pad) + ${Math.ceil(h)}px + 1.6vh)` : "";
+}
+
 /* ---------------- Controls button ---------------- */
 const SLIDERS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">' +
   '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/>' +
@@ -1032,20 +1049,22 @@ const CHEV = '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentC
   'stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>';
 let ctlShown = "";
 function renderControls(cardsShown) {
-  const el = $("ctl"), alarm = $("alarm");
-  // The button moves into the alarm's corner spot when the alarm isn't in the corner
-  document.body.classList.toggle("noalarm", !alarm.classList.contains("on") || alarm.parentElement !== $("clockzone"));
+  const el = $("ctl");
   if (!S || !S.controls) { el.classList.remove("on"); ctlShown = ""; return; }
-  const corner = S.controls_corner || !cardsShown;      // no cards on screen: use the corner
-  const under = !corner && S.controls_under;            // Bottom of cards: under the cards, same look as the corner
-  const home = corner ? $("clockzone") : $("side");
-  if (el.parentElement !== home || (under && el !== home.lastElementChild)) home.appendChild(el);
-  el.classList.toggle("card", !corner && !under);
-  el.classList.toggle("under", under);
-  if (under) el.style.order = 1000;                     // after everything, the logo too
+  const corner = S.controls_corner || (cardsShown ? "" : cardCorner());   // no cards: the card side's corner
+  if (corner) toCorner(el, corner); else if (el.parentElement !== $("side")) $("side").appendChild(el);
+  el.classList.toggle("card", !corner);
   const text = S.controls_text || "Room Controls";
   if (ctlShown !== text) { el.innerHTML = SLIDERS + `<span class="t">${esc(text)}</span>` + CHEV; ctlShown = text; }
   el.classList.add("on");
+}
+
+/* Clock position Above photo (0.6.7): the photo starts under the clock, so the clock never covers it */
+function aboveClock(overPhoto) {
+  const ph = $("photos"), c = $("clock");
+  if (!S || !S.clock_above || !overPhoto || c.classList.contains("hidden") || S.background !== "photos") { ph.style.top = ""; return; }
+  const z = $("clockzone").getBoundingClientRect(), r = c.getBoundingClientRect();
+  ph.style.top = `calc(var(--pad) + ${Math.ceil(r.bottom - z.top)}px + 1.6vh)`;
 }
 
 /* Pull the text clock up so the tops of its digits line up with the top of the first card */

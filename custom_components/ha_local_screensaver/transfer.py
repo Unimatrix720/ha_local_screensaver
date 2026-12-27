@@ -204,8 +204,9 @@ SS_CHOICES = {
 }
 SS_NUMBERS = {"photo_interval": (10, 600), "card_width": (20, 50), "agenda_days": (1, 14),
               "photo_edge_fade": (0, PHOTO_LOOK_MAX), "photo_corner_radius": (0, PHOTO_LOOK_MAX),
-              "logo_size": (3, 20), "message_rotate": (3, 60), "message_fade": (0, 3)}
-SS_BOOLS = ("clock_24h", "clock_weather", "photo_sync")
+              "logo_size": (3, 20), "message_rotate": (3, 60), "message_fade": (0, 3), "clock_size": (50, 200)}
+SS_BOOLS = ("clock_24h", "clock_weather", "photo_sync", "clock_date", "message_card_always")
+OLD_CORNERS = ("Bottom corner", "Bottom of cards")   # files from before 0.6.7 (see _old_corner)
 SS_TEXT = {"controls_text": CONTROLS_TEXT_MAX, "board_default": MESSAGE_MAX, "board_default_content": MESSAGE_MAX}
 SS_FIELDS = tuple(f for f in DEFAULT_SETTINGS if f not in EXPORT_SKIP)
 
@@ -214,6 +215,13 @@ def clean_settings(raw: dict) -> dict:
     """A screensaver file's settings, each checked. A setting that's missing or not valid is left out (so the
     screensaver keeps its own)."""
     out: dict = {}
+    raw = dict(raw)
+    side = raw.get("card_side", "Right")
+    for f in ("logo_position", "alarm_position", "controls_position"):
+        if raw.get(f) in OLD_CORNERS:                 # before 0.6.7: the photo side's / card side's corner
+            photo, cards = ("Bottom left corner", "Bottom right corner") if side != "Left" else \
+                ("Bottom right corner", "Bottom left corner")
+            raw[f] = photo if raw[f] == "Bottom corner" else cards
     look = clean_look(raw)
     for f in SS_FIELDS:
         if f not in raw:

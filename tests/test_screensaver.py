@@ -247,9 +247,9 @@ async def test_alarm_only_when_configured(hass, media, hass_client_no_auth):
     await _configure_alarm(hass, entry, "alarm_control_panel.house")
     assert entry.options["alarm_panel"] == "alarm_control_panel.house"
     for dev in ("default_screensaver", "screensaver_hall", "screensaver_kitchen"):
-        assert hass.states.get(f"select.{dev}_alarm_position").state == "Bottom corner"
+        assert hass.states.get(f"select.{dev}_alarm_position").state == "Bottom left corner"
     j = await (await get("hall")).json()
-    assert j["alarm"] == "armed_away" and j["settings"]["alarm"] is True and j["settings"]["alarm_corner"] is True
+    assert j["alarm"] == "armed_away" and j["settings"]["alarm"] is True and j["settings"]["alarm_corner"] == "left"
     hass.states.async_set("alarm_control_panel.house", "disarmed", {"supported_features": 3})
     assert (await (await get("kitchen")).json())["alarm"] == "disarmed"
     # Kitchen hides it (goes custom); Hall keeps following the Default
@@ -260,7 +260,7 @@ async def test_alarm_only_when_configured(hass, media, hass_client_no_auth):
     assert (await (await get("hall")).json())["alarm"] == "disarmed"
     # Card stack on the Default device
     await hass.services.async_call("select", "select_option", {"entity_id": "select.default_screensaver_alarm_position", "option": "6"}, blocking=True)
-    assert (await (await get("hall")).json())["settings"]["alarm_corner"] is False
+    assert (await (await get("hall")).json())["settings"]["alarm_corner"] == ""
     # panel removed from HA: grey "unavailable" instead of disappearing
     hass.states.async_remove("alarm_control_panel.house")
     assert (await (await get("hall")).json())["alarm"] == "unavailable"
@@ -466,11 +466,11 @@ async def test_controls_button(hass, media, hass_client_no_auth):
     assert (await (await cfg()).json())["settings"]["controls_text"] == "Room Controls"
     assert st(hass, f"text.{G}_controls_text").state == "" and st(hass, f"select.{G}_controls_position").state == "Not shown"
     # on for everyone from the Default (bottom corner); card stack only on Gallery 1
-    await _call(hass, "select", "select_option", f"select.{D}_controls_position", option="Bottom corner")
+    await _call(hass, "select", "select_option", f"select.{D}_controls_position", option="Bottom left corner")
     await _call(hass, "select", "select_option", f"select.{G}_controls_position", option="4")
     s = (await (await cfg("?screensaver=gallery_1")).json())["settings"]
-    assert s["controls"] is True and s["controls_corner"] is False
-    assert (await (await cfg()).json())["settings"]["controls_corner"] is True
+    assert s["controls"] is True and s["controls_corner"] == ""
+    assert (await (await cfg()).json())["settings"]["controls_corner"] == "left"
     # own text; the Default's text only labels the Default
     await _call(hass, "text", "set_value", f"text.{G}_controls_text", value="Gallery Controls")
     await _call(hass, "text", "set_value", f"text.{D}_controls_text", value="Lobby Controls")
@@ -484,7 +484,7 @@ async def test_controls_button(hass, media, hass_client_no_auth):
     hass.states.async_set("alarm_control_panel.house", "armed_away", {"supported_features": 3})
     await _configure_alarm(hass, entry, "alarm_control_panel.house")
     s = (await (await cfg("?screensaver=gallery_1")).json())["settings"]
-    assert s["alarm_corner"] is True and s["controls_corner"] is False
+    assert s["alarm_corner"] == "left" and s["controls_corner"] == ""
 
 
 async def test_per_screensaver_calendars(hass, media, hass_client_no_auth):
@@ -751,7 +751,9 @@ async def test_upgrade_from_036(hass, media, hass_client_no_auth, hass_storage):
     mgr = entry.runtime_data
     assert entry.options["install_name"] == "Unimatrix" and "tablets" not in entry.options
     assert entry.options["screensavers"] == {"hall": "Hall", "kitchen": "Kitchen"}
-    assert mgr.overrides("hall") == {"card_side": "Left"} and mgr.overrides("kitchen") == {}
+    # (0.6.7: Hall's alarm stays on its photo side, now the bottom right corner)
+    assert mgr.overrides("hall") == {"card_side": "Left", "alarm_position": "Bottom right corner"}
+    assert mgr.overrides("kitchen") == {}
     assert mgr.get("hall", "photo_interval") == 10                                    # still follows the Default
     names = sorted(d.name_by_user or d.name for d in dr.async_entries_for_config_entry(dev_reg, entry.entry_id))
     assert names == ["Dashboard Management Unimatrix", "Default Screensaver Unimatrix", "Message Templates Unimatrix",
@@ -792,7 +794,7 @@ async def test_upgrade_from_030_alarm(hass, media, hass_client_no_auth, hass_sto
     assert st(hass, "select.screensaver_kitchen_alarm_position").state == "Not shown"
     client = await hass_client_no_auth()
     j = await (await client.get("/api/ha_local_screensaver/config?tablet=hall")).json()
-    assert j["alarm"] == "armed_home" and j["settings"]["alarm_corner"] is False
+    assert j["alarm"] == "armed_home" and j["settings"]["alarm_corner"] == ""
 
 
 def test_no_angle_brackets_in_translations():
@@ -1103,7 +1105,7 @@ async def test_card_positions(hass, media, hass_client_no_auth):
     client = await hass_client_no_auth()
     cfg = lambda q="": client.get(f"/api/ha_local_screensaver/config{q}")
     opts = st(hass, "select.default_screensaver_logo_position").attributes["options"]
-    assert opts == ["Not shown", "Bottom of cards", "1", "2", "3", "4", "5", "6", "7"]
+    assert opts == ["Not shown", "Bottom left corner", "Bottom right corner", "1", "2", "3", "4", "5", "6", "7"]
     assert st(hass, "select.default_screensaver_weather_position").attributes["options"][:2] == ["Not shown", "1"]
     s = (await (await cfg()).json())["settings"]
     assert s["order"] == {"clock": 0, "logo": 0, "weather": 12, "calendar": 23, "message": 34, "alarm": 0, "controls": 0}
@@ -1179,11 +1181,11 @@ async def test_logo(hass, media, hass_client_no_auth):
     assert sel().attributes["options"] == ["None", "cedar.png"]
     assert "Screensaver Logos" not in st(hass, "select.default_screensaver_photo_folder").attributes["options"]
     await _call(hass, "select", "select_option", "select.default_screensaver_logo_source", option="cedar.png")
-    await _call(hass, "select", "select_option", "select.default_screensaver_logo_position", option="Bottom of cards")
+    await _call(hass, "select", "select_option", "select.default_screensaver_logo_position", option="Bottom right corner")
     await hass.async_block_till_done()
     assert sel("screensaver_lobby").state == "cedar.png"                       # follows the Default
     s = (await (await client.get("/api/ha_local_screensaver/config")).json())["settings"]["logo"]
-    assert s["show"] is True and s["card"] is False and s["backing"] == "dark" and s["size"] == 7
+    assert s["show"] is True and s["card"] is False and s["corner"] == "right" and s["backing"] == "dark" and s["size"] == 7
     r = await client.get("/api/ha_local_screensaver/logo")
     assert r.status == 200 and r.headers["Content-Type"] == "image/png"
     assert Image.open(io.BytesIO(await r.read())).size == (1000, 800)               # big logos shrink to fit 2400 x 800
@@ -1270,7 +1272,7 @@ async def test_diagnostics_have_no_secrets(hass, media, hass_client_no_auth):
     text = str(diag)
     rec = entry.runtime_data.tablets["lobby_door"]
     assert rec["hash"] not in text and rec["cookie"] not in text
-    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.6.6"
+    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.6.7"
 
 
 # ---------------------------------------------------------------- 0.4.6 ----------------------------------------------------------------
@@ -1281,7 +1283,7 @@ async def test_settings_order_names(hass, media):
     names = sorted(e.original_name for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)
                    if e.entity_category == "config" and e.original_name.split()[0] in ("Calendar", "Clock", "Logo", "Weather"))
     assert names == ["Calendar position", "Calendar range", "Calendar show add", "Calendar show remove", "Calendar style",
-                     "Clock position", "Clock style", "Clock time 24-hour", "Clock weather",
+                     "Clock date", "Clock position", "Clock size", "Clock style", "Clock time 24-hour", "Clock weather",
                      "Logo position", "Logo size", "Logo source", "Logo style",
                      "Weather position", "Weather source", "Weather style"]
     for eid in ("select.default_screensaver_card_side", "number.default_screensaver_card_width"):
@@ -1804,13 +1806,13 @@ async def test_screensaver_logo_header_and_controls_under(hass, media, hass_clie
     assert "Screensaver logo" not in st(hass, "select.screensaver_lobby_message_image_2_footer").attributes["options"]
     await _call(hass, "select", "select_option", "select.screensaver_lobby_message_image_1_header", option="Screensaver logo")
     assert mgr.get("lobby", "header_file") == "@logo"
-    # Controls position: Bottom of cards
+    # Controls position: Bottom right corner (0.6.7: the screen's corners)
     pos = st(hass, "select.screensaver_lobby_controls_position").attributes["options"]
-    assert pos[:3] == ["Not shown", "Bottom corner", "Bottom of cards"]
-    await _call(hass, "select", "select_option", "select.screensaver_lobby_controls_position", option="Bottom of cards")
+    assert pos[:3] == ["Not shown", "Bottom left corner", "Bottom right corner"]
+    await _call(hass, "select", "select_option", "select.screensaver_lobby_controls_position", option="Bottom right corner")
     s = (await (await client.get("/api/ha_local_screensaver/config?screensaver=lobby")).json())["settings"]
-    assert s["controls"] and s["controls_under"] and not s["controls_corner"]
-    assert (await (await client.get("/api/ha_local_screensaver/config")).json())["settings"]["controls_under"] is False
+    assert s["controls"] and s["controls_corner"] == "right"
+    assert (await (await client.get("/api/ha_local_screensaver/config")).json())["settings"]["controls_corner"] == ""
 
 
 async def test_upgrade_from_050_image_names(hass, media, hass_storage):

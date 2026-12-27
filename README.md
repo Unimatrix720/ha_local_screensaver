@@ -78,7 +78,7 @@ Use HA's own local address (IP or `homeassistant.local`), not the Nabu Casa addr
 For each room, for example the Gallery:
 
 1. **Configure → Add screensaver:** `Gallery 1`.
-2. On **Screensaver Gallery 1**: turn on the room's calendar switch (and off the others), and set **Controls position** to Bottom corner (or a number in the stack). The button says "Gallery 1 Controls" unless you type your own **Controls text**.
+2. On **Screensaver Gallery 1**: turn on the room's calendar switch (and off the others), and set **Controls position** to Bottom left or Bottom right corner (or a number in the stack). The button says "Gallery 1 Controls" unless you type your own **Controls text**.
 3. On each tablet in Fully: screensaver URL as above, and the **start URL** set to the room's HA dashboard.
 4. Pairing mode: pair each tablet and pick Gallery 1.
 
@@ -131,17 +131,19 @@ Every item on the screen has one **position** pick list: **Not shown**, its spec
 
 | Item | Special place | Default |
 |---|---|---|
-| Clock | Over photo | Over photo |
-| Logo | Bottom of cards | Not shown |
+| Clock | Over photo, Above photo | Over photo |
+| Logo | Bottom left / right corner | Not shown |
 | Weather | | 1 |
 | Calendar | | 2 |
 | Message | | 3 |
-| Alarm | Bottom corner | Bottom corner |
-| Controls | Bottom corner | Not shown |
+| Alarm | Bottom left / right corner | Bottom left corner |
+| Controls | Bottom left / right corner | Not shown |
 
 - Gaps are fine (1, 3, 5). Two items on the same number sit in this order: Clock, Logo, Weather, Calendar, Message, Alarm, Controls.
-- **Card side** still decides which side the stack is on. Bottom corner items and the clock over the photo stay on the photo's side.
-- With no weather, calendar, message or logo card in the stack, the clock, alarm and controls go back over the photo.
+- **Card side** still decides which side the stack is on. The clock over (or above) the photo stays on the photo's side.
+- **Bottom left / right corner** (0.6.7) is the screen's own corner, with or without cards. Logo, Alarm and Controls in the same corner sit side by side with their bottoms lined up: Controls at the very corner, then Alarm, then Logo. On the card side, the card stack stops above them.
+- **Above photo** (0.6.7): the clock gets its own band at the top and the photo is made smaller to fit under it, so the clock never covers it. **Clock size** (50–200%) and **Clock date** (show the date) are under the clock's settings.
+- With no weather, calendar, message or logo card in the stack, the clock goes back over the photo, and an alarm or Controls button set to a number goes to the card side's corner.
 
 ## Messages
 
@@ -339,7 +341,7 @@ Every starter image on a dark and a light background, by category. Tap a sheet f
 - **Logo size** sets its height (3–20 % of the screen); it's never stretched.
 - **Logo style**: None, **Shadow**, **Darker shadow** or **Glow** (the same looks as the clock, on the logo itself, no card), Dark card, or Light card (dark logos read better on a light card).
 - Any size works: big bitmaps (print artwork included) are shrunk into the cache to fit 2400 × 800 px, keeping transparency; CMYK and other color modes are converted. If a file still can't be used, Logo source's `error` attribute says why. A logo with a solid white background shows as a white box: use a PNG with a see-through background.
-- **Logo position**: a card in the stack, or **Bottom of cards**: under the stack, at the screen's outer edge.
+- **Logo position**: a card in the stack, or **Bottom left / right corner** (next to the Alarm and Controls button if they're in the same corner).
 
 ## Photo sync
 
@@ -412,22 +414,22 @@ Change it under **Configure → Access**.
 | Entity | Where | What it does |
 |---|---|---|
 | **Configuration** | | |
-| Alarm position | Default, screensavers (once a panel is set) | Not shown, Bottom corner (of the photo, away from the cards), or 1–7 in the card stack (with the state written out) |
+| Alarm position | Default, screensavers (once a panel is set) | Not shown, Bottom left / right corner, or 1–7 in the card stack (with the state written out) |
 | Calendar position | Default, screensavers | Not shown or 1–7 (default 2) |
 | Calendar range | Default, screensavers | How many days of events to show (1–14) |
 | Calendar show add / Calendar show remove | Default, screensavers, Screensaver Editor | Pick a calendar (from Configure → Calendars) to add to this screen, or one to take off it |
 | Calendars shown | Default, screensavers, Screensaver Editor | Sensor: how many calendars the screen shows; attributes `calendars` (in color order), `entity_ids`, `follows_default` |
 | Calendar style | Default, screensavers | Agenda (default), or Now and next (what's on now or "Available until …", next, and the rest of today; the header shows the screensaver's name) |
-| Clock position | Default, screensavers | Not shown, Over photo (default), or 1–7 in the card stack |
+| Clock position | Default, screensavers | Not shown, Over photo (default), Above photo (the photo shrinks to fit under it), or 1–7 in the card stack |
 | Clock style | Default, screensavers | Shadow, Darker shadow, Glow, or Panel |
 | Clock time 24-hour | Default, screensavers | 24-hour clock (off: follows the tablet's language) |
 | Clock weather | Default, screensavers | Weather icon and current temperature next to the time (off by default) |
-| Controls position | Default, screensavers | Not shown (default), Bottom corner (the photo side's corner, next to the alarm), **Bottom of cards** (the screen corner under the cards, same button look), or 1–7 |
+| Controls position | Default, screensavers | Not shown (default), Bottom left / right corner (the screen's corner, at the very corner), or 1–7 |
 | Controls text | Default, screensavers | What the button says (up to 40 characters). Empty = "*Screensaver name* Controls" ("Room Controls" on the Default) |
 | Background color 1 | Default, screensavers | Color wheel (a light). The board's / solid color's main color, default `#1f3350`. Always on |
 | Background color 2 | Default, screensavers | Color wheel (a light). On: gradients go from color 1 to this; off (default): one color |
 | Background style | Default, screensavers | Radial (default), Top to bottom, Diagonal left to right, Diagonal right to left or Solid |
-| Logo position | Default, screensavers | Not shown (default), Bottom of cards (under the stack, at the screen's outer edge), or 1–7 |
+| Logo position | Default, screensavers | Not shown (default), Bottom left / right corner, or 1–7 |
 | Logo size | Default, screensavers | Height of the logo, 3–20 % of the screen (default 7 %). Never stretched |
 | Logo source | Default, screensavers | None, or an image in `/media/Screensaver Logos`. Attributes `found` and `error` (why a logo can't be shown) |
 | Logo style | Default, screensavers | None, Shadow, Darker shadow, Glow (the clock's looks, no card), Dark card (default), or Light card (for dark logos) |

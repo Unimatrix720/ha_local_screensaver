@@ -15,6 +15,8 @@ SHOW = [
     ("clock_weather", "Clock weather", "mdi:weather-cloudy-clock"),
     ("clock_24h", "Clock time 24-hour", "mdi:hours-24"),
     ("photo_sync", "Photo sync", "mdi:sync"),
+    ("clock_date", "Clock date", "mdi:calendar-today"),
+    ("message_card_always", "Message card always", "mdi:card-text-outline"),
 ]
 
 

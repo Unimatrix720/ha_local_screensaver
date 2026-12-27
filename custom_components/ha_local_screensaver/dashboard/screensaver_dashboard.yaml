@@ -1,5 +1,6 @@
-# Screensaver dashboard: simple pages + Advanced + Management          Dashboard v5.7
-# For: HA Local Screensaver 0.6.6 (fixed entity IDs: works on every install, named or not)
+# Screensaver dashboard: simple pages + Advanced + Management          Dashboard v5.8
+# For: HA Local Screensaver 0.6.7 (fixed entity IDs: works on every install, named or not)
+#   v5.8: for 0.6.7: Show the date, Clock size, Message card always; notes for Bottom left / right corner and Above photo.
 #   v5.7: for 0.6.6: Files page on Management (Open manage catalog one-use link, Trash, Empty trash, keep days);
 #         notes say to upload in the 📚 Catalog (the preview pages have no upload buttons now).
 #   v5.6: for 0.6.5: Online Calendars on Management › Calendars (name, link, Add, Remove), behind the Online
@@ -2154,6 +2155,22 @@ views:
               - type: select-options
             grid_options:
               columns: full
+          - type: tile
+            entity: switch.screensaver_editor_message_card_always
+            name: Message card always
+            icon: mdi:card-text-outline
+            vertical: false
+            features_position: bottom
+            tap_action:
+              action: toggle
+            icon_tap_action:
+              action: toggle
+            grid_options:
+              columns: 12
+          - type: markdown
+            text_only: true
+            content: '**Message card always**: keep the card showing your template (its colors and header / footer
+              pictures, like a logo) when there''s no message. Messages fade in over it.'
     header: {}
     cards: []
   - title: Message look
@@ -2504,8 +2521,9 @@ views:
               'Unsaved changes') %} · ⚠️ unsaved changes. Go back (←) to **Save** or **Discard**.{% endif %}
           - type: markdown
             text_only: true
-            content: '**Over photo**: big, in the photo''s corner. A number puts it in the card stack (1 = top).
-              **Not shown** hides it.'
+            content: '**Over photo**: big, in the photo''s corner. **Above photo**: the same, with the photo made
+              smaller so the clock never covers it. A number puts it in the card stack (1 = top). **Not shown**
+              hides it.'
           - type: tile
             entity: select.screensaver_editor_clock_position
             name: Clock position
@@ -2554,6 +2572,31 @@ views:
               action: toggle
             grid_options:
               columns: 12
+          - type: tile
+            entity: switch.screensaver_editor_clock_date
+            name: Show the date
+            icon: mdi:calendar-today
+            vertical: false
+            features_position: bottom
+            tap_action:
+              action: toggle
+            icon_tap_action:
+              action: toggle
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: number.screensaver_editor_clock_size
+            name: Clock size
+            icon: mdi:format-size
+            features_position: bottom
+            features:
+              - type: numeric-input
+                style: slider
+            grid_options:
+              columns: full
+          - type: markdown
+            text_only: true
+            content: '**Clock size**: 100% is the usual size; the time, date and clock weather grow or shrink together.'
     header: {}
     cards: []
   - title: Weather
@@ -2718,8 +2761,9 @@ views:
               'Unsaved changes') %} · ⚠️ unsaved changes. Go back (←) to **Save** or **Discard**.{% endif %}
           - type: markdown
             text_only: true
-            content: '**Bottom of cards**: under the card stack. A number puts it in the stack. **Not shown** hides
-              it.'
+            content: '**Bottom left / right corner**: the screen''s corner, with or without cards. Logo, Alarm and
+              Controls in the same corner sit side by side (Controls at the corner, then Alarm, then Logo). A number
+              puts it in the card stack. **Not shown** hides it.'
           - type: tile
             entity: select.screensaver_editor_logo_position
             name: Logo position
@@ -2797,7 +2841,9 @@ views:
             icon: mdi:gesture-tap-button
           - type: markdown
             text_only: true
-            content: The button that opens the room's controls when someone taps the screen.
+            content: 'The button that opens the room''s controls when someone taps the screen. **Bottom left / right
+              corner**: the screen''s corner, with or without cards, at the very corner (Alarm and Logo sit next
+              to it).'
           - type: tile
             entity: select.screensaver_editor_controls_position
             name: Button position
@@ -2825,9 +2871,9 @@ views:
                 state_not: unavailable
           - type: markdown
             text_only: true
-            content: '**Bottom corner**: the photo side''s bottom corner, next to the Room Controls button. A number
-              puts it in the card stack with its state written out. Only shows once an alarm panel is set in Configure
-              > Alarm.'
+            content: '**Bottom left / right corner**: the screen''s corner, side by side with the Logo and Room
+              Controls button there. A number puts it in the card stack with its state written out. Only shows once
+              an alarm panel is set in Configure > Alarm.'
             visibility:
               - condition: state
                 entity: select.screensaver_editor_alarm_position
@@ -4258,6 +4304,31 @@ views:
               action: toggle
             grid_options:
               columns: 12
+          - type: tile
+            entity: switch.screensaver_editor_clock_date
+            name: Show the date
+            icon: mdi:calendar-today
+            vertical: false
+            features_position: bottom
+            tap_action:
+              action: toggle
+            icon_tap_action:
+              action: toggle
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: number.screensaver_editor_clock_size
+            name: Clock size
+            icon: mdi:format-size
+            features_position: bottom
+            features:
+              - type: numeric-input
+                style: slider
+            grid_options:
+              columns: full
+          - type: markdown
+            text_only: true
+            content: '**Clock size**: 100% is the usual size; the time, date and clock weather grow or shrink together.'
           - type: heading
             heading: Weather
             heading_style: title
@@ -4386,6 +4457,22 @@ views:
               - type: select-options
             grid_options:
               columns: full
+          - type: tile
+            entity: switch.screensaver_editor_message_card_always
+            name: Message card always
+            icon: mdi:card-text-outline
+            vertical: false
+            features_position: bottom
+            tap_action:
+              action: toggle
+            icon_tap_action:
+              action: toggle
+            grid_options:
+              columns: 12
+          - type: markdown
+            text_only: true
+            content: '**Message card always**: keep the card showing your template (its colors and header / footer
+              pictures, like a logo) when there''s no message. Messages fade in over it.'
           - type: heading
             heading: Alarm
             heading_style: title
@@ -4396,9 +4483,9 @@ views:
                 state_not: unavailable
           - type: markdown
             text_only: true
-            content: '**Bottom corner**: the photo side''s bottom corner, next to the Room Controls button. A number
-              puts it in the card stack with its state written out. Only shows once an alarm panel is set in Configure
-              > Alarm.'
+            content: '**Bottom left / right corner**: the screen''s corner, side by side with the Logo and Room
+              Controls button there. A number puts it in the card stack with its state written out. Only shows once
+              an alarm panel is set in Configure > Alarm.'
             visibility:
               - condition: state
                 entity: select.screensaver_editor_alarm_position

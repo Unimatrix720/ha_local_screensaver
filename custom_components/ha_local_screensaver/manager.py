@@ -70,6 +70,9 @@ from .const import (
     OVER_PHOTO,
     BOTTOM_CORNER,
     BOTTOM_OF_CARDS,
+    BOTTOM_LEFT,
+    BOTTOM_RIGHT,
+    ABOVE_PHOTO,
     TIE_ORDER,
     NOT_FOLLOWED,
     OLD_WEATHER_SETTINGS,
@@ -203,6 +206,11 @@ def split_message(text: str) -> dict:
 def _unescape_mount(s: str) -> str:
     return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), s)
 
+
+
+def _corner(pos: str | None) -> str:
+    """Bottom left / right corner -> "left" / "right" for the page ("" = not in a corner)."""
+    return {BOTTOM_LEFT: "left", BOTTOM_RIGHT: "right"}.get(pos or "", "")
 
 class ScreensaverManager:
     """Holds everything the entities and the web page share."""
@@ -380,6 +388,8 @@ class ScreensaverManager:
             if isinstance(smp, dict):
                 self.samples[i].update({k: str(smp.get(k) or "") for k in ("text", "sub", "template")})
         self._migrate_diagonal()
+        if data.get("layout", 1) < 8:
+            self._migrate_corners()
         pick = self.hass.data.get(DOMAIN, {}).pop("editor_pick", None)   # a screensaver just added from the editor
         if pick in self.screensavers:
             self.ed_key = pick
@@ -504,6 +514,32 @@ class ScreensaverManager:
                 own.pop("weather_card", None)
         for k in OLD_WEATHER_SETTINGS:
             d.pop(k, None)
+
+    def _migrate_corners(self) -> None:
+        """0.6.7: Bottom corner (the photo side's corner) and Bottom of cards (the card side's) become fixed screen
+        corners, Bottom left / Bottom right, worked out from each screensaver's own card side, so screens look the
+        same. A screensaver following the Default but on the other card side gets its own value if it differs."""
+        fields = ("logo_position", "alarm_position", "controls_position")
+
+        def fix(val, side):
+            photo, cards = (BOTTOM_LEFT, BOTTOM_RIGHT) if side != "Left" else (BOTTOM_RIGHT, BOTTOM_LEFT)
+            return {BOTTOM_CORNER: photo, BOTTOM_OF_CARDS: cards}.get(val, val)
+        d_side = self.default.get("card_side", DEFAULT_SETTINGS["card_side"])
+        d_old = {f: self.default.get(f, DEFAULT_SETTINGS[f]) for f in fields}
+        d_new = {f: fix(v, d_side) for f, v in d_old.items()}
+        for f in fields:
+            if f in self.default:
+                self.default[f] = d_new[f]
+        for own in self.screens.values():
+            side = own.get("card_side", d_side)
+            for f in fields:
+                old = own.get(f, d_old[f])
+                new = fix(old, side)
+                if f in own or new != d_new[f]:
+                    own[f] = new
+        for f in fields:
+            if f in self.ed_edits:
+                self.ed_edits[f] = fix(self.ed_edits[f], self.effective(self.ed_key).get("card_side", d_side))
 
     def _migrate_layout(self) -> None:
         """0.4.5: the visible switches, Card order and the Card stack / Bottom corner pickers become one position pick
@@ -2257,7 +2293,7 @@ class ScreensaverManager:
         ent = self.logos.get(path)
         if pos == NOT_SHOWN or not ent:
             return {"show": False}
-        return {"show": True, "card": pos != BOTTOM_OF_CARDS, "v": ent["file"][5:17],
+        return {"show": True, "card": not _corner(pos), "corner": _corner(pos), "v": ent["file"][5:17],
                 "size": float(s.get("logo_size", 7)), "backing": {
                     "None": "none", "Shadow": "shadow", "Darker shadow": "shadow2", "Glow": "glow",
                     "Light card": "light"}.get(s.get("logo_backing"), "dark")}
@@ -2415,7 +2451,11 @@ class ScreensaverManager:
             "weather_mode": {"Current": "current", "Forecast": "forecast"}.get(s["weather_card"], "both"),
             "clock_weather": bool(s.get("clock_weather")),
             "show_calendar": s["calendar_position"] != NOT_SHOWN,
-            "clock_over_photo": s["clock_position"] == OVER_PHOTO,
+            "clock_over_photo": s["clock_position"] in (OVER_PHOTO, ABOVE_PHOTO),
+            "clock_above": s["clock_position"] == ABOVE_PHOTO,
+            "clock_date": bool(s.get("clock_date", True)),
+            "clock_size": max(0.5, min(2.0, float(s.get("clock_size", 100)) / 100)),
+            "message_always": bool(s.get("message_card_always")),
             "clock_style": (CLOCK_STYLE_INDEX.get(s["clock_style"], 3)),
             "clock_24h": bool(s.get("clock_24h")),
             "order": self.stack_order(s),
@@ -2441,12 +2481,11 @@ class ScreensaverManager:
             "folder": s["photo_folder"],
             "weather": self.weather_entity(key),
             "alarm": bool(self.alarm_panel and s["alarm_position"] != NOT_SHOWN),
-            "alarm_corner": s["alarm_position"] == BOTTOM_CORNER,
+            "alarm_corner": _corner(s["alarm_position"]),
             "edge_fade": float(s.get("photo_edge_fade", 0)) / 100,
             "corner_radius": float(s.get("photo_corner_radius", 0)) / 100,
             "controls": s["controls_position"] != NOT_SHOWN,
-            "controls_corner": s["controls_position"] == BOTTOM_CORNER,
-            "controls_under": s["controls_position"] == BOTTOM_OF_CARDS,    # under the cards, in the screen corner
+            "controls_corner": _corner(s["controls_position"]),
             "controls_text": self.controls_label(key),
         }
 

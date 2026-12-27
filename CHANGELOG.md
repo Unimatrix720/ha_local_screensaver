@@ -2,6 +2,14 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.6.7
+- **Bottom left / right corner** for Logo, Alarm and Controls (replacing Bottom corner and Bottom of cards): the screen's own corners, with or without cards, so the Controls button can go right even with no cards. Items in the same corner sit side by side with their bottoms lined up, from the corner inward: Controls, Alarm, Logo. On the card side, the card stack stops above them. Existing settings move over by themselves (Bottom corner → the photo side's corner, Bottom of cards → the card side's), so screens look the same; automations that set these by name need the new names.
+- **Clock position › Above photo:** the clock gets its own band and the photo shrinks to fit under it, so the clock never covers a photo.
+- **Clock size** (50–200%): the time, date and clock weather together. **Clock date**: show or hide the date.
+- **Message card always:** with no message, the message card stays in the stack with its template's look (colors, header and footer pictures, e.g. a logo); messages fade in over it and back.
+- Screensaver files from before 0.6.7 import with their corners moved over too.
+- Dashboard v5.8: Show the date, Clock size and Message card always, and notes for the new choices.
+
 ## 0.6.6
 - **Uploading is in the 📚 Catalog only:** the preview pages' Upload buttons are gone; the bar is Files: Export · Import · 📚 Catalog. The Catalog uploads and picks pictures, and no longer deletes anything (photos included).
 - **Manage catalog** (Management › Files › **Open manage catalog**): a one-use link, made when you press the button, that must be opened within 5 minutes and stops working once opened (a bookmarked or forwarded link is no use). There: upload, tick pictures or photos, **Select all**, and **Move to Trash**.
