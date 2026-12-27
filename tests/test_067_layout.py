@@ -15,13 +15,15 @@ async def test_067_upgrade_corners(hass, media, hass_storage):
     entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby", "hall": "Hall"}})
     mgr = entry.runtime_data
     d = mgr.default
+    # 0.6.8: numbered from the corner (Room Controls, Alarm, Logo)
     assert (d["controls_position"], d["alarm_position"], d["logo_position"]) == \
-        ("Bottom right corner", "Bottom left corner", "Bottom right corner")             # cards right: photo left
+        ("Bottom right 1", "Bottom left 1", "Bottom right 2")             # cards right: photo left
     # Lobby has its cards on the left: everything mirrors, so it gets its own values
-    assert mgr.overrides("lobby") == {"card_side": "Left", "controls_position": "Bottom left corner",
-                                      "alarm_position": "Bottom right corner", "logo_position": "Bottom left corner"}
-    assert mgr.overrides("hall") == {"controls_position": "Bottom left corner"}
-    assert hass.states.get("select.screensaver_lobby_controls_position").state == "Bottom left corner"
+    assert mgr.overrides("lobby") == {"card_side": "Left", "controls_position": "Bottom left 1",
+                                      "alarm_position": "Bottom right 1", "logo_position": "Bottom left 2"}
+    assert mgr.overrides("hall") == {"controls_position": "Bottom left 1", "alarm_position": "Bottom left 2",
+                                     "logo_position": "Bottom right 1"}
+    assert hass.states.get("select.screensaver_lobby_bottom_left_1").state == "Room Controls"
 
 
 async def test_067_page_fields(hass, media, hass_client_no_auth):
@@ -33,7 +35,7 @@ async def test_067_page_fields(hass, media, hass_client_no_auth):
     await _call(hass, "number", "set_value", "number.default_screensaver_clock_size", value=150)
     await _call(hass, "select", "select_option", "select.default_screensaver_clock_position", option="Above photo")
     await _call(hass, "switch", "turn_on", "switch.default_screensaver_message_card_always")
-    await _call(hass, "select", "select_option", "select.default_screensaver_controls_position", option="Bottom right corner")
+    await _call(hass, "select", "select_option", "select.default_screensaver_bottom_right_1", option="Room Controls")
     s = (await (await client.get(API)).json())["settings"]
     assert s["clock_date"] is False and s["clock_size"] == 1.5 and s["clock_above"] is True and s["clock_over_photo"] is True
     assert s["message_always"] is True and s["controls_corner"] == "right"
@@ -43,5 +45,5 @@ async def test_067_page_fields(hass, media, hass_client_no_auth):
 def test_067_old_files_import_corners():
     out = transfer.clean_settings({"card_side": "Left", "controls_position": "Bottom of cards",
                                    "alarm_position": "Bottom corner", "clock_date": False, "clock_size": 300})
-    assert out["controls_position"] == "Bottom left corner" and out["alarm_position"] == "Bottom right corner"
+    assert out["controls_position"] == "Bottom left 1" and out["alarm_position"] == "Bottom right 1"
     assert out["clock_date"] is False and out["clock_size"] == 200

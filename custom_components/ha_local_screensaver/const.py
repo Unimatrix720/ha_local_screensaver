@@ -1,7 +1,7 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.6.7"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.6.8"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
 PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text", "time", "datetime", "light"]
 
@@ -50,6 +50,12 @@ BOTTOM_RIGHT = "Bottom right corner"
 BOTTOM_CORNER = "Bottom corner"      # before 0.6.7 (the photo side's corner): moved to Bottom left/right
 BOTTOM_OF_CARDS = "Bottom of cards"  # before 0.6.7 (under the cards): moved to the card side's corner
 STACK_NUMBERS = [str(n) for n in range(1, 8)]
+# 0.6.8 Card layout: Card 1-5 and Bottom left / right 1-3 pickers set these positions (1 = the very corner)
+CARD_SLOTS = 5
+CORNER_SLOTS = 3
+LEFT = "Bottom left"
+RIGHT = "Bottom right"
+CORNER_SPOTS = [f"{side} {n}" for side in (LEFT, RIGHT) for n in range(1, CORNER_SLOTS + 1)]
 POSITIONS = {   # setting: (entity name, special places, icon)
     "clock_position": ("Clock position", (OVER_PHOTO, ABOVE_PHOTO), "mdi:clock-outline"),
     "logo_position": ("Logo position", (BOTTOM_LEFT, BOTTOM_RIGHT), "mdi:image-outline"),
@@ -61,8 +67,10 @@ POSITIONS = {   # setting: (entity name, special places, icon)
     # side by side, from the corner inward: Controls, Alarm, Logo
     "controls_position": ("Controls position", (BOTTOM_LEFT, BOTTOM_RIGHT), "mdi:gesture-tap-button"),
 }
+CARD_NUMBERS = [str(n) for n in range(1, CARD_SLOTS + 1)]
 TIE_ORDER = ["clock", "logo", "weather", "calendar", "message", "alarm", "controls"]   # same number: this order
-LAYOUT = 8                   # stored settings layout: 3 = card positions (0.4.5), 4 = 0.4.10 names and IDs,
+LAYOUT = 9                   # 9 = 0.6.8 Card 1-5 and Bottom left / right 1-3 (numbered corners)
+                             # stored settings layout: 3 = card positions (0.4.5), 4 = 0.4.10 names and IDs,
                              # 8 = 0.6.7 Bottom left / right corners (from Bottom corner / Bottom of cards)
                              # 5 = 0.5.0 header/footer colors (images already picked keep their own colors),
                              # 6 = 0.5.1 Message image 1 header / 2 footer names and IDs, starter templates,
@@ -120,7 +128,7 @@ DEFAULT_SETTINGS = {
     "weather_position": "1",
     "calendar_position": "2",
     "message_position": "3",
-    "alarm_position": BOTTOM_LEFT,     # only used once an alarm panel is set in Configure -> Alarm
+    "alarm_position": "Bottom left 1",     # only used once an alarm panel is set in Configure -> Alarm
     "controls_position": NOT_SHOWN,
     "weather_card": "Current and forecast",
     "clock_style": "Glow",

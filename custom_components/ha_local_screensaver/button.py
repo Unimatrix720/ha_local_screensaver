@@ -40,7 +40,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     ents.append(CreateTemplateButton(mgr, TEMPLATES_KEY, "template_create", "Create template"))
     # editor pairing: always made (0.6.2), unavailable while dashboard pairing is off
     ents += [EditorButton(mgr, EDITOR_KEY, "pair_tablet", "Pair tablet", "mdi:link-variant-plus"),
-             EditorButton(mgr, EDITOR_KEY, "pair_clear", "Pairing clear requests", "mdi:playlist-remove")]
+             EditorButton(mgr, EDITOR_KEY, "pair_clear", "Pairing clear requests", "mdi:playlist-remove"),
+             EditorButton(mgr, EDITOR_KEY, "samples_clear", "Clear sample messages", "mdi:message-off-outline")]
     ents += manage.entities(mgr, "button")
     add(ents)
 
@@ -209,6 +210,8 @@ class EditorButton(ScreensaverEntity, ButtonEntity):
                 raise ServiceValidationError(str(err)) from err
         elif self.field == "pair_clear":
             mgr.clear_pairing_requests()
+        elif self.field == "samples_clear":
+            mgr.clear_samples()
         elif self.field == "editor_photo_next":
             mgr.bump(mgr.ed_key, "next")
         elif self.field == "editor_page_reload":

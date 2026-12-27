@@ -11,11 +11,11 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import (CALENDAR_ADD_PICK, CALENDAR_REMOVE_PICK, EDITOR_KEY, SAMPLE_COUNT, FOOTER_POSITION, MESSAGE_CARD, LOGO_HEADER, SCREENSAVER_LOGO, NEW_TEMPLATE, NO_TEMPLATE, PREVIEW_OFF, TEMPLATES_KEY, BACKGROUND, BOARD_EMPTY, BOARD_STYLE, CALENDAR_STYLE, CARD_LOOK, CARD_SIDE, CLOCK_STYLE, DEFAULT_KEY,
                     IMAGES_FOLDER, LOGO_BACKING, MESSAGE_ALIGN, MESSAGE_FONTS, MESSAGE_SIZE, NO_CALENDAR, NO_WEATHER,
-                    NOT_SHOWN, PHOTO_ORDER, POSITIONS, SAME_AS_TITLE, STACK_NUMBERS, TABLET_PREFIX, WEATHER_CARD)
+                    PHOTO_ORDER, SAME_AS_TITLE, TABLET_PREFIX, WEATHER_CARD)
 import os
 
 from .manager import IMG_PREFIX
-from . import manage
+from . import layout, manage
 from .entity import ScreensaverEntity, screen_keys, tablet_keys
 
 FIXED = [
@@ -46,11 +46,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     for key in screen_keys(mgr) + [EDITOR_KEY]:
         ents += [FixedSelect(mgr, key, f, n, o, i) for f, n, o, i in FIXED]
         ents += [CardSideSelect(mgr, key, f, n, o, i) for f, n, o, i in CONTROLS]
-        for field, (name, special, icon) in POSITIONS.items():
-            if field == "alarm_position" and not mgr.alarm_panel:
-                continue                                   # only once an alarm panel is set in Configure -> Alarm
-            options = [NOT_SHOWN] + list(special) + STACK_NUMBERS
-            ents.append(FixedSelect(mgr, key, field, name, options, icon))
+        # 0.6.8 Card layout: Card 1-5, Bottom left / right 1-3 and the clock's place (the old per-item position
+        # lists are gone; each item page shows where it is)
+        ents += [SlotSelect(mgr, key, f"slot_{f}", n, val, is_corner) for f, n, val, is_corner in layout.SLOTS]
+        ents.append(ClockPlaceSelect(mgr, key, "clock_position", "Clock position"))
         ents += [WeatherSelect(mgr, key, "weather_entity", "Weather source"),
                  FolderSelect(mgr, key, "photo_folder", "Photo folder"),
                  LogoSelect(mgr, key, "logo_source", "Logo source"),
@@ -97,6 +96,58 @@ class FixedSelect(ScreensaverEntity, SelectEntity):
 
     async def async_select_option(self, option: str) -> None:
         self.mgr.set(self.key, self.field, option)
+
+
+class SlotSelect(ScreensaverEntity, SelectEntity):
+    """Card layout (0.6.8): which item is in Card N / Bottom left N / Bottom right N. Picking an item moves it here
+    (it leaves its old place, and what was here comes off the screen); None empties the slot."""
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, mgr, key, field, name, slot: str, is_corner: bool) -> None:
+        super().__init__(mgr, key, field, name)
+        self._slot = slot
+        self._items = layout.CORNER_ITEMS if is_corner else layout.CARD_ITEMS
+        self._attr_icon = "mdi:arrow-bottom-left-bold-box-outline" if slot.startswith("Bottom left") else \
+            "mdi:arrow-bottom-right-bold-box-outline" if is_corner else "mdi:numeric-" + slot + "-box-outline"
+
+    def _shown(self) -> list[str]:
+        return [i for i in self._items if self.mgr.alarm_panel or i != "alarm"]
+
+    @property
+    def options(self) -> list[str]:
+        return [layout.EMPTY] + [layout.LABELS[i] for i in self._shown()]
+
+    @property
+    def current_option(self) -> str | None:
+        item = layout.in_slot(self.mgr.positions(self.key), self._slot, bool(self.mgr.alarm_panel))
+        return layout.LABELS[item] if item in self._shown() else layout.EMPTY
+
+    async def async_select_option(self, option: str) -> None:
+        item = next((i for i in self._shown() if layout.LABELS[i] == option), None)
+        self.mgr.set_slot(self.key, self._slot, item)
+
+
+class ClockPlaceSelect(ScreensaverEntity, SelectEntity):
+    """Clock position (0.6.8): Over photo, Above photo or Not shown. In the stack: pick Clock for a Card slot on
+    Card layout (shown here as In the stack (Card N)); picking a place here takes it out of the stack."""
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_icon = "mdi:clock-outline"
+
+    def _stack(self) -> str | None:
+        pos = self.mgr.get(self.key, "clock_position")
+        return layout.IN_STACK.format(pos) if layout.card_number(pos) else None
+
+    @property
+    def options(self) -> list[str]:
+        return layout.CLOCK_PLACES + ([self._stack()] if self._stack() else [])
+
+    @property
+    def current_option(self) -> str | None:
+        return self._stack() or self.mgr.get(self.key, "clock_position")
+
+    async def async_select_option(self, option: str) -> None:
+        if option in layout.CLOCK_PLACES:
+            self.mgr.set(self.key, "clock_position", option)
 
 
 class CardSideSelect(FixedSelect):

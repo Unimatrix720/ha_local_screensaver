@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 
 from .const import ACCESS_PAIRING, DEFAULT_KEY, IMAGES_FOLDER, LOGO_FOLDER, TABLET_PREFIX, TEMPLATES_KEY, EDITOR_KEY
-from . import manage
+from . import layout, manage
 from .entity import ScreensaverEntity, screen_keys, tablet_keys
 
 NO_LOCAL_URL = "Set Home Assistant's local network address in Settings > System > Network"
@@ -39,6 +39,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     ents += [ScreensaverAddress(mgr, key, "address", "Screensaver address") for key in screen_keys(mgr)]
     ents += [PhotoShare(mgr, key, "photo_share", "Photo share") for key in screen_keys(mgr)]
     ents += [CalendarsShown(mgr, key, "calendars_shown", "Calendars shown") for key in screen_keys(mgr) + [EDITOR_KEY]]
+    ents += [CardLayout(mgr, key, "card_layout", "Card layout") for key in screen_keys(mgr) + [EDITOR_KEY]]
     ents.append(CacheSize(mgr, DEFAULT_KEY, "cache_size", "Photo cache size"))
     ents.append(RescanStatus(mgr, DEFAULT_KEY, "rescan_status", "Photo rescan status"))
     ents.append(TemplatePreviewLink(mgr, TEMPLATES_KEY, "template_preview_link", "Template preview link"))
@@ -287,6 +288,24 @@ class CalendarsShown(ScreensaverEntity, SensorEntity):
             self.key == EDITOR_KEY and "calendars_on" in self.mgr.ed_edits)
         return {"calendars": [self.mgr.calendar_label(c) for c in cals], "entity_ids": cals,
                 "follows_default": follows}
+
+
+class CardLayout(ScreensaverEntity, SensorEntity):
+    """Card layout (0.6.8): "3 cards · 2 corners". Attributes: where each item is (clock, weather, calendar,
+    message, logo, alarm, controls: Card 2, Bottom right 1, Over photo, Not shown) for the item pages and tiles."""
+    _attr_icon = "mdi:view-dashboard-edit-outline"
+
+    @property
+    def native_value(self) -> str:
+        return layout.summary(self.mgr.positions(self.key), bool(self.mgr.alarm_panel))
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        pos = self.mgr.positions(self.key)
+        out = {i: layout.where(v) for i, v in pos.items()}
+        if not self.mgr.alarm_panel:
+            out["alarm"] = "No alarm panel"
+        return out
 
 
 class TemplateStatus(ScreensaverEntity, SensorEntity):

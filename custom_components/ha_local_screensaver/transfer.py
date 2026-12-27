@@ -16,6 +16,7 @@ import os
 import re
 import zlib
 
+from .layout import tidy
 from .const import (
     BACKGROUND,
     BOARD_EMPTY,
@@ -32,6 +33,8 @@ from .const import (
     PHOTO_ORDER,
     POSITIONS,
     STACK_NUMBERS,
+    CORNER_SPOTS,
+    TIE_ORDER,
     WEATHER_CARD,
     BOARD_STYLE,
     CARD_LOOK,
@@ -200,7 +203,9 @@ SS_CHOICES = {
     "card_side": CARD_SIDE, "card_look": CARD_LOOK, "background": BACKGROUND, "board_empty": BOARD_EMPTY,
     "clock_style": CLOCK_STYLE, "weather_card": WEATHER_CARD, "calendar_style": CALENDAR_STYLE,
     "photo_order": PHOTO_ORDER, "logo_backing": LOGO_BACKING, "message_card": MESSAGE_CARD,
-    **{f: [NOT_SHOWN, *special, *STACK_NUMBERS] for f, (_n, special, _i) in POSITIONS.items()},
+    # 0.6.8 numbered corners; 0.6.7 files' Bottom left / right corner and old card numbers 6-7 are put right by
+    # layout.tidy in clean_settings
+    **{f: [NOT_SHOWN, *special, *STACK_NUMBERS, *CORNER_SPOTS] for f, (_n, special, _i) in POSITIONS.items()},
 }
 SS_NUMBERS = {"photo_interval": (10, 600), "card_width": (20, 50), "agenda_days": (1, 14),
               "photo_edge_fade": (0, PHOTO_LOOK_MAX), "photo_corner_radius": (0, PHOTO_LOOK_MAX),
@@ -255,6 +260,9 @@ def clean_settings(raw: dict) -> dict:
         elif f == "message_template":
             if isinstance(v, str):
                 out[f] = re.sub(r"\s+", " ", v).strip()[:TEMPLATE_NAME_MAX]
+    pos = {i: out[f"{i}_position"] for i in TIE_ORDER if f"{i}_position" in out}
+    if pos:
+        out.update({f"{i}_position": v for i, v in tidy(pos, side).items()})
     return out
 
 

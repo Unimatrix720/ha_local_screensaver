@@ -38,7 +38,7 @@ from homeassistant.helpers.event import async_call_later, async_track_time_chang
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from . import transfer
+from . import layout, transfer
 from .const import DASH_KEY, DASH_SWITCHES, MANAGE_KEY
 from .const import (
     ACCESS_OPEN,
@@ -74,6 +74,8 @@ from .const import (
     BOTTOM_RIGHT,
     ABOVE_PHOTO,
     TIE_ORDER,
+    CARD_NUMBERS,
+    CORNER_SPOTS,
     NOT_FOLLOWED,
     OLD_WEATHER_SETTINGS,
     OPT_ACCESS,
@@ -209,8 +211,8 @@ def _unescape_mount(s: str) -> str:
 
 
 def _corner(pos: str | None) -> str:
-    """Bottom left / right corner -> "left" / "right" for the page ("" = not in a corner)."""
-    return {BOTTOM_LEFT: "left", BOTTOM_RIGHT: "right"}.get(pos or "", "")
+    """Bottom left / right N -> "left" / "right" for the page ("" = not in a corner)."""
+    return layout.corner(pos)[0]
 
 class ScreensaverManager:
     """Holds everything the entities and the web page share."""
@@ -390,6 +392,8 @@ class ScreensaverManager:
         self._migrate_diagonal()
         if data.get("layout", 1) < 8:
             self._migrate_corners()
+        if data.get("layout", 1) < 9:
+            self._migrate_slots()
         pick = self.hass.data.get(DOMAIN, {}).pop("editor_pick", None)   # a screensaver just added from the editor
         if pick in self.screensavers:
             self.ed_key = pick
@@ -540,6 +544,60 @@ class ScreensaverManager:
         for f in fields:
             if f in self.ed_edits:
                 self.ed_edits[f] = fix(self.ed_edits[f], self.effective(self.ed_key).get("card_side", d_side))
+
+    def _migrate_slots(self) -> None:
+        """0.6.8: positions become Card 1-5 and Bottom left / right 1-3 (numbered from the corner), worked out so
+        each screen looks the same. A screensaver following the Default gets its own value only where it differs."""
+        fields = {i: f"{i}_position" for i in TIE_ORDER}
+
+        def pos_of(s: dict) -> dict:
+            return {i: s.get(f, DEFAULT_SETTINGS[f]) for i, f in fields.items()}
+        d_side = self.default.get("card_side", DEFAULT_SETTINGS["card_side"])
+        d_old = pos_of(self.default)
+        d_new = layout.tidy(d_old, d_side)
+        for i, f in fields.items():
+            if f in self.default or d_new[i] != DEFAULT_SETTINGS[f]:
+                self.default[f] = d_new[i]
+        for own in self.screens.values():
+            new = layout.tidy({**d_old, **{i: own[f] for i, f in fields.items() if f in own}},
+                              own.get("card_side", d_side))
+            for i, f in fields.items():
+                if f in own or new[i] != d_new[i]:
+                    own[f] = new[i]
+        if any(f in self.ed_edits for f in fields.values()):
+            eff = self.effective(self.ed_key)
+            new = layout.tidy({**pos_of(eff), **{i: self.ed_edits[f] for i, f in fields.items()
+                                                 if f in self.ed_edits}}, eff.get("card_side", d_side))
+            for i, f in fields.items():
+                if f in self.ed_edits:
+                    self.ed_edits[f] = new[i]
+
+    def positions(self, key: str) -> dict:
+        """item -> position for a screensaver (the editor: with its unsaved changes)."""
+        s = self.effective(key)
+        return {i: s.get(f"{i}_position", DEFAULT_SETTINGS[f"{i}_position"]) for i in TIE_ORDER}
+
+    def free_card(self, key: str) -> str:
+        """The first empty Card slot (Card 5 if all are taken)."""
+        used = set(self.positions(key).values())
+        return next((n for n in CARD_NUMBERS if n not in used), CARD_NUMBERS[-1])
+
+    @callback
+    def set_slot(self, key: str, slot: str, item: str | None) -> None:
+        """Card layout: put an item in a slot (Card 2, Bottom left 1). Whatever was in the slot comes off the
+        screen, and the item leaves its old place (one place each). item None: empty the slot."""
+        hidden_alarm = False
+        for other, val in self.positions(key).items():
+            if val == slot and other != item:
+                self.set(key, f"{other}_position", NOT_SHOWN)
+                hidden_alarm = other == "alarm" and not self.alarm_panel
+        if item:
+            self.set(key, f"{item}_position", slot)
+        if hidden_alarm:      # no alarm panel yet: keep the alarm's place for later, in the next free corner spot
+            used = set(self.positions(key).values())
+            side = layout.corner(slot)[0] or "left"
+            spots = sorted(CORNER_SPOTS, key=lambda p: (layout.corner(p)[0] != side, layout.corner(p)[1]))
+            self.set(key, "alarm_position", next((p for p in spots if p not in used), NOT_SHOWN))
 
     def _migrate_layout(self) -> None:
         """0.4.5: the visible switches, Card order and the Card stack / Bottom corner pickers become one position pick
@@ -889,7 +947,7 @@ class ScreensaverManager:
             new[slug] = name
             self.screens[slug] = {"calendars_on": [cal], "calendar_style": "Now and next",
                                   **({} if self.get(DEFAULT_KEY, "calendar_position") != NOT_SHOWN
-                                     else {"calendar_position": "1"})}
+                                     else {"calendar_position": self.free_card(DEFAULT_KEY)})}
             added.append(name)
         self.known_calendars = sorted(set(self.known_calendars) | set(cals))   # not new: stay off the Default
         self._save()
@@ -1989,6 +2047,14 @@ class ScreensaverManager:
         self._save()
         self._notify(EDITOR_KEY)
 
+    @callback
+    def clear_samples(self) -> None:
+        """Clear sample messages (0.6.8): the three samples' titles, contents and templates."""
+        for smp in self.samples:
+            smp.update(text="", sub="", template="")
+        self._save()
+        self._notify(EDITOR_KEY)
+
     def sample_messages(self) -> list[dict] | None:
         """The sample messages (with their templates' looks) for the editor's previews, or None if none are typed."""
         out = []
@@ -2486,6 +2552,8 @@ class ScreensaverManager:
             "corner_radius": float(s.get("photo_corner_radius", 0)) / 100,
             "controls": s["controls_position"] != NOT_SHOWN,
             "controls_corner": _corner(s["controls_position"]),
+            "corners": layout.corner_order({i: s.get(f"{i}_position") for i in TIE_ORDER},
+                                           bool(self.alarm_panel)),
             "controls_text": self.controls_label(key),
         }
 

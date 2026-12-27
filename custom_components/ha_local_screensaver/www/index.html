@@ -52,7 +52,7 @@
   /* Clock weather: icon + current temperature next to the time, in the clock's font */
   #time .cw { display: inline-flex; align-items: center; gap: .5vw; font-size: calc(5.6vh * var(--clk, 1)); font-weight: 300;
     margin-left: 1.6vw; letter-spacing: 0; vertical-align: .6vh; }
-  #time .cw svg { flex: 0 0 auto; width: 6.7vh; height: 6.7vh; }
+  #time .cw svg { flex: 0 0 auto; width: calc(6.7vh * var(--clk, 1)); height: calc(6.7vh * var(--clk, 1)); }
 
   /* Clock over the photo: 4 styles */
   /* Top edge lines up with the top card: the panel's edge (style 4), or the top of the digits
@@ -320,7 +320,7 @@
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.6.7";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.6.8";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const SCREEN = (P.get("screensaver") || P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
@@ -417,6 +417,9 @@ const DEMO_S = { card_side: P.get("side") === "left" ? "left" : "right", show_cl
   controls: !!P.get("controls"), controls_corner: ({ cards: "", left: "left", right: "right" })[P.get("controls_pos")] ?? (P.get("side") === "left" ? "right" : "left"),
   clock_above: P.get("clock_pos") === "above", clock_date: P.get("date") !== "0", clock_size: +(P.get("clock_size") || 100) / 100,
   message_always: P.get("malways") === "1",
+  // corners=controls.alarm~logo: left row then right row, each from the corner inward (0.6.8)
+  corners: P.get("corners") ? Object.fromEntries(P.get("corners").split("~").map((r, i) =>
+    [i ? "right" : "left", r ? r.split(".") : []])) : undefined,
   controls_text: P.get("controls") || "Room Controls",
   photo_order: P.get("photo_order") || "random",
   weather_mode: P.get("wx_current") === "1" ? "current" : (P.get("wx_card") || "both"), clock_weather: P.get("cw") === "1",
@@ -841,7 +844,7 @@ const Board = {
     if (!on) { clearInterval(this.timer); this.timer = null; this.key = ""; this.items = []; applyLook(B0, mode); return; }
     // Keep clear of the clock over the photo (top) and the alarm / controls in the corner (bottom)
     const clockTop = S.show_clock && $("clock").parentElement === $("clockzone") && !$("clock").classList.contains("hidden");
-    el.style.setProperty("--btop", clockTop ? "14vh" : "1vh");
+    el.style.setProperty("--btop", clockTop ? clockClear(el) + "vh" : "1vh");
     el.style.setProperty("--bbot", document.querySelector(".corner > #alarm.on, .corner > #ctl.on, .corner > #logo:not(.hidden)") ? "8vh" : "1vh");
     const items = mode === "msgs" ? MESSAGES : mode === "default" ? [B0.default] : [];
     const key = JSON.stringify([items, B0, mode]);
@@ -1026,13 +1029,28 @@ function renderAlarm(cardsShown) {
 }
 
 /* ---------------- Bottom corners (0.6.7) ---------------- */
-const CORNER_ORDER = ["logo", "alarm", "ctl"];      // in each row: Logo, Alarm, Controls (Controls at the corner)
+/* 0.6.8: each row's order comes from Card layout (Bottom left / right 1-3, 1 = the very corner). The rows are laid
+   out from the inside toward the corner (the left one reversed), so the corner's item is the last child. */
+const CORNER_ORDER = ["logo", "alarm", "ctl"];      // before 0.6.8 / demo: Logo, Alarm, Controls (Controls at the corner)
+const CORNER_ID = { logo: "logo", alarm: "alarm", controls: "ctl" };
 const cardCorner = () => S && S.card_side === "left" ? "left" : "right";
+function cornerRank(id, where) {
+  const list = (S && S.corners && S.corners[where] || []).map(i => CORNER_ID[i]);
+  const i = list.indexOf(id);
+  return i >= 0 ? list.length - i : -10 + CORNER_ORDER.indexOf(id);   // not placed there (no cards): inward
+}
 function toCorner(el, where) {
   const row = where === "left" ? $("cornerL") : $("cornerR");
-  if (el.parentElement === row) return;
-  const after = [...row.children].find(c => CORNER_ORDER.indexOf(c.id) > CORNER_ORDER.indexOf(el.id));
+  const r = cornerRank(el.id, where);
+  const after = [...row.children].find(c => c !== el && cornerRank(c.id, where) > r);
+  if (el.parentElement === row && (after ? el.nextElementSibling === after : el === row.lastElementChild)) return;
   row.insertBefore(el, after || null);
+}
+/* How far down the board starts so it clears the clock over the photo, at any Clock size (vh) */
+function clockClear(board) {
+  const c = $("clock").getBoundingClientRect(), b = board.getBoundingClientRect();
+  if (!c.height || !b.height) return Math.round(14 * (S.clock_size || 1));
+  return Math.max(1, Math.ceil((c.bottom - b.top) / innerHeight * 100 + 1.5));
 }
 /* The cards' side: keep the card stack above that corner's row, so nothing hides behind it */
 function reserveCorner(cardsShown) {

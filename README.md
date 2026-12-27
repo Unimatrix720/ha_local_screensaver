@@ -78,7 +78,7 @@ Use HA's own local address (IP or `homeassistant.local`), not the Nabu Casa addr
 For each room, for example the Gallery:
 
 1. **Configure → Add screensaver:** `Gallery 1`.
-2. On **Screensaver Gallery 1**: turn on the room's calendar switch (and off the others), and set **Controls position** to Bottom left or Bottom right corner (or a number in the stack). The button says "Gallery 1 Controls" unless you type your own **Controls text**.
+2. On **Screensaver Gallery 1**: turn on the room's calendar switch (and off the others), and on **Card layout** pick **Room Controls** for Bottom left 1 or Bottom right 1 (or a Card). The button says "Gallery 1 Controls" unless you type your own **Controls text**.
 3. On each tablet in Fully: screensaver URL as above, and the **start URL** set to the room's HA dashboard.
 4. Pairing mode: pair each tablet and pick Gallery 1.
 
@@ -112,7 +112,7 @@ Built for venues with many rooms: each screen keeps a list of calendars, so 30 c
 
 - If Home Assistant has exactly one weather entity (usually Met.no from onboarding), the Default's **Weather source** is filled in with it.
 - With more than one, none is picked, so you choose. If the weather card or **Clock weather** is on and a screensaver has no weather (none picked, none in HA, or the picked one was removed), **Settings → Repairs** says which screensavers and what to do.
-- **Weather style**: Current and forecast (default), Current (now plus today's High/Low) or Forecast (one row: Today, then the next 5 days). To hide it, set **Weather position** to Not shown.
+- **Weather style**: Current and forecast (default), Current (now plus today's High/Low) or Forecast (one row: Today, then the next 5 days). To hide it, set its Card to None on **Card layout**.
 - **Clock weather**: the condition icon (in color) and the current temperature next to the time, in the clock's font, with a shadow that matches the clock style. Works with the weather card off, so a common setup is Clock weather on and Weather style set to Forecast.
 
 ## Photos
@@ -125,23 +125,29 @@ Built for venues with many rooms: each screen keeps a list of calendars, so 30 c
 - **New photos:** the **Nightly rescan** picks them up (switch and time on the Default device, on by default at 3:00 AM; only new or changed photos are processed). Press **Photo rescan** to pick them up right away. Until then the tablets keep showing the photos they have. A replaced photo (same name, new file) is picked up on the next rescan too.
 - **The cache** is the hidden `.screensaver_cache` folder in `/media`. It's included in HA backups that include Media; it's safe to lose, the next rescan rebuilds it.
 
-## Card positions
+## Card layout
 
-Every item on the screen has one **position** pick list: **Not shown**, its special place (if it has one), or **1–7** in the card stack, top to bottom.
+Since 0.6.8 the layout is a set of slots, on the dashboard's **Card layout** page and on each screensaver device:
 
-| Item | Special place | Default |
-|---|---|---|
-| Clock | Over photo, Above photo | Over photo |
-| Logo | Bottom left / right corner | Not shown |
-| Weather | | 1 |
-| Calendar | | 2 |
-| Message | | 3 |
-| Alarm | Bottom left / right corner | Bottom left corner |
-| Controls | Bottom left / right corner | Not shown |
+- **Card 1–5**: the card stack, top to bottom. Each can be Clock, Weather, Calendar, Message, Logo, Alarm, Room Controls or None.
+- **Bottom left 1–3** and **Bottom right 1–3**: the screen's own bottom corners, with or without cards. Each can be Logo, Alarm, Room Controls or None. **1** is the very corner; 2 and 3 sit next to it, side by side with their bottoms lined up. On the card side, the card stack stops above them.
+- **Clock position**: Over photo, Above photo or Not shown. When the clock is in a card it reads **In the stack (Card N)**; picking Over photo takes it back out.
 
-- Gaps are fine (1, 3, 5). Two items on the same number sit in this order: Clock, Logo, Weather, Calendar, Message, Alarm, Controls.
+| Item | Default |
+|---|---|
+| Clock | Over photo |
+| Weather | Card 1 |
+| Calendar | Card 2 |
+| Message | Card 3 |
+| Alarm | Bottom left 1 (once an alarm panel is set) |
+| Logo, Room Controls | Not shown |
+
+- **One place per item.** Picking an item for a slot moves it there from wherever it was, and whatever was in that slot comes off the screen.
+- **Empty slots close up**, so Card 1 and Card 3 with nothing in Card 2 show as two cards together.
+- Without an alarm panel the Alarm isn't in the pick lists, but it keeps its place: if something takes its spot it moves to the next free corner spot.
+- The **Card layout** sensor says "3 cards · 2 corners" and has where each item is (`weather: Card 1`, `logo: Bottom right 2`...).
+- Upgrading from 0.6.7 or before sets the slots from the old positions, so every screen looks the same. The old per-item position lists (Weather position, Logo position...) are gone; automations should use the slot selects. Clock position stays.
 - **Card side** still decides which side the stack is on. The clock over (or above) the photo stays on the photo's side.
-- **Bottom left / right corner** (0.6.7) is the screen's own corner, with or without cards. Logo, Alarm and Controls in the same corner sit side by side with their bottoms lined up: Controls at the very corner, then Alarm, then Logo. On the card side, the card stack stops above them.
 - **Above photo** (0.6.7): the clock gets its own band at the top and the photo is made smaller to fit under it, so the clock never covers it. **Clock size** (50–200%) and **Clock date** (show the date) are under the clock's settings.
 - With no weather, calendar, message or logo card in the stack, the clock goes back over the photo, and an alarm or Controls button set to a number goes to the card side's corner.
 
@@ -164,7 +170,7 @@ Messages fade from one to the next (Message fade): the background crossfades and
 [![Fade between two templates, frame by frame](docs/screens/fade.jpg)](docs/screens/fade.jpg)
 
 - **Background**: **Photos** (default), **Message board**, or **Color**.
-  - **Message board**: the photo area shows the active messages large and centered, in the space next to the cards. Several messages take turns (**Message rotate**, default 10 s), with dots showing which one. The message card is left out, since the board shows them, and Message position doesn't matter.
+  - **Message board**: the photo area shows the active messages large and centered, in the space next to the cards. Several messages take turns (**Message rotate**, default 10 s), with dots showing which one. The message card is left out, since the board shows them, and the message's Card doesn't matter.
   - **Color**: no photos, just the background color (with its Background style) behind the cards. Messages stay in the card.
 - **Colors are color wheels.** **Background color 1**, **Background color 2**, **Message color 1 title** and **Message color 2 content** show up as lights in the Configuration section: tap one for HA's color wheel. The wheel picks the color, the **brightness slider** how dark it is: for black, pick white and slide brightness to the bottom. Automations: `light.turn_on` with `rgb_color` sets an exact color (`[0, 0, 0]` is black). Turn **Background color 2** off for one color, and **Message color 2 content** off for content in the title's color; the other two stay on. Being in Configuration keeps them out of "turn off the lights in this area" automations and voice commands.
 - **Background style**: **Radial** (default), **Top to bottom**, **Diagonal** or **Solid**. With color 2 off, the gradients shade color 1 from lighter to darker (Radial is the soft light in the middle); with color 2 on, they go from color 1 to color 2 (Radial: color 1 in the middle, color 2 at the edges). Solid uses color 1 only.
@@ -224,7 +230,7 @@ Every category except Border has a slim **"<Category> - Footer"** that goes with
 | Holiday | 4th of July, 4th of July (color), 4th of July (light), Christmas Trees, Diwali, Fall Harvest, Halloween, Hanukkah, Lunar New Year, New Year, Spring |
 | Venue | Closed, Logo, Meeting (dark), Meeting (light), Welcome |
 
-**Venue - Logo** and **Venue - Welcome** use **Screensaver logo** as the header, so each screensaver shows its own logo (set its Logo source; the Logo position can stay Not shown).
+**Venue - Logo** and **Venue - Welcome** use **Screensaver logo** as the header, so each screensaver shows its own logo (set its Logo source; the logo itself doesn't need a place on Card layout).
 
 ## Template export and import
 
@@ -259,7 +265,7 @@ One device for a dashboard that edits **any** screensaver, so a dashboard doesn'
 - **Pairing** (Pairing mode, with **Pair from the dashboard** on in Configure > Access): **Pairing waiting** shows how many tablets show a code (and their addresses, never the codes). Type the code from the tablet in **Pairing code**, a **Pairing tablet name** and its **Pairing screensaver**, then **Pair tablet**. Five wrong codes pause it for 5 minutes. **Pairing clear requests** clears old codes. Unpairing stays admin-only.
 - **New screensaver start** + **Create screensaver**: Start fresh or Copy of the screensaver being edited, in one button. The Status sensor's `new_name` / `new_name_error` show whether the typed name can be used, and `created` names the one just made.
 - **Upload photos** in the Catalog: pick photos on the computer; each is turned upright, shrunk to the Photo size (Configure → Photo size) and saved as a JPEG in the edited screensaver's photo folder (the full-size file isn't kept), then the folder is rescanned. JPG, PNG and WebP, up to 40 MB each.
-- **Sample 1–3 title / content / template**: sample messages the previews rotate through instead of the real ones, each with its own template (like a calendar event's). Never shown on the screens.
+- **Sample 1–3 title / content / template**: sample messages the previews rotate through instead of the real ones, each with its own template (like a calendar event's). Never shown on the screens. On the dashboard they're on the **Message** page, with **Clear sample messages** (0.6.8) to empty all three.
 - **Background colors swap**: Color 1 and Color 2 trade places (a draft change; waits for Save).
 - Uploading a logo, header or footer is in the **📚 Catalog**: the picture goes into Screensaver Logos or Screensaver Images (a taken name gets " (2)"); then **Use** it.
 
@@ -341,7 +347,7 @@ Every starter image on a dark and a light background, by category. Tap a sheet f
 - **Logo size** sets its height (3–20 % of the screen); it's never stretched.
 - **Logo style**: None, **Shadow**, **Darker shadow** or **Glow** (the same looks as the clock, on the logo itself, no card), Dark card, or Light card (dark logos read better on a light card).
 - Any size works: big bitmaps (print artwork included) are shrunk into the cache to fit 2400 × 800 px, keeping transparency; CMYK and other color modes are converted. If a file still can't be used, Logo source's `error` attribute says why. A logo with a solid white background shows as a white box: use a PNG with a see-through background.
-- **Logo position**: a card in the stack, or **Bottom left / right corner** (next to the Alarm and Controls button if they're in the same corner).
+- **Where it shows**: pick **Logo** for a Card or a Bottom left / right spot on **Card layout**.
 
 ## Photo sync
 
@@ -414,22 +420,20 @@ Change it under **Configure → Access**.
 | Entity | Where | What it does |
 |---|---|---|
 | **Configuration** | | |
-| Alarm position | Default, screensavers (once a panel is set) | Not shown, Bottom left / right corner, or 1–7 in the card stack (with the state written out) |
-| Calendar position | Default, screensavers | Not shown or 1–7 (default 2) |
+| Bottom left 1–3, Bottom right 1–3 | Default, screensavers | Logo, Alarm (once a panel is set), Room Controls or None. 1 is the very corner (0.6.8) |
+| Card 1–5 | Default, screensavers | Clock, Weather, Calendar, Message, Logo, Alarm, Room Controls or None, top to bottom (0.6.8) |
 | Calendar range | Default, screensavers | How many days of events to show (1–14) |
 | Calendar show add / Calendar show remove | Default, screensavers, Screensaver Editor | Pick a calendar (from Configure → Calendars) to add to this screen, or one to take off it |
 | Calendars shown | Default, screensavers, Screensaver Editor | Sensor: how many calendars the screen shows; attributes `calendars` (in color order), `entity_ids`, `follows_default` |
 | Calendar style | Default, screensavers | Agenda (default), or Now and next (what's on now or "Available until …", next, and the rest of today; the header shows the screensaver's name) |
-| Clock position | Default, screensavers | Not shown, Over photo (default), Above photo (the photo shrinks to fit under it), or 1–7 in the card stack |
+| Clock position | Default, screensavers | Over photo (default), Above photo (the photo shrinks to fit under it) or Not shown; In the stack (Card N) when a Card holds the clock |
 | Clock style | Default, screensavers | Shadow, Darker shadow, Glow, or Panel |
 | Clock time 24-hour | Default, screensavers | 24-hour clock (off: follows the tablet's language) |
 | Clock weather | Default, screensavers | Weather icon and current temperature next to the time (off by default) |
-| Controls position | Default, screensavers | Not shown (default), Bottom left / right corner (the screen's corner, at the very corner), or 1–7 |
 | Controls text | Default, screensavers | What the button says (up to 40 characters). Empty = "*Screensaver name* Controls" ("Room Controls" on the Default) |
 | Background color 1 | Default, screensavers | Color wheel (a light). The board's / solid color's main color, default `#1f3350`. Always on |
 | Background color 2 | Default, screensavers | Color wheel (a light). On: gradients go from color 1 to this; off (default): one color |
 | Background style | Default, screensavers | Radial (default), Top to bottom, Diagonal left to right, Diagonal right to left or Solid |
-| Logo position | Default, screensavers | Not shown (default), Bottom left / right corner, or 1–7 |
 | Logo size | Default, screensavers | Height of the logo, 3–20 % of the screen (default 7 %). Never stretched |
 | Logo source | Default, screensavers | None, or an image in `/media/Screensaver Logos`. Attributes `found` and `error` (why a logo can't be shown) |
 | Logo style | Default, screensavers | None, Shadow, Darker shadow, Glow (the clock's looks, no card), Dark card (default), or Light card (for dark logos) |
@@ -441,7 +445,6 @@ Change it under **Configure → Access**.
 | Message font 2 content | Default, screensavers | Same as title (default), Standard, or one of the 10 bundled fonts |
 | Message image 1 header / Message image 2 footer | Default, screensavers, Message Templates | None, an image in `/media/Screensaver Images` (above / below the message), or for the header **Screensaver logo**. Attributes `found`, `error` |
 | Message image 1 header size / Message image 2 footer size | Default, screensavers | Height, % of the screen (footer 6 %, header 12 % by default) |
-| Message position | Default, screensavers | Not shown or 1–7 (default 3). The card only shows while a message is active |
 | Message card style | Default, screensavers | **List** (default: all current messages in the card) or **Rotate**: a small Message board in the card (fixed 3:2 shape), one message at a time with its template's look (a calendar event's template, else the screensaver's Message template or own look), using Message rotate and Message fade |
 | Message rotate | Default, screensavers | Seconds each message shows when several are active (3–60, default 10; a slider) |
 | Message height | Default, screensavers, Message Templates | Where the title sits, 0 (as low as fits) to 100 (as high as fits). Default 47: the bottom of the title just under the screen's middle. The header sits above the title and the content below it, so the title stays put with or without content, header or footer |
@@ -460,7 +463,6 @@ Change it under **Configure → Access**.
 | Photo sync | Default, screensavers | Every tablet on the screensaver shows the same photo at the same moment (off by default) |
 | *Setting* reset | screensavers | Appears when a setting is changed; makes it follow the Default again |
 | Screensaver | tablets | Which screensaver the tablet shows |
-| Weather position | Default, screensavers | Not shown or 1–7 (default 1) |
 | Weather source | Default, screensavers | Which weather entity to use (filled in when HA has exactly one) |
 | Weather style | Default, screensavers | Current and forecast (default), Current, or Forecast |
 | **Controls** | | |

@@ -2,6 +2,16 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.6.8
+- **Card layout:** the per-item position lists are replaced by slots: **Card 1–5** (Clock, Weather, Calendar, Message, Logo, Alarm, Room Controls or None) and **Bottom left 1–3** / **Bottom right 1–3** (Logo, Alarm, Room Controls or None; 1 is the very corner). You choose the order in each corner. One place per item: picking an item for a slot moves it there, and whatever was in that slot comes off. Empty slots close up.
+- **Clock position** is Over photo, Above photo or Not shown, and reads **In the stack (Card N)** when a Card holds the clock.
+- Upgrading sets the slots from the old positions (ties and numbers 6–7 keep their order), so every screen looks the same. Screensaver files from before 0.6.8 import the same way. Automations that set Weather / Calendar / Message / Logo / Alarm / Controls position need the slot selects now.
+- New **Card layout** sensor ("3 cards · 2 corners"), with where each item is as attributes.
+- Without an alarm panel the Alarm keeps its place: if something takes its spot, it moves to the next free corner spot.
+- **Clock fixes:** the weather icon in the clock grows and shrinks with **Clock size**, and the Message board starts under the clock's real height, so a big clock no longer covers the board's header.
+- **Clear sample messages** button (Screensaver Editor).
+- Dashboard v5.9: a **Card layout** page (Card Stack, Bottom Corners, Clock, Card Look; Card look renamed), a **Messages** section on the Screensavers tab (Message, Message look, Header & footer) with a full-width Background & photos tile, **Room & Alarm Controls** renamed, item pages show where each item is with a button to Card layout, Sample Messages and Clear sample messages on the Message page, and **Paired Tablets** with their addresses on Access & Pairing (and an Address column on Screensavers & Tablets).
+
 ## 0.6.7
 - **Bottom left / right corner** for Logo, Alarm and Controls (replacing Bottom corner and Bottom of cards): the screen's own corners, with or without cards, so the Controls button can go right even with no cards. Items in the same corner sit side by side with their bottoms lined up, from the corner inward: Controls, Alarm, Logo. On the card side, the card stack stops above them. Existing settings move over by themselves (Bottom corner → the photo side's corner, Bottom of cards → the card side's), so screens look the same; automations that set these by name need the new names.
 - **Clock position › Above photo:** the clock gets its own band and the photo shrinks to fit under it, so the clock never covers a photo.
