@@ -2,6 +2,12 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.7.1
+- **Admins see and do everything.** The Dashboard Management switches now only limit the Screensaver Manager and other non-admin logins: on the built-in dashboard every part a switch hides still shows for admins, and the Management tab always shows for them.
+- Adding or removing an online calendar with **Online calendars** off still works for an admin (a non-admin gets the "turned off" message).
+- **Pairing codes** always show for admins in the waiting list, and picking a request fills in its code for them, even with **Show pairing codes** off. (The Request pick list itself is shared by everyone, so it only shows codes with the switch on.)
+- Dashboard v6.1: a note on the Dashboard page that the switches don't limit admins.
+
 ## 0.7.0
 - **Logins** (Configure › Users): **Screensaver User** and **Screensaver Manager**, regular Home Assistant users (not admins), home network only by default. Turn one on and type its password twice to make it; turn it off (with the confirm tick) to delete it. Passwords go straight to Home Assistant; the integration never keeps them.
 - **Tabs by login:** the built-in dashboard is made for each install. Both logins get Message Templates and Screensavers; the Manager (and admins) also get Management. Other non-admin users get no tabs. It rebuilds itself when users change; **Rebuild dashboard** on Dashboard Management does it by hand. Get YAML gives the version made for the install.

@@ -422,7 +422,7 @@ class RequestSelect(_MSelect):
         pid = _requests(self.mgr).get(option, "")
         self.mgr.m["request"] = pid
         req = self.mgr.pending.get(pid)
-        if req and show_codes(self.mgr):
+        if req and (show_codes(self.mgr) or accounts.is_admin(self.mgr, self._context)):   # 0.7.1: admins too
             self.mgr.pair_form["code"] = req["code"]         # Pair tablet uses this request's code
         self.mgr._notify(M)
 
@@ -693,9 +693,9 @@ class MButton(ScreensaverEntity, ButtonEntity):
             n = await files.async_purge(mgr)
             _done(mgr, "files", f"Emptied the trash: {n} file{'s' if n != 1 else ''} deleted for good.")
         elif f == "online_add":
-            await add_online(mgr)
+            await add_online(mgr, accounts.is_admin(mgr, self._context))
         elif f == "online_remove":
-            await remove_online(mgr)
+            await remove_online(mgr, accounts.is_admin(mgr, self._context))
         elif f in ("page_reload", "photo_next"):
             key, label = picked_reload(mgr)
             mgr.bump(key, "reload" if f == "page_reload" else "next")
@@ -873,7 +873,9 @@ class ListSensor(ScreensaverEntity, SensorEntity):
         if f == "pairing_requests":
             codes = show_codes(mgr)
             return {"waiting": list(_requests(mgr)), "access": ACCESS_LABELS[mgr.access],
-                    "requests": [{"address": r["ip"], "code": r["code"] if codes else None, "waiting": age}
+                    # 0.7.1: the code is always here; the dashboard shows it to admins, and to everyone with
+                    # Show pairing codes on (the code is on the tablet's own screen anyway)
+                    "requests": [{"address": r["ip"], "code": r["code"], "waiting": age}
                                  for _pid, r, age in _waiting(mgr)],
                     "show_codes": codes,
                     "access_pending": pending(mgr, "access_mode") or None,
@@ -952,12 +954,12 @@ class OnlinePick(_MSelect):
         self.mgr._notify(M)
 
 
-async def add_online(mgr) -> None:
+async def add_online(mgr, admin: bool = False) -> None:
     """Add online calendar: sets up Home Assistant's Remote Calendar for the link (like Settings › Add integration ›
     Remote Calendar), then adds the new calendar to the screensavers' list (no restart)."""
     import asyncio  # noqa: PLC0415
     hass, page = mgr.hass, "calendars"
-    if not mgr.dash.get("online_calendars", True):
+    if not admin and not mgr.dash.get("online_calendars", True):     # 0.7.1: admins can always
         _fail(mgr, page, "Adding online calendars is turned off (Online calendars on the Dashboard Management device).")
     name = re.sub(r"\s+", " ", mgr.m.get("online_name", "")).strip()
     link = mgr.m.get("online_link", "").strip()
@@ -1004,9 +1006,9 @@ async def add_online(mgr) -> None:
                          "(Add a calendar).")
 
 
-async def remove_online(mgr) -> None:
+async def remove_online(mgr, admin: bool = False) -> None:
     hass, page = mgr.hass, "calendars"
-    if not mgr.dash.get("online_calendars", True):
+    if not admin and not mgr.dash.get("online_calendars", True):
         _fail(mgr, page, "Online calendars are turned off on the Dashboard Management device.")
     names = _online_names(mgr)
     entry_id = mgr.m.get("online_pick") if mgr.m.get("online_pick") in names.values() else next(iter(names.values()), "")

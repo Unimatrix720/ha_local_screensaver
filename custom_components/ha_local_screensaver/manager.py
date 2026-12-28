@@ -299,6 +299,7 @@ class ScreensaverManager:
         self.pw_forms: dict = {}         # its open page's form key -> until
         self.kiosk_installed = False
         self.account_status: dict = {}
+        self.admin_ids: set = set()      # 0.7.1: kept current by accounts.async_refresh
         self.online: dict[str, dict] = {}            # online calendars added here: {Remote Calendar entry id: {"name"}}
         self.trash: list[dict] = []                   # Trash (0.6.6): deleted pictures and photos, see files.py
         self.manage_link: dict = {}                   # the one-use Manage catalog link (token, until)

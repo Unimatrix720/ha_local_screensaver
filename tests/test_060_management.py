@@ -287,7 +287,8 @@ async def test_064_show_pairing_codes(hass, media):
     req = mgr.pair_start("192.168.10.42")
     await hass.async_block_till_done()
     st = hass.states.get(f"sensor.{M}_pairing_requests")
-    assert req["code"] not in str(st.attributes)
+    assert st.attributes["show_codes"] is False and req["code"] not in str(st.attributes["waiting"])
+    # (0.7.1: the code stays in `requests`; the dashboard shows it only to admins)
     assert req["code"] not in str(hass.states.get(f"select.{M}_pairing_request").attributes)
 
 
@@ -342,5 +343,11 @@ async def test_065_online_calendars(hass, media):
     assert entry.options["calendars"] == [] and not hass.config_entries.async_entries("remote_calendar")
     # switch off: refused
     await _call(hass, "switch", "turn_off", "switch.dashboard_management_online_calendars")
-    with pytest.raises(Exception, match="turned off"):
-        await _call(hass, "button", "press", f"button.{M}_add_online_calendar")
+    from homeassistant.auth.const import GROUP_ID_USER
+    from homeassistant.core import Context
+    await hass.auth.async_create_user("Owner")                  # (the first user made is the owner, an admin)
+    lobby = await hass.auth.async_create_user("Lobby", group_ids=[GROUP_ID_USER])
+    await hass.async_block_till_done()
+    with pytest.raises(Exception, match="turned off"):                      # 0.7.1: non-admins only
+        await hass.services.async_call("button", "press", {"entity_id": f"button.{M}_add_online_calendar"},
+                                       blocking=True, context=Context(user_id=lobby.id))

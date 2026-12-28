@@ -412,6 +412,8 @@ Since 0.7.0 the integration can make two Home Assistant logins for the people wh
 
 **Tabs by login.** Once a login exists, the built-in Screensaver dashboard is made for this install: both logins see **Message Templates** and **Screensavers**, and the Manager also sees **Management**. Admins always see everything; other non-admin users see no tabs. A new admin or a renamed login is picked up by itself; **Rebuild dashboard** (Dashboard Management) does it by hand. The **Get YAML** file is the version made for this install.
 
+**Admins see and do everything** (0.7.1). The Dashboard Management switches only limit the Screensaver Manager and other non-admin logins; on the built-in dashboard admins see every part, always get the Management tab and always see the pairing codes. A pasted copy of the dashboard YAML (not Get YAML) doesn't have these admin conditions.
+
 **Change the Screensaver User's password** (Management › Access & Pairing): **Change password** makes a one-use link that must be opened within 5 minutes. The page asks for the new password twice and has **Sign out Screensaver User everywhere** (ticked to start with). It only changes the Screensaver User.
 
 **Sign out:** each tab has a **Sign out** tile for the two logins. It opens the profile page, where **Log out** is at the bottom.

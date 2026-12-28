@@ -1,5 +1,6 @@
-# Screensaver dashboard: simple pages + Advanced + Management          Dashboard v6.0
-# For: HA Local Screensaver 0.7.0 (fixed entity IDs: works on every install, named or not)
+# Screensaver dashboard: simple pages + Advanced + Management          Dashboard v6.1
+# For: HA Local Screensaver 0.7.1 (fixed entity IDs: works on every install, named or not)
+#   v6.1: for 0.7.1: admins see and do everything (the built-in dashboard adds the admin conditions).
 #   v6.0: for 0.7.0: Screensaver User Password on Access & Pairing; Logins & Kiosk Mode + Rebuild dashboard. The
 #         built-in dashboard adds tabs by login, Sign out and Kiosk Mode for each install.
 #   v5.9: for 0.6.8: Card layout (Card 1-5, Bottom left / right 1-3, Clock), Messages section, sample messages on
@@ -6036,6 +6037,10 @@ views:
         \ state_attr('sensor.management_logins', 'manager') }}  \n**Kiosk Mode:** {% if not state_attr('sensor.management_logins',\
         \ 'kiosk_mode') %}not used{% elif state_attr('sensor.management_logins', 'kiosk_installed') %}{{ 'on' if is_state('switch.dashboard_management_kiosk_mode_enabled',\
         \ 'on') else 'paused' }}{% else %}⚠️ not installed (see Repairs){% endif %}"
+    - type: markdown
+      text_only: true
+      content: '**Admins see and do everything.** The Dashboard Management switches only limit the Screensaver Manager and
+        other non-admin logins (admins also always see the pairing codes).'
     - type: markdown
       text_only: true
       content: Both logins see **Message Templates** and **Screensavers**; the Manager and admins also see **Management**.

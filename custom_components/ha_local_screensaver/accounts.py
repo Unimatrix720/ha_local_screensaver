@@ -157,6 +157,13 @@ async def async_status(mgr) -> dict:
     return out
 
 
+def is_admin(mgr, context) -> bool:
+    """The person who pressed / picked is an admin (0.7.1: the Dashboard Management switches don't limit them).
+    No user (an automation or script) counts as admin."""
+    uid = getattr(context, "user_id", None)
+    return uid is None or uid in getattr(mgr, "admin_ids", set())
+
+
 # ---------------- watching Settings › People ----------------
 
 @callback
@@ -190,6 +197,8 @@ def async_changed(mgr) -> None:
 
 async def async_refresh(mgr) -> None:
     mgr.account_status = await async_status(mgr)
+    mgr.admin_ids = {u.id for u in await mgr.hass.auth.async_get_users()
+                     if u.is_admin and u.is_active and not u.system_generated}
     mgr._notify(MANAGE_KEY)
     mgr._notify(DASH_KEY)
 
@@ -238,10 +247,11 @@ def build(cfg: dict, info: dict) -> dict:
     info: admins [ids], user / manager {"id", "name"} or None, kiosk (bool). With neither login set up, the
     dashboard is the shipped one, unchanged."""
     user, manager = info.get("user"), info.get("manager")
-    if not user and not manager:
-        return cfg
     cfg = copy.deepcopy(cfg)
     admins = list(info.get("admins") or [])
+    _admins_see_all(cfg, admins, info.get("admin_names") or [])
+    if not user and not manager:
+        return cfg
     logins = [a for a in (user, manager) if a]
     everyone = admins + [a["id"] for a in logins]
     managers = admins + ([manager["id"]] if manager else [])
@@ -263,6 +273,32 @@ def build(cfg: dict, info: dict) -> dict:
     return cfg
 
 
+def _admins_see_all(node, admins: list[str], names: list[str]) -> None:
+    """0.7.1: the Dashboard Management switches only limit non-admins. Every visibility condition on one of them
+    becomes "the switch is on, or you're an admin", and the pairing codes show for admins (markdown templates know
+    the viewer's name as `user`)."""
+    if isinstance(node, list):
+        for x in node:
+            _admins_see_all(x, admins, names)
+        return
+    if not isinstance(node, dict):
+        return
+    vis = node.get("visibility")
+    if isinstance(vis, list) and admins:
+        node["visibility"] = [
+            {"condition": "or", "conditions": [c, {"condition": "user", "users": admins}]}
+            if isinstance(c, dict) and str(c.get("entity", "")).startswith("switch.dashboard_management_")
+            and "kiosk" not in c.get("entity", "") else c for c in vis]
+    if node.get("type") == "markdown" and "'show_codes')" in str(node.get("content", "")):
+        who = "user in " + str(list(names)).replace("'", '"')
+        node["content"] = node["content"].replace(
+            "state_attr('sensor.management_pairing_requests', 'show_codes')",
+            f"(state_attr('sensor.management_pairing_requests', 'show_codes') or {who})")
+    for k, v in node.items():
+        if k != "visibility":
+            _admins_see_all(v, admins, names)
+
+
 def _sign_out(ids: list[str]) -> dict:
     return {"type": "grid", "visibility": [{"condition": "user", "users": ids}], "cards": [
         {"type": "tile", "entity": "sensor.management_status", "name": "Sign out", "icon": "mdi:logout",
@@ -277,7 +313,8 @@ def _sign_out(ids: list[str]) -> dict:
 async def async_info(mgr) -> dict:
     """What build() needs, from Settings › People now."""
     users = await mgr.hass.auth.async_get_users()
-    out = {"admins": [u.id for u in users if u.is_admin and u.is_active and not u.system_generated],
+    admins = [u for u in users if u.is_admin and u.is_active and not u.system_generated]
+    out = {"admins": [u.id for u in admins], "admin_names": [u.name for u in admins if u.name],
            "kiosk": bool(mgr.dash.get("kiosk_mode"))}
     for role in ROLES:
         user = await async_user(mgr, role)

@@ -157,3 +157,35 @@ async def test_070_remove_integration_deletes_logins(hass, media, local_auth):
         assert await hass.auth.async_get_user(uid) is None
     from homeassistant.components import persistent_notification
     assert "ha_local_screensaver_logins" in persistent_notification._async_get_or_create_notifications(hass)
+
+
+async def test_071_admins_see_and_do_all(hass, media, hass_admin_user, local_auth):
+    """0.7.1: the Dashboard Management switches only limit non-admins."""
+    from homeassistant.core import Context
+    from homeassistant.exceptions import HomeAssistantError
+    assert await async_setup_component(hass, "lovelace", {})
+    entry = await _setup(hass, {"calendars": [], "screensavers": {}})
+    mgr = entry.runtime_data
+    await hass.async_block_till_done()
+    cfg = await _board(hass)                                          # no logins: the admin conditions are there too
+    acc = next(v for v in cfg["views"] if v["path"] == "management-access")
+    txt = str(cfg)
+    assert "'condition': 'or'" in txt and hass_admin_user.id in txt
+    codes = [c for s in acc["sections"] for c in s["cards"] if "show_codes" in str(c.get("content", ""))]
+    assert codes and all(f'user in ["{hass_admin_user.name}"' in c["content"] for c in codes)
+    # Online calendars off: a non-admin is stopped, an admin isn't stopped by the switch
+    from homeassistant.auth.const import GROUP_ID_USER
+    lobby = await hass.auth.async_create_user("Lobby", group_ids=[GROUP_ID_USER])
+    await _call(hass, "switch", "turn_off", "switch.dashboard_management_online_calendars")
+    try:
+        await hass.services.async_call("button", "press", {"entity_id": "button.management_add_online_calendar"},
+                                       blocking=True, context=Context(user_id=lobby.id))
+        raise AssertionError("non-admin should be stopped")
+    except HomeAssistantError as err:
+        assert "turned off" in str(err)
+    try:
+        await hass.services.async_call("button", "press", {"entity_id": "button.management_add_online_calendar"},
+                                       blocking=True, context=Context(user_id=hass_admin_user.id))
+    except HomeAssistantError as err:
+        assert "turned off" not in str(err)                       # (stops later: no name typed)
+    assert mgr.admin_ids >= {hass_admin_user.id}
