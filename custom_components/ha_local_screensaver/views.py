@@ -669,22 +669,105 @@ class DashboardYamlView(_Base):
     async def get(self, request: web.Request) -> web.Response:
         if not _local_only(self.hass, request):
             return web.Response(status=404)
-        from .dashboard import yaml_path  # noqa: PLC0415
+        from homeassistant.util.yaml import dump, load_yaml_dict  # noqa: PLC0415
 
-        def read() -> bytes | None:
+        from .dashboard import async_built, yaml_path  # noqa: PLC0415
+
+        def read() -> tuple[bytes, dict] | None:
             try:
                 with open(yaml_path(), "rb") as f:
-                    return f.read()
-            except OSError:
+                    raw = f.read()
+                return raw, load_yaml_dict(yaml_path())
+            except Exception:  # noqa: BLE001
                 return None
-        body = await self.hass.async_add_executor_job(read)
-        if body is None:
+        got = await self.hass.async_add_executor_job(read)
+        if got is None:
             return web.Response(status=404)
+        body, cfg = got
+        mgr = _manager(self.hass)
+        if mgr and (mgr.accounts or mgr.dash.get("kiosk_mode")):     # 0.7.0: made for this install
+            built = await async_built(mgr, cfg)
+            if built is not cfg:
+                head = b"".join(ln + b"\n" for ln in body.split(b"\n") if ln.startswith(b"#"))
+                body = head + b"# Made for this install (tabs by login, Kiosk Mode): paste it on this install only.\n" \
+                    + (await self.hass.async_add_executor_job(dump, built)).encode()
         return web.Response(body=body, content_type="text/plain", charset="utf-8", headers={
             **NO_STORE, "Content-Disposition": 'inline; filename="screensaver_dashboard.yaml"'})
 
 
-ALL_VIEWS = [PageView, ConfigView, ByeView, PhotosView, PhotoView, SyncView, LogoView, ImageView, FontView, AgendaView,
+PW_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Screensaver User password</title>
+<style>body{font-family:system-ui,sans-serif;background:#111;color:#eee;display:flex;justify-content:center;
+padding:6vh 16px;margin:0}main{max-width:420px;width:100%}h1{font-size:22px;font-weight:500}
+label{display:block;margin:18px 0 6px;font-size:15px}input[type=password]{width:100%;box-sizing:border-box;
+font-size:18px;padding:12px;border-radius:8px;border:1px solid #555;background:#222;color:#eee}
+.row{display:flex;gap:10px;align-items:center;margin-top:18px}button{margin-top:24px;width:100%;font-size:18px;
+padding:12px;border:0;border-radius:8px;background:#3d7bd9;color:#fff}#msg{margin-top:16px;min-height:1.4em}
+.err{color:#ff8a80}.ok{color:#9be29b}small{color:#aaa}</style></head><body><main>
+<h1>Screensaver User password</h1><p><small>Sets a new password for the <b>Screensaver User</b> login only.
+This page works once.</small></p>__BODY__</main></body></html>"""
+PW_FORM = """<form id="f"><label for="p1">New password (8 or more characters)</label>
+<input id="p1" type="password" autocomplete="new-password" required minlength="8">
+<label for="p2">Type it again</label><input id="p2" type="password" autocomplete="new-password" required>
+<div class="row"><input id="so" type="checkbox" checked><label for="so" style="margin:0">Sign out Screensaver User
+everywhere (every tablet and phone using it must sign in again)</label></div>
+<button type="submit">Save password</button><div id="msg" aria-live="polite"></div></form>
+<script>const F="__FORM__",m=document.getElementById("msg");
+document.getElementById("f").addEventListener("submit",async e=>{e.preventDefault();
+const a=p1.value,b=p2.value;m.className="err";
+if(a.length<8){m.textContent="Use 8 or more characters.";return}if(a!==b){m.textContent="The two don't match.";return}
+m.className="";m.textContent="Saving…";
+try{const r=await fetch(location.pathname,{method:"POST",headers:{"Content-Type":"application/json"},
+body:JSON.stringify({form:F,password:a,again:b,sign_out:so.checked})});const j=await r.json();
+if(r.ok){document.getElementById("f").innerHTML='<p class="ok">Saved. '+(so.checked?"Screensaver User is signed out everywhere.":"")+
+" You can close this page.</p>";}else{m.className="err";m.textContent=j.error||"That didn't work."}}
+catch(x){m.className="err";m.textContent="Couldn't reach Home Assistant."}});</script>"""
+
+
+class PasswordView(_Base):
+    """The Manager's Change password link (0.7.0): ?token= opens it once (the page gets a form key of its own);
+    POST {form, password, again, sign_out} sets the Screensaver User's password. Home network only."""
+    url = "/api/ha_local_screensaver/password"
+    name = "api:ha_local_screensaver:password"
+
+    async def get(self, request: web.Request) -> web.Response:
+        if not _local_only(self.hass, request):
+            return web.Response(status=404)
+        from . import accounts  # noqa: PLC0415
+        mgr = _manager(self.hass)
+        form = accounts.claim_password_link(mgr, request.query.get("token", "")) if mgr else None
+        body = PW_FORM.replace("__FORM__", form) if form else \
+            '<p class="err">This link has expired or was already used. Press <b>Change password</b> on the ' \
+            'dashboard for a new one.</p>'
+        return web.Response(text=PW_PAGE.replace("__BODY__", body), content_type="text/html", headers={
+            **NO_STORE, "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY"})
+
+    async def post(self, request: web.Request) -> web.Response:
+        if not _local_only(self.hass, request):
+            return web.Response(status=404)
+        from . import accounts  # noqa: PLC0415
+        mgr = _manager(self.hass)
+        body = await _manage_body(request)
+        form = accounts.form_ok(mgr, body.get("form")) if mgr else None
+        if not form:
+            return web.json_response({"error": "This page has expired. Get a new link on the dashboard."},
+                                     status=404, headers=NO_STORE)
+        bad = accounts.check_password(body.get("password"), body.get("again"))
+        if bad:
+            return web.json_response({"error": "Use 8 or more characters." if bad == "password_short"
+                                      else "The two don't match."}, status=400, headers=NO_STORE)
+        try:
+            await accounts.async_set_password(mgr, "user", body["password"], bool(body.get("sign_out", True)))
+        except accounts.AccountError as err:
+            return web.json_response({"error": str(err)}, status=400, headers=NO_STORE)
+        mgr.pw_forms.pop(form, None)
+        from .manage import done_note  # noqa: PLC0415
+        done_note(mgr, "access", "The Screensaver User password was changed" +
+                  (" and it was signed out everywhere." if body.get("sign_out", True) else "."))
+        return web.json_response({"ok": True}, headers=NO_STORE)
+
+
+ALL_VIEWS = [PasswordView, PageView, ConfigView, ByeView, PhotosView, PhotoView, SyncView, LogoView, ImageView, FontView, AgendaView,
              WeatherView, PairStartView, PairStatusView, PreviewView,
              TemplateExportView, TemplateImportView, ScreensaverExportView, ScreensaverImportView, UploadView,
              CatalogView, CatalogFileView, CatalogUseView, DashboardYamlView,

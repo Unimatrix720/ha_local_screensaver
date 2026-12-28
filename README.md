@@ -400,6 +400,32 @@ Most changes apply without restarting the integration. Access mode, adding or re
 
 **If the sidebar dashboard ever can't load** (for example after a Home Assistant change), the screensavers keep working, a Repair says so, and the Dashboard sensor shows Failed. Open **Get YAML** (`/api/ha_local_screensaver/dashboard.yaml`, home network only), and paste it into a new dashboard's Raw configuration editor until an update fixes it. The same file is how to make your own editable copy.
 
+## Logins and Kiosk Mode
+
+Since 0.7.0 the integration can make two Home Assistant logins for the people who run the screensavers, without admin rights. **Settings › Devices & services › HA Local Screensaver › Configure › Users**:
+
+- **Screensaver User** (`screensaver_user`) and **Screensaver Manager** (`screensaver_manager`): turn one on and type its password twice (8 or more characters). Turn one off and tick **Delete the logins I turned off** to delete it.
+- **Home network only** (on to start with): the logins can't sign in from outside.
+- To change a password here, type the new one twice; that login is signed out everywhere.
+- Passwords go straight to Home Assistant's own logins. The integration never keeps them.
+- Removing the integration deletes both logins (a notification says so). Deleting one in Settings › People raises a Repair.
+
+**Tabs by login.** Once a login exists, the built-in Screensaver dashboard is made for this install: both logins see **Message Templates** and **Screensavers**, and the Manager also sees **Management**. Admins always see everything; other non-admin users see no tabs. A new admin or a renamed login is picked up by itself; **Rebuild dashboard** (Dashboard Management) does it by hand. The **Get YAML** file is the version made for this install.
+
+**Change the Screensaver User's password** (Management › Access & Pairing): **Change password** makes a one-use link that must be opened within 5 minutes. The page asks for the new password twice and has **Sign out Screensaver User everywhere** (ticked to start with). It only changes the Screensaver User.
+
+**Sign out:** each tab has a **Sign out** tile for the two logins. It opens the profile page, where **Log out** is at the bottom.
+
+**Kiosk Mode** ([NemesisRE/kiosk-mode](https://github.com/NemesisRE/kiosk-mode), from HACS). Three switches on the **Dashboard Management** device:
+
+| Switch | Starts | What it does |
+|---|---|---|
+| Kiosk Mode integration | Off | Adds the Kiosk Mode settings to the dashboard. If Kiosk Mode isn't installed, a Repair says so and nothing else changes |
+| Kiosk Mode enabled | On | Live on/off (no reload): off shows Home Assistant's menus again, e.g. for setting up a tablet |
+| Manager sidebar | Off | On: the Manager keeps Home Assistant's sidebar |
+
+With Kiosk Mode on, the two logins keep their tabs, and the sidebar, menu button, search, Assist, notifications, the ⋮ menu and Edit dashboard are hidden. Admins are never changed. Add `?disable_km` to the address to turn it off for one visit.
+
 ## Access: Open or Pairing
 
 Change it under **Configure → Access**.

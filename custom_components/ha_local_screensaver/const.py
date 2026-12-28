@@ -1,7 +1,7 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.6.8"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.7.0"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
 PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text", "time", "datetime", "light"]
 
@@ -22,7 +22,12 @@ DASH_SWITCHES = [("sidebar", "Sidebar dashboard", "mdi:view-dashboard"),
                  ("remove_tablet", "Remove tablet", "mdi:link-off"),
                  ("show_codes", "Show pairing codes", "mdi:numeric"),
                  ("online_calendars", "Online calendars", "mdi:calendar-cloud"),
-                 ("dashboard", "Dashboard", "mdi:view-dashboard-outline")]
+                 ("dashboard", "Dashboard", "mdi:view-dashboard-outline"),
+                 # 0.7.0 Kiosk Mode (NemesisRE/kiosk-mode) for the Screensaver User / Manager logins
+                 ("kiosk_mode", "Kiosk Mode integration", "mdi:cellphone-lock"),
+                 ("kiosk_enabled", "Kiosk Mode enabled", "mdi:lock"),
+                 ("manager_sidebar", "Manager sidebar", "mdi:dock-left")]
+DASH_OFF = {"kiosk_mode", "manager_sidebar"}   # these start off; the others on
 TABLET_PREFIX = "tablet:"    # device key of a paired tablet = "tablet:<id>"
 DEFAULT_FOLDER = "Screensaver"
 LOGO_FOLDER = "Screensaver Logos"   # in /media; the Logo source list shows the images in it

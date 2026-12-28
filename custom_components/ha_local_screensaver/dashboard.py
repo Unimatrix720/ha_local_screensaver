@@ -41,7 +41,7 @@ def _apply(hass: HomeAssistant, mgr) -> None:
         ir.async_delete_issue(hass, DOMAIN, ISSUE)
         return
     try:
-        _register(hass)
+        _register(hass, mgr)
     except Exception as err:  # noqa: BLE001 - anything at all: the integration must keep running
         msg = str(err) or type(err).__name__
         _LOGGER.warning("The Screensaver dashboard couldn't be added to the sidebar: %s", msg)
@@ -54,7 +54,13 @@ def _apply(hass: HomeAssistant, mgr) -> None:
     ir.async_delete_issue(hass, DOMAIN, ISSUE)
 
 
-def _register(hass: HomeAssistant) -> None:
+async def async_built(mgr, cfg: dict) -> dict:
+    """The shipped dashboard made for this install (0.7.0): tabs by login and Kiosk Mode (accounts.build)."""
+    from . import accounts  # noqa: PLC0415
+    return accounts.build(cfg, await accounts.async_info(mgr))
+
+
+def _register(hass: HomeAssistant, mgr) -> None:
     from homeassistant.components import frontend                       # noqa: PLC0415
     from homeassistant.components.lovelace import dashboard as ll_dash  # noqa: PLC0415
     from homeassistant.components.lovelace.const import LOVELACE_DATA   # noqa: PLC0415
@@ -69,7 +75,18 @@ def _register(hass: HomeAssistant) -> None:
         raise RuntimeError(f"another dashboard already uses the address /{DASH_URL}")
     conf = {"mode": "yaml", "filename": yaml_path(), "title": DASH_TITLE, "icon": "mdi:monitor-dashboard",
             "show_in_sidebar": True, "require_admin": False}
-    board = ll_dash.LovelaceYAML(hass, DASH_URL, conf)
+    from homeassistant.helpers.json import json_bytes, json_fragment  # noqa: PLC0415
+
+    class Board(ll_dash.LovelaceYAML):
+        """Reads the shipped file, then makes it for this install (who sees which tab, Kiosk Mode)."""
+
+        async def async_load(self, force: bool) -> dict:
+            return await async_built(mgr, await super().async_load(force))
+
+        async def async_json(self, force: bool):
+            return json_fragment(json_bytes(await self.async_load(force)))
+
+    board = Board(hass, DASH_URL, conf)
     board._ha_local_screensaver = True                                   # ours: safe to replace on reload
     data.dashboards[DASH_URL] = board
     frontend.async_register_built_in_panel(

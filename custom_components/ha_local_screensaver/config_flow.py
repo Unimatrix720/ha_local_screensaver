@@ -126,7 +126,7 @@ class ScreensaverOptionsFlow(OptionsFlow):
 
     async def async_step_init(self, user_input=None) -> ConfigFlowResult:
         menu = ["install_name", "calendars", "screensaver_calendars", "photos", "photo_library", "access",
-                "add_screensaver", "add_rooms", "templates", "screensaver_export", "screensaver_import"]
+                "add_screensaver", "add_rooms", "templates", "screensaver_export", "screensaver_import", "users"]
         if self.config_entry.options.get(OPT_SCREENSAVERS):
             menu.append("remove_screensaver")
         if self.config_entry.options.get(OPT_ACCESS) == ACCESS_PAIRING:
@@ -134,6 +134,57 @@ class ScreensaverOptionsFlow(OptionsFlow):
         if self.hass.states.async_entity_ids("alarm_control_panel") or self.config_entry.options.get(OPT_ALARM_PANEL):
             menu.append("alarm")
         return self.async_show_menu(step_id="init", menu_options=menu)
+
+    async def async_step_users(self, user_input=None) -> ConfigFlowResult:
+        """Screensaver User and Screensaver Manager logins (0.7.0). Passwords go straight to Home Assistant."""
+        from . import accounts  # noqa: PLC0415
+        mgr = self._mgr()
+        errors: dict[str, str] = {}
+        problem = ""
+        have = {r: bool(mgr and await accounts.async_user(mgr, r)) for r in accounts.ROLES}
+        local = bool(mgr.install.get("accounts_local_only", True)) if mgr else True
+        if user_input is not None and mgr:
+            want = {r: bool(user_input.get(f"{r}_login")) for r in accounts.ROLES}
+            for r in accounts.ROLES:
+                pw, again = user_input.get(f"{r}_password"), user_input.get(f"{r}_password_again")
+                if want[r] and (not have[r] or pw or again):
+                    if bad := accounts.check_password(pw, again):
+                        errors[f"{r}_password"] = bad
+            if any(have[r] and not want[r] for r in accounts.ROLES) and not user_input.get("remove_confirm"):
+                errors["remove_confirm"] = "confirm_remove"
+            if not errors:
+                local = bool(user_input.get("local_only", True))
+                try:
+                    for r in accounts.ROLES:
+                        pw = user_input.get(f"{r}_password")
+                        if want[r] and not have[r]:
+                            await accounts.async_create(mgr, r, pw, local)
+                        elif want[r] and pw:
+                            await accounts.async_set_password(mgr, r, pw, sign_out=True)
+                        elif have[r] and not want[r]:
+                            await accounts.async_remove(mgr, r)
+                    await accounts.async_set_local_only(mgr, local)
+                except accounts.AccountError as err:
+                    errors["base"] = "account_failed"
+                    problem = "\n\n⚠️ " + str(err)
+                else:
+                    accounts.async_changed(mgr)
+                    return self.async_create_entry(data=dict(self.config_entry.options))   # no reload
+            have = {r: bool(await accounts.async_user(mgr, r)) for r in accounts.ROLES}
+        status = await accounts.async_status(mgr) if mgr else {}
+        pw = selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD,
+                                                               autocomplete="new-password"))
+        schema = {}
+        for r in accounts.ROLES:
+            schema[vol.Required(f"{r}_login", default=have[r])] = selector.BooleanSelector()
+            schema[vol.Optional(f"{r}_password")] = pw
+            schema[vol.Optional(f"{r}_password_again")] = pw
+        schema[vol.Required("local_only", default=local)] = selector.BooleanSelector()
+        schema[vol.Optional("remove_confirm", default=False)] = selector.BooleanSelector()
+        return self.async_show_form(step_id="users", data_schema=vol.Schema(schema), errors=errors,
+                                    description_placeholders={"user_status": status.get("user", "Not set up"),
+                                                              "manager_status": status.get("manager", "Not set up"),
+                                                              "problem": problem})
 
     async def async_step_install_name(self, user_input=None) -> ConfigFlowResult:
         opts = self._opts()

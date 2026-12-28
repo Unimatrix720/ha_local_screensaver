@@ -2,6 +2,16 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.7.0
+- **Logins** (Configure › Users): **Screensaver User** and **Screensaver Manager**, regular Home Assistant users (not admins), home network only by default. Turn one on and type its password twice to make it; turn it off (with the confirm tick) to delete it. Passwords go straight to Home Assistant; the integration never keeps them.
+- **Tabs by login:** the built-in dashboard is made for each install. Both logins get Message Templates and Screensavers; the Manager (and admins) also get Management. Other non-admin users get no tabs. It rebuilds itself when users change; **Rebuild dashboard** on Dashboard Management does it by hand. Get YAML gives the version made for the install.
+- **Change Screensaver User password** (Management › Access & Pairing): a one-use, 5-minute link to a page with the new password twice and **Sign out Screensaver User everywhere** (ticked to start with).
+- **Sign out** tile on each tab for the two logins (opens the profile page with Log out).
+- **Kiosk Mode** (NemesisRE/kiosk-mode) switches on Dashboard Management: **Kiosk Mode integration** (off to start; a Repair if Kiosk Mode isn't installed), **Kiosk Mode enabled** (live on/off), **Manager sidebar** (off to start). The logins keep their tabs; the sidebar, menu button, search, Assist, notifications, ⋮ menu and Edit are hidden. Admins are never changed; `?disable_km` always works.
+- Kiosk Mode follows a login's current name, so renaming it in Settings › People doesn't break anything. Deleting one there raises a Repair.
+- Removing the integration deletes both logins and says so.
+- Dashboard v6.0: Screensaver User Password on Access & Pairing; Logins & Kiosk Mode status and Rebuild dashboard on the Dashboard page.
+
 ## 0.6.8
 - **Card layout:** the per-item position lists are replaced by slots: **Card 1–5** (Clock, Weather, Calendar, Message, Logo, Alarm, Room Controls or None) and **Bottom left 1–3** / **Bottom right 1–3** (Logo, Alarm, Room Controls or None; 1 is the very corner). You choose the order in each corner. One place per item: picking an item for a slot moves it there, and whatever was in that slot comes off. Empty slots close up.
 - **Clock position** is Over photo, Above photo or Not shown, and reads **In the stack (Card N)** when a Card holds the clock.

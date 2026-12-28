@@ -33,7 +33,8 @@
           "screensaver_export": "Export a screensaver",
           "screensaver_import": "Import a screensaver",
           "screensaver_calendars": "Screensaver calendars",
-          "add_rooms": "Add rooms from calendars"
+          "add_rooms": "Add rooms from calendars",
+          "users": "Users (Screensaver User and Manager logins)"
         }
       },
       "install_name": {
@@ -270,6 +271,20 @@
       "add_rooms_done": {
         "title": "Rooms added",
         "description": "Added: {added}\n\n{skipped}Pair or point each room's tablet at its screensaver (its Screensaver address)."
+      },
+      "users": {
+        "title": "Users",
+        "description": "Two Home Assistant logins for the people who run the screensavers, without admin rights.\n\n**Screensaver User** ({user_status}): the Message Templates and Screensavers tabs.\n**Screensaver Manager** ({manager_status}): those plus Management.\n\nTurn one on and type its password (8 or more characters) twice to make it; the usernames are `screensaver_user` and `screensaver_manager`. To change a password, type the new one twice (that login is signed out everywhere). Turn one off and tick **Delete the logins I turned off** to delete it. Passwords go straight to Home Assistant's own logins: the integration never keeps them. Removing the integration deletes both logins.{problem}",
+        "data": {
+          "user_login": "Screensaver User",
+          "user_password": "Screensaver User password",
+          "user_password_again": "Screensaver User password again",
+          "manager_login": "Screensaver Manager",
+          "manager_password": "Screensaver Manager password",
+          "manager_password_again": "Screensaver Manager password again",
+          "local_only": "Home network only (can't sign in from outside)",
+          "remove_confirm": "Delete the logins I turned off"
+        }
       }
     },
     "error": {
@@ -282,7 +297,11 @@
       "template_name_missing": "Give the template a name (not New or None).",
       "template_name_taken": "There is already a template with that name.",
       "import_invalid": "That isn't a template code or file.",
-      "ss_import_invalid": "That isn't a screensaver code or file (see why above)."
+      "ss_import_invalid": "That isn't a screensaver code or file (see why above).",
+      "password_short": "Use 8 or more characters.",
+      "password_mismatch": "The two passwords don't match.",
+      "confirm_remove": "Tick this to delete a login you turned off.",
+      "account_failed": "That didn't work (see the note above)."
     },
     "abort": {
       "paired": "{name} ({ip}) is paired and shows {screensaver}. Its screensaver starts within a few seconds.",
@@ -315,6 +334,14 @@
     "dashboard_failed": {
       "title": "The Screensaver dashboard couldn't load",
       "description": "The built-in Screensaver dashboard couldn't be added to the sidebar ({error}). The screensavers keep working.\n\nUntil an update fixes it, open [the dashboard file]({link}), copy everything, then make a new dashboard: Settings → Dashboards → Add dashboard → New dashboard from scratch, open it, pencil (Edit) → three dots → Raw configuration editor, paste it over everything and Save.\n\nOr turn off **Sidebar dashboard** on the Dashboard Management device to hide this."
+    },
+    "kiosk_missing": {
+      "title": "Kiosk Mode isn't installed",
+      "description": "**Kiosk Mode integration** is on (Dashboard Management device), but the Kiosk Mode dashboard add-on isn't installed, so the Screensaver User and Manager still see all of Home Assistant's menus.\n\nInstall Kiosk Mode from HACS (Frontend › Kiosk Mode), reload the browser, then press **Rebuild dashboard** on the Dashboard Management device. Or turn off **Kiosk Mode integration** to hide this."
+    },
+    "account_deleted": {
+      "title": "{name} was deleted",
+      "description": "The **{name}** login was deleted in Settings › People, so it can't sign in and the Screensaver dashboard no longer shows tabs for it.\n\nTo make it again: Settings › Devices & services › HA Local Screensaver › Configure › Users. If you meant to delete it, ignore this."
     }
   },
   "services": {

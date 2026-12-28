@@ -38,8 +38,8 @@ from homeassistant.helpers.event import async_call_later, async_track_time_chang
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from . import layout, transfer
-from .const import DASH_KEY, DASH_SWITCHES, MANAGE_KEY
+from . import accounts, layout, transfer
+from .const import DASH_KEY, DASH_OFF, DASH_SWITCHES, MANAGE_KEY
 from .const import (
     ACCESS_OPEN,
     ACCESS_PAIRING,
@@ -293,7 +293,12 @@ class ScreensaverManager:
         self.t_new_name = ""                         # New template page (0.5.10): name, Start fresh / Copy, just made
         self.t_new_copy = False
         self.preview_cards = False                   # Preview cards: sample calendar + Room Controls on the preview page
-        self.dash = {f: True for f, _n, _i in DASH_SWITCHES}   # Dashboards device (0.6.0)
+        self.dash = {f: f not in DASH_OFF for f, _n, _i in DASH_SWITCHES}   # Dashboards device (0.6.0)
+        self.accounts: dict = {}         # 0.7.0 logins: {"user"/"manager": {"id": HA user id}} (never passwords)
+        self.pw_link: dict = {}          # the one-use Change password link
+        self.pw_forms: dict = {}         # its open page's form key -> until
+        self.kiosk_installed = False
+        self.account_status: dict = {}
         self.online: dict[str, dict] = {}            # online calendars added here: {Remote Calendar entry id: {"name"}}
         self.trash: list[dict] = []                   # Trash (0.6.6): deleted pictures and photos, see files.py
         self.manage_link: dict = {}                   # the one-use Manage catalog link (token, until)
@@ -385,6 +390,8 @@ class ScreensaverManager:
         self.preview_cards = bool(data.get("preview_cards", False))
         self.dash.update({k: bool(v) for k, v in data.get("dash", {}).items() if k in self.dash})
         self.online = {k: dict(v) for k, v in data.get("online", {}).items() if isinstance(v, dict)}
+        self.accounts = {k: {"id": str(v["id"])} for k, v in data.get("accounts", {}).items()
+                         if isinstance(v, dict) and v.get("id")}
         self.trash = [dict(r) for r in data.get("trash", []) if isinstance(r, dict) and r.get("id")]
         for i, smp in enumerate(data.get("samples", [])[:SAMPLE_COUNT]):
             if isinstance(smp, dict):
@@ -414,12 +421,17 @@ class ScreensaverManager:
         self._unsubs.append(async_track_time_interval(self.hass, self._refresh_online, timedelta(minutes=15)))
         self._unsubs.append(async_track_time_interval(self.hass, self._trash_tick, timedelta(hours=6)))
         self.hass.async_create_task(self._trash_tick())
+        self._unsubs += accounts.async_listen(self)
+        self.hass.async_create_task(accounts.async_refresh(self))
         self._schedule_nightly()
         if self.hass.state is CoreState.running:
             self.hass.async_create_task(self.async_check_weather())
+            self.hass.async_create_task(accounts.async_check_kiosk(self))
         else:
             self._unsubs.append(self.hass.bus.async_listen_once(
                 EVENT_HOMEASSISTANT_STARTED, lambda _e: self.hass.async_create_task(self.async_check_weather())))
+            self._unsubs.append(self.hass.bus.async_listen_once(
+                EVENT_HOMEASSISTANT_STARTED, lambda _e: self.hass.async_create_task(accounts.async_check_kiosk(self))))
         self._save()
         # Tablets can be served from the cache right away (even if the NAS isn't up yet), then the folders are
         # read once in the background, with a few retries if the photo folder isn't reachable yet.
@@ -1029,7 +1041,7 @@ class ScreensaverManager:
                 "seen_once": sorted(self.seen_once), "templates": self.templates,
                 "starter_copied": self.starter_copied, "starter_templates": self.starter_templates,
                 "samples": self.samples, "preview_cards": self.preview_cards,
-                "dash": self.dash, "online": self.online, "trash": self.trash}
+                "dash": self.dash, "online": self.online, "trash": self.trash, "accounts": self.accounts}
 
     def _migrate_alarm_setting(self) -> str | None:
         """0.3.0 kept an 'alarm_entity' per device. 0.3.1 has one panel in Configure plus a Show alarm switch.

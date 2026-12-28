@@ -218,6 +218,15 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
             "its Trash. They were left alone (they're your files). Delete these hidden folders if you don't need "
             "them:\n\n" + "\n".join(f"- `{p}`" for p in places),
             title="Screensaver Trash left behind", notification_id="ha_local_screensaver_trash")
+    from .accounts import async_remove_all
+    try:                                                 # 0.7.0: the Screensaver User / Manager logins go too
+        gone = await async_remove_all(hass, settings.get("accounts") or {})
+    except Exception:  # noqa: BLE001
+        gone = []
+    if gone:
+        persistent_notification.async_create(
+            hass, "HA Local Screensaver was removed, so its logins were deleted too: " + ", ".join(gone) + ".",
+            title="Screensaver logins deleted", notification_id="ha_local_screensaver_logins")
     for name in ("ha_local_screensaver.settings", "ha_local_screensaver.pairing"):
         await Store(hass, STORE_VERSION, name).async_remove()
     dirs = [os.path.join(tempfile.gettempdir(), "ha_local_screensaver_cache")]

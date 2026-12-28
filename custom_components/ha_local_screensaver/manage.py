@@ -21,7 +21,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
 
-from . import dashboard, files
+from . import accounts, dashboard, files
 from .const import (ACCESS_OPEN, ACCESS_PAIRING, ALARM_ICON_AUTO, ALARM_ICONS, ALARM_MODES, DASH_KEY,
                     DASH_SWITCHES, DEFAULT_KEY, MANAGE_KEY, NEW_NAME_MAX, OPT_ACCESS, OPT_ALARM_ICONS,
                     OPT_ALARM_PANEL, OPT_CALENDARS, OPT_DASHBOARD_PAIRING, OPT_PHOTO_LIBRARY, OPT_PHOTO_SIZE,
@@ -55,6 +55,9 @@ def _fail(mgr, page: str, msg: str):
 
 def _done(mgr, page: str, msg: str) -> None:
     _note(mgr, page, msg)
+
+
+done_note = _done
 
 
 def _set_options(mgr, **changes) -> None:
@@ -98,7 +101,8 @@ def entities(mgr, platform: str) -> list:
     if platform == "number":
         return [TrashKeepDays(mgr, M, "trash_keep_days", "Trash keep days")]
     if platform == "button":
-        return [MButton(mgr, M, f, n, i) for f, n, i in BUTTONS]
+        return [MButton(mgr, M, f, n, i) for f, n, i in BUTTONS] + [
+            MButton(mgr, DASH_KEY, "rebuild", "Rebuild dashboard", "mdi:view-dashboard-edit")]
     if platform == "sensor":
         return [ListSensor(mgr, M, f, n, i) for f, n, i in SENSORS] + [DashboardSensor(mgr, M, "dashboard",
                                                                                       "Dashboard")]
@@ -123,6 +127,9 @@ class DashSwitch(ScreensaverEntity, SwitchEntity):
         self.mgr._save()
         if self.field == "sidebar":
             dashboard.async_apply(self.mgr.hass, self.mgr)
+        if self.field == "kiosk_mode":                # adds or takes away the kiosk_mode part of the dashboard
+            await accounts.async_check_kiosk(self.mgr)
+            accounts.async_changed(self.mgr)
         self.mgr._notify(DASH_KEY)
 
     async def async_turn_on(self, **kwargs) -> None:
@@ -654,7 +661,8 @@ BUTTONS = [("open_manage", "Open manage catalog", "mdi:folder-open"),
            ("access_apply", "Access mode apply", "mdi:lock-check"),
            ("size_apply", "Photo size apply", "mdi:image-size-select-large"),
            ("rename_go", "Rename screensaver", "mdi:rename"),
-           ("remove_go", "Remove screensaver", "mdi:delete")]
+           ("remove_go", "Remove screensaver", "mdi:delete"),
+           ("change_password", "Change Screensaver User password", "mdi:form-textbox-password")]
 
 
 class MButton(ScreensaverEntity, ButtonEntity):
@@ -665,7 +673,17 @@ class MButton(ScreensaverEntity, ButtonEntity):
 
     async def async_press(self) -> None:  # noqa: C901
         mgr, f = self.mgr, self.field
-        if f == "open_manage":
+        if f == "rebuild":
+            await accounts.async_check_kiosk(mgr)
+            accounts.async_changed(mgr)
+            return
+        if f == "change_password":
+            if not mgr.accounts.get("user"):
+                _fail(mgr, "access", "Screensaver User isn't set up (Settings › Devices & services › HA Local "
+                      "Screensaver › Configure › Users).")
+            accounts.new_password_link(mgr)
+            _done(mgr, "access", "A Change password link is ready below. Open it within 5 minutes; it works once.")
+        elif f == "open_manage":
             files.new_link(mgr)
             _done(mgr, "files", "A new Manage catalog link is ready below. Open it within 5 minutes; it works once.")
         elif f == "empty_trash":
@@ -786,7 +804,8 @@ SENSORS = [("calendars", "Calendars", "mdi:calendar-multiple"),
            ("tablets", "Tablets", "mdi:tablet"),
            ("screensavers", "Screensavers", "mdi:monitor-dashboard"),
            ("status", "Status", "mdi:information-outline"),
-           ("files", "Files", "mdi:folder-image")]
+           ("files", "Files", "mdi:folder-image"),
+           ("accounts", "Logins", "mdi:account-key")]
 
 
 class ListSensor(ScreensaverEntity, SensorEntity):
@@ -813,6 +832,8 @@ class ListSensor(ScreensaverEntity, SensorEntity):
             return len(mgr.screen_keys())
         if f == "files":
             return len(mgr.trash)
+        if f == "accounts":
+            return len([1 for v in mgr.account_status.values() if v.startswith("Ready")])
         return (mgr.m.get("note") or "Ready")[:255]
 
     @property
@@ -820,6 +841,14 @@ class ListSensor(ScreensaverEntity, SensorEntity):
         mgr, f = self.mgr, self.field
         if f == "status":
             return {"page": mgr.m.get("page") or None, "at": mgr.m.get("at")}
+        if f == "accounts":
+            lk = accounts.password_link(mgr)
+            until = mgr.pw_link.get("until_utc") if lk else None
+            st = mgr.account_status
+            return {"user": st.get("user", "Not set up"), "manager": st.get("manager", "Not set up"),
+                    "password_link": lk,
+                    "link_until": dt_util.utc_from_timestamp(until).isoformat() if until else None,
+                    "kiosk_mode": bool(mgr.dash.get("kiosk_mode")), "kiosk_installed": mgr.kiosk_installed}
         if f == "files":
             lk = files.link(mgr)
             until = mgr.manage_link.get("until_utc") if lk else None
