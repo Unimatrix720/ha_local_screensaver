@@ -28,7 +28,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
         + [TemplateName(mgr, TEMPLATES_KEY, "name", "Template name")]
         + [NewScreensaverName(mgr, EDITOR_KEY, "new_screensaver_name", "New screensaver name")]
         + [NewTemplateName(mgr, TEMPLATES_KEY, "new_template_name", "New template name")]
-        + ([PairText(mgr, EDITOR_KEY, f, n) for f, n in (("code", "Pairing code"), ("name", "Pairing tablet name"))]
+        + ([PairText(mgr, EDITOR_KEY, f, n) for f, n in (("code", "Pairing code"), ("name", "Pairing device name"))]
            )                                 # 0.6.2: always (unavailable while dashboard pairing is off)
         + [SampleText(mgr, EDITOR_KEY, i, f, n) for i in range(SAMPLE_COUNT)
            for f, n in (("text", "title"), ("sub", "content"))])

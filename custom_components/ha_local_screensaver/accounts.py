@@ -37,8 +37,8 @@ ISSUE_GONE = "account_deleted"
 SIGN_OUT = "/api/ha_local_screensaver/signout"   # 0.7.2: signs this browser out, then the login screen
 KIOSK_HIDE = ("hide_sidebar", "hide_menubutton", "hide_search", "hide_assistant", "hide_notifications",
               "hide_overflow", "block_overflow", "hide_edit_dashboard")
-SW_ENABLED = "switch.dashboard_management_kiosk_mode_enabled"
-SW_SIDEBAR = "switch.dashboard_management_manager_sidebar"
+SW_ENABLED = "switch.ha_screensaver_dashboard_kiosk_mode_enabled"
+SW_SIDEBAR = "switch.ha_screensaver_dashboard_manager_sidebar"
 
 
 class AccountError(Exception):
@@ -288,13 +288,13 @@ def _admins_see_all(node, admins: list[str], names: list[str]) -> None:
     if isinstance(vis, list) and admins:
         node["visibility"] = [
             {"condition": "or", "conditions": [c, {"condition": "user", "users": admins}]}
-            if isinstance(c, dict) and str(c.get("entity", "")).startswith("switch.dashboard_management_")
+            if isinstance(c, dict) and str(c.get("entity", "")).startswith("switch.ha_screensaver_dashboard_")
             and "kiosk" not in c.get("entity", "") else c for c in vis]
     if node.get("type") == "markdown" and "'show_codes')" in str(node.get("content", "")):
         who = "user in " + str(list(names)).replace("'", '"')
         node["content"] = node["content"].replace(
-            "state_attr('sensor.management_pairing_requests', 'show_codes')",
-            f"(state_attr('sensor.management_pairing_requests', 'show_codes') or {who})")
+            "state_attr('sensor.ha_screensaver_management_pairing_requests', 'show_codes')",
+            f"(state_attr('sensor.ha_screensaver_management_pairing_requests', 'show_codes') or {who})")
     for k, v in node.items():
         if k != "visibility":
             _admins_see_all(v, admins, names)
@@ -302,7 +302,7 @@ def _admins_see_all(node, admins: list[str], names: list[str]) -> None:
 
 def _sign_out(ids: list[str]) -> dict:
     return {"type": "grid", "visibility": [{"condition": "user", "users": ids}], "cards": [
-        {"type": "tile", "entity": "sensor.management_status", "name": "Sign out", "icon": "mdi:logout",
+        {"type": "tile", "entity": "sensor.ha_screensaver_management_status", "name": "Sign out", "icon": "mdi:logout",
          "color": "grey", "hide_state": True, "vertical": False,
          "tap_action": {"action": "url", "url_path": SIGN_OUT},
          "icon_tap_action": {"action": "url", "url_path": SIGN_OUT},

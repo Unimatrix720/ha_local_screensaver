@@ -38,7 +38,7 @@ from homeassistant.helpers.event import async_call_later, async_track_time_chang
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from . import accounts, layout, transfer
+from . import accounts, layout, schedules, transfer
 from .const import DASH_KEY, DASH_OFF, DASH_SWITCHES, MANAGE_KEY
 from .const import (
     ACCESS_OPEN,
@@ -252,6 +252,7 @@ class ScreensaverManager:
         self.upgraded = False                        # True on the first start after updating to 0.4.0
         self.rename_ids = False                      # True on the first start after updating to 0.4.10
         self.made: set[str] = set()                  # unique IDs of the entities made this run
+        self.checkin: dict[str, bool] = {}           # 0.8.0: {viewer key: check-in alerts on}
         self.offline: dict[str, int] = {}            # {viewer key: minutes without a check-in before the repair}
         self.seen_once: set[str] = set()             # Open mode: screensavers that have had a screen at least once
         self.started = dt_util.utcnow()
@@ -299,6 +300,9 @@ class ScreensaverManager:
         self.pw_forms: dict = {}         # its open page's form key -> until
         self.kiosk_installed = False
         self.account_status: dict = {}
+        self.ids_080 = False
+        self.want_ids: dict = {}
+        schedules.load(self, {})         # 0.8.0: unique ID -> its entity ID in the ha_screensaver_ scheme
         self.admin_ids: set = set()      # 0.7.1: kept current by accounts.async_refresh
         self.online: dict[str, dict] = {}            # online calendars added here: {Remote Calendar entry id: {"name"}}
         self.trash: list[dict] = []                   # Trash (0.6.6): deleted pictures and photos, see files.py
@@ -353,7 +357,7 @@ class ScreensaverManager:
             return f"Default Screensaver {self.install_name}".strip()
         if key.startswith(TABLET_PREFIX):
             rec = self.tablets.get(key[len(TABLET_PREFIX):], {})
-            return f"Tablet {rec.get('name', key[len(TABLET_PREFIX):])}"
+            return f"Device {rec.get('name', key[len(TABLET_PREFIX):])}"
         return f"Screensaver {self.screensavers.get(key, key)}"
 
     def screen_label(self, key: str) -> str:
@@ -390,7 +394,12 @@ class ScreensaverManager:
         self.starter_templates = list(data.get("starter_templates", []))
         self.preview_cards = bool(data.get("preview_cards", False))
         self.dash.update({k: bool(v) for k, v in data.get("dash", {}).items() if k in self.dash})
+        for new in ("devices", "device_schedules"):        # 0.8.0: split from Screensavers and tablets
+            if data.get("dash") and new not in data["dash"]:
+                self.dash[new] = bool(data["dash"].get("screens", True))
         self.online = {k: dict(v) for k, v in data.get("online", {}).items() if isinstance(v, dict)}
+        schedules.load(self, data)                      # 0.8.0 Device Schedules
+        self.ids_080 = data.get("ids", 0) < 80          # 0.8.0: entity IDs move to the ha_screensaver_ scheme once
         self.accounts = {k: {"id": str(v["id"])} for k, v in data.get("accounts", {}).items()
                          if isinstance(v, dict) and v.get("id")}
         self.trash = [dict(r) for r in data.get("trash", []) if isinstance(r, dict) and r.get("id")]
@@ -409,6 +418,11 @@ class ScreensaverManager:
         await self._add_starter_templates()
         self.new_draft()
         self.offline = {k: v for k, v in data.get("offline", {}).items()}
+        self.checkin = {k: bool(v) for k, v in data.get("checkin", {}).items()}
+        for k, v in list(self.offline.items()):         # 0.8.0: 0 (never) becomes alerts off, 30 minutes kept
+            if int(v) <= 0:
+                self.checkin.setdefault(k, False)
+                self.offline[k] = OFFLINE_DEFAULT
         self.seen_once = set(data.get("seen_once", []))
         self._sync_calendars()
         self._opts_seen = copy.deepcopy(dict(self.entry.options))   # what the entities were made for (0.6.2)
@@ -428,11 +442,14 @@ class ScreensaverManager:
         if self.hass.state is CoreState.running:
             self.hass.async_create_task(self.async_check_weather())
             self.hass.async_create_task(accounts.async_check_kiosk(self))
+            schedules.start(self)
         else:
             self._unsubs.append(self.hass.bus.async_listen_once(
                 EVENT_HOMEASSISTANT_STARTED, lambda _e: self.hass.async_create_task(self.async_check_weather())))
             self._unsubs.append(self.hass.bus.async_listen_once(
                 EVENT_HOMEASSISTANT_STARTED, lambda _e: self.hass.async_create_task(accounts.async_check_kiosk(self))))
+            self._unsubs.append(self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED,
+                                                                lambda _e: schedules.start(self)))
         self._save()
         # Tablets can be served from the cache right away (even if the NAS isn't up yet), then the folders are
         # read once in the background, with a few retries if the photo folder isn't reachable yet.
@@ -1039,10 +1056,12 @@ class ScreensaverManager:
     def _settings_data(self) -> dict:
         return {"schema": SCHEMA, "layout": LAYOUT, "default": self.default, "screens": self.screens,
                 "known_calendars": self.known_calendars, "install": self.install, "offline": self.offline,
+                "checkin": self.checkin,
                 "seen_once": sorted(self.seen_once), "templates": self.templates,
                 "starter_copied": self.starter_copied, "starter_templates": self.starter_templates,
                 "samples": self.samples, "preview_cards": self.preview_cards,
-                "dash": self.dash, "online": self.online, "trash": self.trash, "accounts": self.accounts}
+                "dash": self.dash, "online": self.online, "trash": self.trash, "accounts": self.accounts,
+                "ids": 0 if self.ids_080 else 80, **schedules.save_data(self)}
 
     def _migrate_alarm_setting(self) -> str | None:
         """0.3.0 kept an 'alarm_entity' per device. 0.3.1 has one panel in Configure plus a Show alarm switch.
@@ -1136,14 +1155,15 @@ class ScreensaverManager:
     @callback
     def _rename_device(self, slug: str, old_name: str) -> None:
         """Rename screensaver: its device takes the new name and its entity IDs follow it
-        (select.screensaver_hall_background -> select.screensaver_main_hall_background)."""
+        (select.ha_screensaver_screensaver_hall_background -> ..._screensaver_main_hall_background)."""
         dev_reg = dr.async_get(self.hass)
         device = dev_reg.async_get_device(identifiers={(DOMAIN, slug)})
         if not device:
             return
         new_dev = self.device_name(slug)
         dev_reg.async_update_device(device.id, name=new_dev)
-        old_prefix, new_prefix = slugify(f"Screensaver {old_name}") + "_", slugify(new_dev) + "_"
+        old_prefix = f"ha_screensaver_screensaver_{slugify(old_name)}_"
+        new_prefix = f"ha_screensaver_screensaver_{slugify(self.screensavers.get(slug, slug))}_"
         if old_prefix != new_prefix:
             # after the entities have taken the device's new name (their names follow it), move their IDs
             self.hass.async_create_task(self._rename_ids(device.id, old_prefix, new_prefix))
@@ -1275,6 +1295,10 @@ class ScreensaverManager:
                     else DEFAULT_KEY, "cookie": cookie, "hash": hashlib.sha256(secret.encode()).hexdigest(),
                     "paired_at": dt_util.utcnow().isoformat(), "ip": req["ip"], "address": req["ip"],
                     "address_changed": dt_util.utcnow().isoformat()}
+                vk = tablet_key(tid)                        # 0.8.0: a new device starts with the New Devices check-in
+                self.checkin[vk] = self.new_checkin_on()
+                self.offline[vk] = self.new_checkin_minutes()
+                self._save()
                 self._save_pairing()
                 self._drop_expired()
                 return req
@@ -2472,33 +2496,69 @@ class ScreensaverManager:
                 else list(self.screensavers))
 
     def offline_minutes(self, viewer: str) -> int:
-        return int(self.offline.get(viewer, OFFLINE_DEFAULT))
+        return int(self.offline.get(viewer, self.new_checkin_minutes()))
+
+    def checkin_on(self, viewer: str) -> bool:
+        """Check-in alerts (0.8.0): a Repair when this device (Open mode: screensaver) stops checking in."""
+        return bool(self.checkin.get(viewer, self.new_checkin_on()))
+
+    def new_checkin_on(self) -> bool:
+        return bool(self.install.get("checkin_on", True))
+
+    def new_checkin_minutes(self) -> int:
+        return int(self.install.get("checkin_minutes", OFFLINE_DEFAULT))
+
+    @callback
+    def set_checkin(self, viewer: str, on: bool) -> None:
+        self.checkin[viewer] = bool(on)
+        self._save()
+        self._notify(viewer)
+        self._notify(MANAGE_KEY)
+        self._offline_tick()
+
+    @callback
+    def set_new_checkin(self, on: bool | None = None, minutes: int | None = None) -> None:
+        if on is not None:
+            self.install["checkin_on"] = bool(on)
+        if minutes is not None:
+            self.install["checkin_minutes"] = int(minutes)
+        self._save()
+        self._notify(MANAGE_KEY)
+
+    def late(self) -> list[str]:
+        """Viewers whose check-in is late (in the Repair)."""
+        return list(getattr(self, "_late", []))
 
     @callback
     def set_offline(self, viewer: str, minutes: int) -> None:
         self.offline[viewer] = int(minutes)
         self._save()
         self._notify(viewer)
+        self._notify(MANAGE_KEY)
         self._offline_tick()
 
     @callback
     def _offline_tick(self, _now=None) -> None:
         now = dt_util.utcnow()
-        lines = []
+        lines, late = [], []
         for viewer in self.viewer_keys():
             mins = self.offline_minutes(viewer)
-            if mins <= 0:
+            if mins <= 0 or not self.checkin_on(viewer):
                 continue
             last = self.status.get(viewer, {}).get("last_seen")
             if last is None and (viewer.startswith(TABLET_PREFIX) or viewer in self.seen_once):
                 last = self.started                                    # not back since HA started
             if last is None or (now - last).total_seconds() <= mins * 60:
                 continue
+            late.append(viewer)
             gone = int((now - last).total_seconds() // 60)
             ago = f"{gone} minute{'s' if gone != 1 else ''}"
             lines.append(f"- {self.device_name(viewer)}: not seen since Home Assistant started ({ago} ago)"
                          if last == self.started else f"- {self.device_name(viewer)}: last seen {ago} ago")
         text = "\n".join(lines) or None
+        if late != getattr(self, "_late", []):
+            self._late = late
+            self._notify(MANAGE_KEY)
         if text == self._offline_issue_text:
             return
         self._offline_issue_text = text

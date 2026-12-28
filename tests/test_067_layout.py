@@ -23,7 +23,7 @@ async def test_067_upgrade_corners(hass, media, hass_storage):
                                       "alarm_position": "Bottom right 1", "logo_position": "Bottom left 2"}
     assert mgr.overrides("hall") == {"controls_position": "Bottom left 1", "alarm_position": "Bottom left 2",
                                      "logo_position": "Bottom right 1"}
-    assert hass.states.get("select.screensaver_lobby_bottom_left_1").state == "Room Controls"
+    assert hass.states.get("select.ha_screensaver_screensaver_lobby_bottom_left_1").state == "Room Controls"
 
 
 async def test_067_page_fields(hass, media, hass_client_no_auth):
@@ -31,11 +31,11 @@ async def test_067_page_fields(hass, media, hass_client_no_auth):
     client = await hass_client_no_auth()
     s = (await (await client.get(API)).json())["settings"]
     assert s["clock_date"] is True and s["clock_size"] == 1 and s["clock_above"] is False and s["message_always"] is False
-    await _call(hass, "switch", "turn_off", "switch.default_screensaver_clock_date")
-    await _call(hass, "number", "set_value", "number.default_screensaver_clock_size", value=150)
-    await _call(hass, "select", "select_option", "select.default_screensaver_clock_position", option="Above photo")
-    await _call(hass, "switch", "turn_on", "switch.default_screensaver_message_card_always")
-    await _call(hass, "select", "select_option", "select.default_screensaver_bottom_right_1", option="Room Controls")
+    await _call(hass, "switch", "turn_off", "switch.ha_screensaver_default_clock_date")
+    await _call(hass, "number", "set_value", "number.ha_screensaver_default_clock_size", value=150)
+    await _call(hass, "select", "select_option", "select.ha_screensaver_default_clock_position", option="Above photo")
+    await _call(hass, "switch", "turn_on", "switch.ha_screensaver_default_message_card_always")
+    await _call(hass, "select", "select_option", "select.ha_screensaver_default_bottom_right_1", option="Room Controls")
     s = (await (await client.get(API)).json())["settings"]
     assert s["clock_date"] is False and s["clock_size"] == 1.5 and s["clock_above"] is True and s["clock_over_photo"] is True
     assert s["message_always"] is True and s["controls_corner"] == "right"

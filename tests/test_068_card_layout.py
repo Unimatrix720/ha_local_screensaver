@@ -32,7 +32,7 @@ async def test_068_editor_slots_and_corner_order(hass, media, hass_client_no_aut
     entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}})
     mgr = entry.runtime_data
     client = await hass_client_no_auth()
-    E = "screensaver_editor"
+    E = "ha_screensaver_editor"
     await _call(hass, "select", "select_option", f"select.{E}_screensaver", option="Lobby")
     await _call(hass, "select", "select_option", f"select.{E}_bottom_left_1", option="Logo")
     await _call(hass, "select", "select_option", f"select.{E}_bottom_left_2", option="Room Controls")
@@ -50,20 +50,20 @@ async def test_068_no_alarm_panel_keeps_alarm_place(hass, media):
     entry = await _setup(hass, {"calendars": [], "screensavers": {}})
     mgr = entry.runtime_data
     assert mgr.positions("default")["alarm"] == "Bottom left 1"
-    assert st(hass, "select.default_screensaver_bottom_left_1").state == "None"      # not shown without a panel
-    await _call(hass, "select", "select_option", "select.default_screensaver_bottom_left_1", option="Room Controls")
+    assert st(hass, "select.ha_screensaver_default_bottom_left_1").state == "None"      # not shown without a panel
+    await _call(hass, "select", "select_option", "select.ha_screensaver_default_bottom_left_1", option="Room Controls")
     assert mgr.positions("default")["alarm"] == "Bottom left 2"
 
 
 async def test_068_clear_samples_and_free_card(hass, media):
     entry = await _setup(hass, {"calendars": [], "screensavers": {}})
     mgr = entry.runtime_data
-    await _call(hass, "text", "set_value", "text.screensaver_editor_sample_1_title", value="Welcome")
-    await _call(hass, "text", "set_value", "text.screensaver_editor_sample_2_content", value="Dinner at 6")
+    await _call(hass, "text", "set_value", "text.ha_screensaver_editor_sample_1_title", value="Welcome")
+    await _call(hass, "text", "set_value", "text.ha_screensaver_editor_sample_2_content", value="Dinner at 6")
     assert mgr.sample_messages()
-    await _call(hass, "button", "press", "button.screensaver_editor_clear_sample_messages")
+    await _call(hass, "button", "press", "button.ha_screensaver_editor_clear_sample_messages")
     assert mgr.sample_messages() is None
-    assert st(hass, "text.screensaver_editor_sample_1_title").state == ""
+    assert st(hass, "text.ha_screensaver_editor_sample_1_title").state == ""
     assert mgr.free_card("default") == "4"
 
 

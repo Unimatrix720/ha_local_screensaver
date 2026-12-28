@@ -1,7 +1,7 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.7.2"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.8.0"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
 PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text", "time", "datetime", "light"]
 
@@ -17,13 +17,15 @@ DASH_SWITCHES = [("sidebar", "Sidebar dashboard", "mdi:view-dashboard"),
                  ("calendars", "Calendars", "mdi:calendar-multiple"),
                  ("alarm", "Alarm", "mdi:shield-home"),
                  ("photos", "Photos", "mdi:image-multiple"),
-                 ("screens", "Screensavers and tablets", "mdi:monitor-dashboard"),
+                 ("screens", "Screensavers", "mdi:monitor-dashboard"),
                  ("remove_screensaver", "Remove screensaver", "mdi:delete"),
-                 ("remove_tablet", "Remove tablet", "mdi:link-off"),
+                 ("remove_tablet", "Remove device", "mdi:link-off"),
                  ("show_codes", "Show pairing codes", "mdi:numeric"),
                  ("online_calendars", "Online calendars", "mdi:calendar-cloud"),
                  ("dashboard", "Dashboard", "mdi:view-dashboard-outline"),
                  # 0.7.0 Kiosk Mode (NemesisRE/kiosk-mode) for the Screensaver User / Manager logins
+                 ("devices", "Devices", "mdi:tablet-cellphone"),                 # 0.8.0
+                 ("device_schedules", "Device Schedules", "mdi:brightness-auto"),  # 0.8.0
                  ("kiosk_mode", "Kiosk Mode integration", "mdi:cellphone-lock"),
                  ("kiosk_enabled", "Kiosk Mode enabled", "mdi:lock"),
                  ("manager_sidebar", "Manager sidebar", "mdi:dock-left")]

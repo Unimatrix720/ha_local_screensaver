@@ -14,7 +14,9 @@ from .entity import ScreensaverEntity
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
     mgr = entry.runtime_data
-    add([NightlyRescanTime(mgr, k, "nightly_rescan_time", "Nightly rescan time") for k in (DEFAULT_KEY, MANAGE_KEY)])
+    from . import sched_entities  # noqa: PLC0415
+    add([NightlyRescanTime(mgr, k, "nightly_rescan_time", "Nightly rescan time") for k in (DEFAULT_KEY, MANAGE_KEY)]
+        + sched_entities.entities(mgr, "time"))
 
 
 class NightlyRescanTime(ScreensaverEntity, TimeEntity):

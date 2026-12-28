@@ -1,7 +1,7 @@
 """Screensaver Management and Dashboard Management devices (0.6.0): the dashboard's Management tab.
 
 Screensaver Management holds what used to be only in Configure (calendars, alarm, photos, access and pairing,
-screensavers and tablets) as entities with fixed IDs (select.management_access_mode on every install), so one
+screensavers and tablets) as entities with fixed IDs (select.ha_screensaver_management_access_mode on every install), so one
 dashboard fits every install. Dashboard Management (0.6.1 name) holds the switches that show or hide each part of the
 Management tab, Tablet access and pairing, and the Sidebar dashboard switch.
 """
@@ -21,7 +21,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
 
-from . import accounts, dashboard, files
+from . import accounts, dashboard, files, sched_entities, schedules
 from .const import (ACCESS_OPEN, ACCESS_PAIRING, ALARM_ICON_AUTO, ALARM_ICONS, ALARM_MODES, DASH_KEY,
                     DASH_SWITCHES, DEFAULT_KEY, MANAGE_KEY, NEW_NAME_MAX, OPT_ACCESS, OPT_ALARM_ICONS,
                     OPT_ALARM_PANEL, OPT_CALENDARS, OPT_DASHBOARD_PAIRING, OPT_PHOTO_LIBRARY, OPT_PHOTO_SIZE,
@@ -66,7 +66,35 @@ def _set_options(mgr, **changes) -> None:
 
 
 def entities(mgr, platform: str) -> list:
-    """The Screensaver Management and Dashboard Management entities for one platform."""
+    """The Screensaver Management and Dashboard Management entities for one platform (and Device Schedules')."""
+    return _entities(mgr, platform) + sched_entities.entities(mgr, platform) + _checkin_entities(mgr, platform)
+
+
+def _checkin_target(mgr) -> str | None:
+    """Devices page (Pairing mode): the picked device. Screensavers page (Open mode): the picked screensaver."""
+    if mgr.access == ACCESS_PAIRING:
+        tid = _picked_tablet(mgr)
+        return tablet_key(tid) if tid else None
+    pick = mgr.m.get("checkin_screen")
+    return pick if pick in mgr.screensavers else next(iter(mgr.screensavers), None)
+
+
+def _checkin_entities(mgr, platform: str) -> list:
+    if platform == "switch":
+        return [CheckinPick(mgr, M, "checkin_alerts", "Device check-in alerts"),
+                CheckinPick(mgr, M, "new_checkin_alerts", "New device check-in alerts"),
+                ConfirmSwitch(mgr, M, "sched_remove_confirm", "Schedule remove confirm")]
+    if platform == "number":
+        return [CheckinMinutes(mgr, M, "checkin_after", "Device check-in alert after"),
+                CheckinMinutes(mgr, M, "new_checkin_after", "New device check-in alert after")]
+    if platform == "select":
+        return [CheckinScreen(mgr, M, "checkin_screen", "Check-in screensaver")]
+    if platform == "button":
+        return [MButton(mgr, M, "device_reload", "Reload device", "mdi:reload")]
+    return []
+
+
+def _entities(mgr, platform: str) -> list:
     if platform == "select":
         return [CalendarSelect(mgr, M, "calendar_add", "Calendar add", True),
                 CalendarSelect(mgr, M, "calendar_remove", "Calendar remove", False),
@@ -78,8 +106,8 @@ def entities(mgr, platform: str) -> list:
                 OptionSelect(mgr, M, "access_mode", "Access mode"),
                 PairScreensaver(mgr, M, "pairing_screensaver", "Pairing screensaver"),
                 RequestSelect(mgr, M, "pairing_request", "Pairing request"),
-                TabletSelect(mgr, M, "tablet", "Tablet"),
-                TabletShows(mgr, M, "tablet_screensaver", "Tablet screensaver"),
+                TabletSelect(mgr, M, "tablet", "Device"),
+                TabletShows(mgr, M, "tablet_screensaver", "Device assigned screensaver"),
                 ScreenPick(mgr, M, "rename", "Rename screensaver"),
                 ScreenPick(mgr, M, "remove", "Remove screensaver"),
                 ReloadPick(mgr, M, "reload", "Screens"),
@@ -89,11 +117,11 @@ def entities(mgr, platform: str) -> list:
                 OnlineText(mgr, M, "online_name", "Online calendar name"),
                 OnlineText(mgr, M, "online_link", "Online calendar link"),
                 MText(mgr, M, "pair_code", "Pairing code"),
-                MText(mgr, M, "pair_name", "Pairing tablet name"),
+                MText(mgr, M, "pair_name", "Pairing device name"),
                 MText(mgr, M, "rename_to", "Rename to")]
     if platform == "switch":
         return ([DashSwitch(mgr, DASH_KEY, f, n, i) for f, n, i in DASH_SWITCHES]
-                + [DashboardPairing(mgr, DASH_KEY, "access", "Tablet access and pairing"),
+                + [DashboardPairing(mgr, DASH_KEY, "access", "Device access and pairing"),
                    ConfirmSwitch(mgr, M, "remove_confirm", "Remove confirm"),
                    ConfirmSwitch(mgr, M, "access_mode_confirm", "Access mode confirm"),
                    ConfirmSwitch(mgr, M, "photo_size_confirm", "Photo size confirm"),
@@ -110,6 +138,78 @@ def entities(mgr, platform: str) -> list:
 
 
 # ---------------- Dashboard Management device ----------------
+class CheckinPick(ScreensaverEntity, SwitchEntity):
+    """Device check-in alerts (the picked device; Open mode: the picked screensaver) / New device check-in alerts."""
+    _attr_icon = "mdi:bell-ring-outline"
+
+    @property
+    def is_on(self) -> bool:
+        if self.field == "new_checkin_alerts":
+            return self.mgr.new_checkin_on()
+        t = _checkin_target(self.mgr)
+        return bool(t and self.mgr.checkin_on(t))
+
+    async def _set(self, on: bool) -> None:
+        if self.field == "new_checkin_alerts":
+            self.mgr.set_new_checkin(on=on)
+            return
+        t = _checkin_target(self.mgr)
+        if not t:
+            raise HomeAssistantError("There's no device to set.")
+        self.mgr.set_checkin(t, on)
+
+    async def async_turn_on(self, **kwargs) -> None:
+        await self._set(True)
+
+    async def async_turn_off(self, **kwargs) -> None:
+        await self._set(False)
+
+
+class CheckinMinutes(ScreensaverEntity, NumberEntity):
+    """Device check-in alert after / New device check-in alert after (minutes)."""
+    _attr_icon = "mdi:timer-alert-outline"
+    _attr_native_min_value, _attr_native_max_value, _attr_native_step = 5, 1440, 5
+    _attr_native_unit_of_measurement = "min"
+    _attr_mode = NumberMode.BOX
+
+    @property
+    def native_value(self) -> float | None:
+        if self.field == "new_checkin_after":
+            return self.mgr.new_checkin_minutes()
+        t = _checkin_target(self.mgr)
+        return self.mgr.offline_minutes(t) if t else None
+
+    async def async_set_native_value(self, value: float) -> None:
+        if self.field == "new_checkin_after":
+            self.mgr.set_new_checkin(minutes=max(5, int(value)))
+            return
+        t = _checkin_target(self.mgr)
+        if not t:
+            raise HomeAssistantError("There's no device to set.")
+        self.mgr.set_offline(t, max(5, int(value)))
+
+
+class CheckinScreen(ScreensaverEntity, SelectEntity):
+    """Check-in screensaver (Open mode): whose check-in alerts the Screensavers page sets."""
+    _attr_icon = "mdi:monitor-dashboard"
+
+    def _names(self) -> dict[str, str]:
+        return {n: k for k, n in sorted(self.mgr.screensavers.items(), key=lambda x: x[1].lower())}
+
+    @property
+    def options(self) -> list[str]:
+        return list(self._names()) or [NONE]
+
+    @property
+    def current_option(self) -> str:
+        t = _checkin_target(self.mgr) if self.mgr.access != ACCESS_PAIRING else None
+        return self.mgr.screensavers.get(t, NONE) if t else (self.options[0])
+
+    async def async_select_option(self, option: str) -> None:
+        self.mgr.m["checkin_screen"] = self._names().get(option, "")
+        self.mgr._notify(M)
+
+
 class DashSwitch(ScreensaverEntity, SwitchEntity):
     """Dashboard Management: show or hide one part of the Management tab (for everyone who opens the dashboard), or
     the built-in Screensaver dashboard in the sidebar."""
@@ -474,7 +574,7 @@ class TabletShows(_MSelect):
         key = _screen_names(self.mgr).get(option)
         if tid and key:
             self.mgr.set_tablet_screensaver(tid, key)
-            _done(self.mgr, "screens", f"Tablet {self.mgr.tablets[tid].get('name', tid)} shows {option}.")
+            _done(self.mgr, "screens", f"Device {self.mgr.tablets[tid].get('name', tid)} is assigned {option}.")
 
 
 class ScreenPick(_MSelect):
@@ -507,7 +607,7 @@ def _reload_targets(mgr) -> dict[str, str]:
     out = {ALL_SCREENS: DEFAULT_KEY}
     out.update({n: k for k, n in sorted(mgr.screensavers.items(), key=lambda x: x[1].lower())})
     if mgr.access == ACCESS_PAIRING:
-        out.update({f"Tablet {n}": tablet_key(t) for n, t in _tablets(mgr).items()})
+        out.update({f"Device {n}": tablet_key(t) for n, t in _tablets(mgr).items()})
     return out
 
 
@@ -654,10 +754,10 @@ BUTTONS = [("open_manage", "Open manage catalog", "mdi:folder-open"),
            ("photo_next", "Photo next", "mdi:skip-next"),
            ("photo_rescan", "Photo rescan", "mdi:folder-refresh"),
            ("photo_cache_rebuild", "Photo cache rebuild", "mdi:database-refresh"),
-           ("pair_tablet", "Pair tablet", "mdi:link-variant-plus"),
+           ("pair_tablet", "Pair device", "mdi:link-variant-plus"),
            ("pair_deny", "Pairing deny", "mdi:close-circle"),
            ("pair_clear", "Pairing clear requests", "mdi:playlist-remove"),
-           ("tablet_unpair", "Tablet unpair", "mdi:link-off"),
+           ("tablet_unpair", "Remove device", "mdi:link-off"),
            ("access_apply", "Access mode apply", "mdi:lock-check"),
            ("size_apply", "Photo size apply", "mdi:image-size-select-large"),
            ("rename_go", "Rename screensaver", "mdi:rename"),
@@ -696,6 +796,12 @@ class MButton(ScreensaverEntity, ButtonEntity):
             await add_online(mgr, accounts.is_admin(mgr, self._context))
         elif f == "online_remove":
             await remove_online(mgr, accounts.is_admin(mgr, self._context))
+        elif f == "device_reload":
+            tid = _picked_tablet(mgr)
+            if not tid:
+                _fail(mgr, "devices", "There are no paired devices.")
+            mgr.bump(tablet_key(tid), "reload")
+            _done(mgr, "devices", f"Reloading Device {mgr.tablets[tid].get('name', tid)}.")
         elif f in ("page_reload", "photo_next"):
             key, label = picked_reload(mgr)
             mgr.bump(key, "reload" if f == "page_reload" else "next")
@@ -718,7 +824,7 @@ class MButton(ScreensaverEntity, ButtonEntity):
             reqs = _requests(mgr)
             pid = mgr.m.get("request") if mgr.m.get("request") in reqs.values() else next(iter(reqs.values()), "")
             if not pid:
-                _fail(mgr, "access", "No tablet is waiting to pair.")
+                _fail(mgr, "access", "No device is waiting to pair.")
             ip = mgr.pending.pop(pid, {}).get("ip", "")
             mgr.m["request"] = ""
             mgr.check_pair_waiting()
@@ -730,10 +836,10 @@ class MButton(ScreensaverEntity, ButtonEntity):
         elif f == "tablet_unpair":
             tid = _picked_tablet(mgr)
             if not tid:
-                _fail(mgr, "screens", "There are no paired tablets.")
+                _fail(mgr, "screens", "There are no paired devices.")
             name = mgr.tablets[tid].get("name", tid)
             mgr.m["tablet"] = ""
-            _done(mgr, "screens", f"Unpaired Tablet {name}. It asks to pair again next time it opens.")
+            _done(mgr, "screens", f"Removed Device {name}. It asks to pair again next time it opens.")
             mgr.unpair(tid)
         elif f in ("access_apply", "size_apply"):
             self._apply("access_mode" if f == "access_apply" else "photo_size")
@@ -801,7 +907,7 @@ SENSORS = [("calendars", "Calendars", "mdi:calendar-multiple"),
            ("photo_folders", "Photo folders", "mdi:folder-image"),
            ("photo_cache", "Photo cache", "mdi:database"),
            ("pairing_requests", "Pairing requests", "mdi:cellphone-key"),
-           ("tablets", "Tablets", "mdi:tablet"),
+           ("tablets", "Devices", "mdi:tablet-cellphone"),
            ("screensavers", "Screensavers", "mdi:monitor-dashboard"),
            ("status", "Status", "mdi:information-outline"),
            ("files", "Files", "mdi:folder-image"),
@@ -884,10 +990,19 @@ class ListSensor(ScreensaverEntity, SensorEntity):
             rows = []
             for name, tid in _tablets(mgr).items():
                 st = mgr.status.get(tablet_key(tid), {})
+                vk = tablet_key(tid)
+                fid = mgr.fully.get(tid, {}).get("id")
+                sid = schedules.schedule_of(mgr, fid) if fid else None
                 rows.append({"name": name, "screensaver": mgr.screen_label(mgr.screen_for_tablet(tid)),
                              "address": mgr.tablet_address(tid), "showing": bool(st.get("showing")),
-                             "last_seen": st["last_seen"].isoformat() if st.get("last_seen") else None})
-            return {"tablets": rows}
+                             "last_seen": st["last_seen"].isoformat() if st.get("last_seen") else None,
+                             # 0.8.0: check-in and schedule
+                             "checkin": mgr.checkin_on(vk), "alert_after": mgr.offline_minutes(vk),
+                             "late": vk in mgr.late(), "fully": bool(fid),
+                             "schedule": (mgr.schedules[sid]["name"] if sid in mgr.schedules else "None")
+                             if fid else "Not schedulable"})
+            return {"tablets": rows, "late": len([r for r in rows if r["late"]]),
+                    "picked": mgr.tablets.get(_picked_tablet(mgr), {}).get("name")}
         if f == "screensavers":
             count = {}
             for rec in mgr.tablets.values():

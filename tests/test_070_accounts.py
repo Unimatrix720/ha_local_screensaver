@@ -54,7 +54,7 @@ async def test_070_logins_tabs_kiosk(hass, media, hass_admin_user, local_auth):
     prov = auth_ha.async_get_provider(hass)
     await prov.async_validate_login("screensaver_user", "lobby-pass-1")
     await prov.async_validate_login("screensaver_manager", "manage-pass-1")
-    assert hass.states.get("sensor.management_logins").attributes["user"] == "Ready (home network only)"
+    assert hass.states.get("sensor.ha_screensaver_management_logins").attributes["user"] == "Ready (home network only)"
     # tabs by login
     cfg = await _board(hass)
     assert {user.id, manager.id, hass_admin_user.id} <= _vis(cfg, "screensavers")
@@ -70,20 +70,20 @@ async def test_070_logins_tabs_kiosk(hass, media, hass_admin_user, local_auth):
     from homeassistant.helpers.json import json_bytes
     assert user.id.encode() in json_bytes({"c": js})                              # what the frontend gets
     # Kiosk Mode integration on without Kiosk Mode installed: a Repair, and the dashboard gets the kiosk part
-    await _call(hass, "switch", "turn_on", "switch.dashboard_management_kiosk_mode_integration")
+    await _call(hass, "switch", "turn_on", "switch.ha_screensaver_dashboard_kiosk_mode_integration")
     await hass.async_block_till_done()
     assert ir.async_get(hass).async_get_issue(DOMAIN, "kiosk_missing")
     cfg = await _board(hass)
     ks = {tuple(s["users"]): s for s in cfg["kiosk_mode"]["user_settings"]}
     assert ks[("Screensaver User",)]["hide_sidebar"] == \
-        '{{ is_state("switch.dashboard_management_kiosk_mode_enabled", "on") }}'
+        '{{ is_state("switch.ha_screensaver_dashboard_kiosk_mode_enabled", "on") }}'
     assert "manager_sidebar" in ks[("Screensaver Manager",)]["hide_sidebar"]
-    assert hass.states.get("switch.dashboard_management_kiosk_mode_enabled").state == "on"
-    assert hass.states.get("switch.dashboard_management_manager_sidebar").state == "off"
+    assert hass.states.get("switch.ha_screensaver_dashboard_kiosk_mode_enabled").state == "on"
+    assert hass.states.get("switch.ha_screensaver_dashboard_manager_sidebar").state == "off"
     # installed (HACS folder): Rebuild dashboard clears the Repair
     from unittest.mock import patch
     with patch("custom_components.ha_local_screensaver.accounts.async_kiosk_installed", return_value=True):
-        await _call(hass, "button", "press", "button.dashboard_management_rebuild_dashboard")
+        await _call(hass, "button", "press", "button.ha_screensaver_dashboard_rebuild_dashboard")
         await hass.async_block_till_done()
     assert not ir.async_get(hass).async_get_issue(DOMAIN, "kiosk_missing")
     # renamed in Settings: Kiosk Mode follows the new name
@@ -114,7 +114,7 @@ async def test_070_change_password_link(hass, media, hass_client_no_auth, local_
     mgr = entry.runtime_data
     client = await hass_client_no_auth()
     try:
-        await _call(hass, "button", "press", "button.management_change_screensaver_user_password")
+        await _call(hass, "button", "press", "button.ha_screensaver_management_change_screensaver_user_password")
         raise AssertionError("should fail without the login")
     except HomeAssistantError:
         pass
@@ -124,9 +124,9 @@ async def test_070_change_password_link(hass, media, hass_client_no_auth, local_
     user = await hass.auth.async_get_user(mgr.accounts["user"]["id"])
     client_id = "http://localhost/"
     token = await hass.auth.async_create_refresh_token(user, client_id)
-    await _call(hass, "button", "press", "button.management_change_screensaver_user_password")
+    await _call(hass, "button", "press", "button.ha_screensaver_management_change_screensaver_user_password")
     await hass.async_block_till_done()
-    link = hass.states.get("sensor.management_logins").attributes["password_link"]
+    link = hass.states.get("sensor.ha_screensaver_management_logins").attributes["password_link"]
     assert link.startswith("/api/ha_local_screensaver/password?token=")
     page = await (await client.get(link)).text()
     form = re.search(r'const F="([^"]+)"', page).group(1)
@@ -186,15 +186,15 @@ async def test_071_admins_see_and_do_all(hass, media, hass_admin_user, local_aut
     # Online calendars off: a non-admin is stopped, an admin isn't stopped by the switch
     from homeassistant.auth.const import GROUP_ID_USER
     lobby = await hass.auth.async_create_user("Lobby", group_ids=[GROUP_ID_USER])
-    await _call(hass, "switch", "turn_off", "switch.dashboard_management_online_calendars")
+    await _call(hass, "switch", "turn_off", "switch.ha_screensaver_dashboard_online_calendars")
     try:
-        await hass.services.async_call("button", "press", {"entity_id": "button.management_add_online_calendar"},
+        await hass.services.async_call("button", "press", {"entity_id": "button.ha_screensaver_management_add_online_calendar"},
                                        blocking=True, context=Context(user_id=lobby.id))
         raise AssertionError("non-admin should be stopped")
     except HomeAssistantError as err:
         assert "turned off" in str(err)
     try:
-        await hass.services.async_call("button", "press", {"entity_id": "button.management_add_online_calendar"},
+        await hass.services.async_call("button", "press", {"entity_id": "button.ha_screensaver_management_add_online_calendar"},
                                        blocking=True, context=Context(user_id=hass_admin_user.id))
     except HomeAssistantError as err:
         assert "turned off" not in str(err)                       # (stops later: no name typed)

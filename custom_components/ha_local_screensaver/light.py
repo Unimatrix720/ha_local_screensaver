@@ -58,6 +58,7 @@ class ColorLight(ScreensaverEntity, LightEntity):
         mgr.made.discard(self._attr_unique_id)
         self._attr_unique_id = f"{key}_{field}_light"       # 0.4.8's text boxes used the plain field: removed
         mgr.made.add(self._attr_unique_id)
+        mgr.want_ids[self._attr_unique_id] = mgr.want_ids.pop(f"{key}_{field}", self.entity_id)
         self._attr_icon = icon
         self._last = CAN_TURN_OFF.get(field)
 

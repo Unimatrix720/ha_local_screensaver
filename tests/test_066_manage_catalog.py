@@ -5,7 +5,7 @@ from PIL import Image
 from homeassistant.util import dt as dt_util
 from tests.test_screensaver import _setup, _call, _rescanned, media  # noqa: F401,F811
 
-M = "management"
+M = "ha_screensaver_management"
 API = "/api/ha_local_screensaver/"
 
 

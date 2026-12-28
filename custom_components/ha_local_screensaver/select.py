@@ -67,7 +67,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     ents.append(TemplateForAllSelect(mgr, TEMPLATES_KEY, "template_for_all", "Template for all screens"))
     # editor pairing: always made (0.6.2), unavailable while dashboard pairing is off
     ents.append(PairScreensaverSelect(mgr, EDITOR_KEY, "pair_screensaver", "Pairing screensaver"))
-    ents += [TabletScreensaverSelect(mgr, key, "screensaver", "Screensaver") for key in tablet_keys(mgr)]
+    ents += [TabletScreensaverSelect(mgr, key, "screensaver", "Assigned screensaver") for key in tablet_keys(mgr)]
     # The Message templates device (dashboard editor for managers): the template being edited, its look, preview
     t = TEMPLATES_KEY
     ents += [DraftSelect(mgr, t, "template", "Template"), PreviewOnSelect(mgr, t, "template_preview_on",

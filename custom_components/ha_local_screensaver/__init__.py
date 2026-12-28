@@ -7,6 +7,7 @@ import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.components import persistent_notification
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv, device_registry as dr, entity_registry as er
 
@@ -69,6 +70,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         _rename_0410(dev_reg, ent_reg, entry, RENAMED_0410)
     if mgr.rename_ids_051:
         _rename_0410(dev_reg, ent_reg, entry, RENAMED_051)
+    if mgr.ids_080:
+        await _ids_080(hass, dev_reg, ent_reg, entry, mgr)
     _fixed_ids(dev_reg, ent_reg, entry)
 
     mgr.start_fully_link()                  # tablet devices exist now: link them to their Fully Kiosk devices
@@ -106,6 +109,68 @@ def _rename_entity_ids(dev_reg, ent_reg, entry: ConfigEntry, before: set[str]) -
         new_id = f"{domain}.{slugify(device.name)}_{slugify(ent.original_name)}"
         if new_id != ent.entity_id and not ent_reg.async_get(new_id):
             ent_reg.async_update_entity(ent.entity_id, new_entity_id=new_id)
+
+
+RENAMED_FILE = "ha_local_screensaver_renamed.txt"
+
+
+async def _ids_080(hass: HomeAssistant, dev_reg, ent_reg, entry: ConfigEntry, mgr) -> None:
+    """0.8.0, once: every entity ID moves to the ha_screensaver_ scheme (entity.object_id), keeping its history and
+    settings. IDs renamed by hand (not starting the way Home Assistant or an older version made them) and IDs
+    already taken are left alone. The list of renames goes to /config/ha_local_screensaver_renamed.txt and a
+    notification says so."""
+    renamed = []
+    for ent in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
+        want = mgr.want_ids.get(ent.unique_id)
+        if not want or ent.entity_id == want:
+            continue
+        device = dev_reg.async_get(ent.device_id) if ent.device_id else None
+        key = next((i[1] for i in (device.identifiers if device else ()) if i[0] == DOMAIN), None)
+        if key is None:
+            continue
+        auto = {slugify(device.name or ""), *OLD_FIXED_IDS.get(key, ())}
+        if key.startswith("tablet:"):
+            name = mgr.tablets.get(key[7:], {}).get("name", key[7:])
+            auto |= {slugify(f"Tablet {name}"), slugify(f"Device {name}")}
+        elif key not in FIXED_PREFIX:
+            auto.add(slugify(f"Screensaver {mgr.screensavers.get(key, key)}"))
+        else:
+            auto |= {slugify(f"{n} {mgr.install_name}") for n in OLD_FIXED_NAMES.get(key, ())}
+        obj = ent.entity_id.split(".", 1)[1]
+        if not any(a and (obj == a or obj.startswith(a + "_")) for a in auto) or ent_reg.async_get(want):
+            continue
+        ent_reg.async_update_entity(ent.entity_id, new_entity_id=want)
+        renamed.append((ent.entity_id, want))
+    mgr.ids_080 = False
+    mgr._save()
+    if not renamed:
+        return
+    body = ("HA Local Screensaver 0.8.0 renamed its entity IDs to start with ha_screensaver_.\n"
+            "Update any automation, script or dashboard that uses an old ID. Old -> new:\n\n"
+            + "\n".join(f"{o} -> {n}" for o, n in sorted(renamed)) + "\n")
+
+    def write() -> None:
+        with open(hass.config.path(RENAMED_FILE), "w", encoding="utf-8") as f:
+            f.write(body)
+    try:
+        await hass.async_add_executor_job(write)
+        where = f"The full list (old → new) is in `/config/{RENAMED_FILE}`."
+    except OSError:
+        where = "The list couldn't be written to /config."
+    sample = "\n".join(f"- `{o}` → `{n}`" for o, n in sorted(renamed)[:8])
+    persistent_notification.async_create(
+        hass, f"**{len(renamed)} entity IDs** now start with `ha_screensaver_` (0.8.0). History and settings are "
+        f"kept. Update any automation, script or dashboard that uses an old ID; the built-in Screensaver dashboard is "
+        f"already updated. {where}\n\n{sample}" + ("\n- …" if len(renamed) > 8 else ""),
+        title="Screensaver entity IDs renamed", notification_id="ha_local_screensaver_ids_080")
+
+
+OLD_FIXED_IDS = {EDITOR_KEY: ("screensaver_editor",), TEMPLATES_KEY: ("message_templates",),
+                 MANAGE_KEY: ("management", "screensaver_management"), DASH_KEY: ("dashboard_management",),
+                 DEFAULT_KEY: ("default_screensaver",)}
+OLD_FIXED_NAMES = {EDITOR_KEY: ("Screensaver Editor",), TEMPLATES_KEY: ("Message Templates",),
+                   MANAGE_KEY: ("Screensaver Management",), DASH_KEY: ("Dashboard Management",),
+                   DEFAULT_KEY: ("Default Screensaver",)}
 
 
 def _fixed_ids(dev_reg, ent_reg, entry: ConfigEntry) -> None:

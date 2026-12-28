@@ -29,7 +29,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     ents.append(PreviewCardsSwitch(mgr, TEMPLATES_KEY, "preview_cards", "Preview cards"))
     ents += manage.entities(mgr, "switch")
     ents.append(NightlyRescanSwitch(mgr, MANAGE_KEY, "nightly_rescan", "Nightly rescan"))
+    ents += [CheckinSwitch(mgr, key, "checkin", "Check-in alerts") for key in mgr.viewer_keys()]
     add(ents)
+
+
+class CheckinSwitch(ScreensaverEntity, SwitchEntity):
+    """Check-in alerts (0.8.0): a Repair when this device (Open mode: screensaver) stops checking in."""
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_icon = "mdi:bell-ring-outline"
+
+    @property
+    def is_on(self) -> bool:
+        return self.mgr.checkin_on(self.key)
+
+    async def async_turn_on(self, **kwargs) -> None:
+        self.mgr.set_checkin(self.key, True)
+
+    async def async_turn_off(self, **kwargs) -> None:
+        self.mgr.set_checkin(self.key, False)
 
 
 class NightlyRescanSwitch(ScreensaverEntity, SwitchEntity):

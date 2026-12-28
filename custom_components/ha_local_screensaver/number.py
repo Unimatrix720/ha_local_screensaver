@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import EDITOR_KEY, PHOTO_LOOK_MAX, TEMPLATES_KEY
-from . import manage
+from . import manage, sched_entities
 from .entity import ScreensaverEntity, screen_keys
 
 NUMBERS = [
@@ -36,8 +36,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     add([SettingNumber(mgr, key, *n) for key in screen_keys(mgr) + [EDITOR_KEY] for n in NUMBERS]
         + [SettingNumber(mgr, TEMPLATES_KEY, *n) for n in NUMBERS if n[0] in ("header_size", "footer_size",
                                                                                "message_height")]
-        + [OfflineAfter(mgr, key, "offline_after", "Offline repair after") for key in mgr.viewer_keys()]
-        + manage.entities(mgr, "number"))
+        + [OfflineAfter(mgr, key, "offline_after", "Check-in alert after") for key in mgr.viewer_keys()]
+        + manage.entities(mgr, "number")
+        + sched_entities.device_entities(mgr, "number"))
 
 
 class SettingNumber(ScreensaverEntity, NumberEntity):
@@ -64,11 +65,11 @@ class SettingNumber(ScreensaverEntity, NumberEntity):
 
 
 class OfflineAfter(ScreensaverEntity, NumberEntity):
-    """Minutes without a check-in before Settings > Repairs lists this screen (0 = never). On each tablet (Pairing
-    mode) or each screensaver (Open mode)."""
+    """Check-in alert after (0.8.0, was Offline repair after): minutes without a check-in before Settings > Repairs
+    lists this device (Open mode: screensaver), while its Check-in alerts switch is on."""
     _attr_entity_category = EntityCategory.CONFIG
-    _attr_icon = "mdi:lan-disconnect"
-    _attr_native_min_value = 0
+    _attr_icon = "mdi:timer-alert-outline"
+    _attr_native_min_value = 5
     _attr_native_max_value = 1440
     _attr_native_step = 5
     _attr_native_unit_of_measurement = UnitOfTime.MINUTES
@@ -79,5 +80,5 @@ class OfflineAfter(ScreensaverEntity, NumberEntity):
         return self.mgr.offline_minutes(self.key)
 
     async def async_set_native_value(self, value: float) -> None:
-        self.mgr.set_offline(self.key, int(value))
+        self.mgr.set_offline(self.key, max(5, int(value)))
 

@@ -259,7 +259,7 @@ class PairWaiting(ScreensaverEntity, SensorEntity):
     def available(self) -> bool:          # 0.6.2: always made; unavailable while dashboard pairing is off
         return self.mgr.dashboard_pairing
     _attr_icon = "mdi:tablet-cellphone"
-    _attr_native_unit_of_measurement = "tablets"
+    _attr_native_unit_of_measurement = "devices"
 
     @property
     def native_value(self) -> int:

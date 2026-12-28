@@ -20,10 +20,28 @@ def tablet_keys(mgr: ScreensaverManager) -> list[str]:
     return [tablet_key(t) for t in mgr.tablets] if mgr.access == "pairing" else []
 
 
-# 0.5.11: the Screensaver Editor and Message Templates are one per install, so their entity IDs don't carry the
-# install name (select.screensaver_editor_background on every install): one dashboard fits them all.
-FIXED_PREFIX = {EDITOR_KEY: "screensaver_editor", TEMPLATES_KEY: "message_templates", MANAGE_KEY: "management",
-                DASH_KEY: "dashboard_management"}
+# 0.8.0: every entity ID starts with ha_screensaver_ and a group word, then the name (no install name, so one
+# dashboard fits every install): ha_screensaver_screensaver_lobby_*, ha_screensaver_default_*,
+# ha_screensaver_device_hall_*, ha_screensaver_editor_*, ha_screensaver_templates_*, ha_screensaver_management_*,
+# ha_screensaver_dashboard_*. The group word keeps a screensaver named "Management" from clashing.
+ID_PREFIX = "ha_screensaver"
+FIXED_PREFIX = {EDITOR_KEY: f"{ID_PREFIX}_editor", TEMPLATES_KEY: f"{ID_PREFIX}_templates",
+                MANAGE_KEY: f"{ID_PREFIX}_management", DASH_KEY: f"{ID_PREFIX}_dashboard",
+                DEFAULT_KEY: f"{ID_PREFIX}_default"}
+
+
+def object_prefix(mgr: ScreensaverManager, key: str) -> str:
+    """The start of every entity ID on a device (without the domain or a trailing _)."""
+    if key in FIXED_PREFIX:
+        return FIXED_PREFIX[key]
+    if key.startswith(TABLET_PREFIX):
+        tid = key[len(TABLET_PREFIX):]
+        return f"{ID_PREFIX}_device_{slugify(mgr.tablets.get(tid, {}).get('name', tid))}"
+    return f"{ID_PREFIX}_screensaver_{slugify(mgr.screensavers.get(key, key))}"
+
+
+def object_id(mgr: ScreensaverManager, key: str, name: str) -> str:
+    return f"{object_prefix(mgr, key)}_{slugify(name)}"
 
 
 def fixed_object_id(key: str, name: str) -> str | None:
@@ -42,7 +60,7 @@ def device_info(mgr: ScreensaverManager, key: str) -> DeviceInfo:
     elif key == DASH_KEY:
         model = "Dashboard management"
     elif key.startswith(TABLET_PREFIX):
-        model = "Tablet"
+        model = "Device"
     else:
         model = "Screensaver"
     return DeviceInfo(identifiers={(DOMAIN, key)}, name=mgr.device_name(key), manufacturer="HA Local",
@@ -60,13 +78,14 @@ class ScreensaverEntity(Entity):
         self._attr_name = name
         self._attr_unique_id = f"{key}_{field}"
         mgr.made.add(self._attr_unique_id)          # anything not made this run is removed at startup
-        if key in FIXED_PREFIX:
+        if key in FIXED_PREFIX and key != DEFAULT_KEY:
             # the editor's / management entities sit under Controls (for dashboards); Dashboard Management's under Configuration
             self._attr_entity_category = EntityCategory.CONFIG if key == DASH_KEY else None
-            domain = next((c.__module__.split(".")[2] for c in type(self).__mro__
-                           if c.__module__.startswith("homeassistant.components.")), None)
-            if domain:                              # a fixed ID (no install name): used when it's first added
-                self.entity_id = f"{domain}.{fixed_object_id(key, name)}"
+        domain = next((c.__module__.split(".")[2] for c in type(self).__mro__
+                       if c.__module__.startswith("homeassistant.components.")), None)
+        if domain:                                  # 0.8.0 scheme: used when it's first added
+            self.entity_id = f"{domain}.{object_id(mgr, key, name)}"
+            mgr.want_ids[self._attr_unique_id] = self.entity_id
 
     @property
     def device_info(self) -> DeviceInfo:

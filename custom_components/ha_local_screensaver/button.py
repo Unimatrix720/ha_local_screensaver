@@ -23,7 +23,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     mgr = entry.runtime_data
     ents: list[ButtonEntity] = []
     for key in screen_keys(mgr) + tablet_keys(mgr):
-        all_ = " (all tablets)" if key == DEFAULT_KEY else ""
+        all_ = " (all devices)" if key == DEFAULT_KEY else ""
         ents.append(CounterButton(mgr, key, "next", "Photo next" + all_, "mdi:skip-next"))
         ents.append(CounterButton(mgr, key, "reload", "Page reload" + all_, "mdi:refresh"))
     for key in tablet_keys(mgr):
@@ -39,10 +39,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     ents.append(DiscardTemplateButton(mgr, TEMPLATES_KEY, "template_discard", "Template discard changes"))
     ents.append(CreateTemplateButton(mgr, TEMPLATES_KEY, "template_create", "Create template"))
     # editor pairing: always made (0.6.2), unavailable while dashboard pairing is off
-    ents += [EditorButton(mgr, EDITOR_KEY, "pair_tablet", "Pair tablet", "mdi:link-variant-plus"),
+    ents += [EditorButton(mgr, EDITOR_KEY, "pair_tablet", "Pair device", "mdi:link-variant-plus"),
              EditorButton(mgr, EDITOR_KEY, "pair_clear", "Pairing clear requests", "mdi:playlist-remove"),
              EditorButton(mgr, EDITOR_KEY, "samples_clear", "Clear sample messages", "mdi:message-off-outline")]
     ents += manage.entities(mgr, "button")
+    from . import sched_entities  # noqa: PLC0415
+    ents += sched_entities.device_entities(mgr, "button")         # 0.8.0 Fully controls on each device
     add(ents)
 
     # Reset buttons follow the changed settings

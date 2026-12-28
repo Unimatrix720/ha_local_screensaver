@@ -2,7 +2,7 @@
 
 **Version 0.5.5**
 
-A free, local screensaver for wall tablets running Fully Kiosk Browser. It shows rotating photos, a clock, the weather and a calendar agenda. Every setting is a Home Assistant entity, so you can change it from a dashboard or an automation.
+A free, local screensaver for wall devices running Fully Kiosk Browser. It shows rotating photos, a clock, the weather and a calendar agenda. Every setting is a Home Assistant entity, so you can change it from a dashboard or an automation.
 
 | Photos with cards | Portrait photo, Rotate message card |
 |---|---|
@@ -15,7 +15,7 @@ Tap any picture for the full size. See the [template gallery](#gallery-starter-t
 ## What it does
 
 - Photos from any folder in `/media`, including a NAS share added through **Settings → System → Storage → Add network storage** (choose *Media*).
-- Photos are copied into a hidden `.screensaver_cache` folder in `/media`, shrunk to the size you pick (1080p, 1440p or 4K). The tablets are only ever served those copies, so the screensaver keeps working if the NAS is offline.
+- Photos are copied into a hidden `.screensaver_cache` folder in `/media`, shrunk to the size you pick (1080p, 1440p or 4K). The devices are only ever served those copies, so the screensaver keeps working if the NAS is offline.
 - The photo folders are only read at HA startup, by the **Nightly rescan** (3:00 AM by default) and when you press **Photo rescan**, so the NAS isn't touched in between.
 - A **Photo library** keeps the folder list short: each screensaver's Photo folder list only shows that folder and its subfolders, not every folder on the NAS.
 - Clock, weather and agenda cards. Each one can be shown or hidden. The weather card can show the current weather, the forecast, or both.
@@ -24,11 +24,11 @@ Tap any picture for the full size. See the [template gallery](#gallery-starter-t
 - Photo edge fade and rounded corners, each a slider from 0 to 15 %.
 - Optional alarm icon: a shield that shows your alarm panel's state (red armed, blue disarmed), in the photo's bottom corner or as a small card.
 - Optional **controls button**, e.g. "Gallery Controls", so visitors know they can touch the screen to get to the room's dashboard.
-- **Screensavers and tablets:** set up a screensaver per room (Gallery, Breakout 1, Kitchen), each with its own calendars and button text, and pick which one each tablet shows.
+- **Screensavers and devices:** set up a screensaver per room (Gallery, Breakout 1, Kitchen), each with its own calendars and button text, and pick which one each device shows.
 - Every screensaver follows the **Default Screensaver** except for the settings you change on it, and each changed setting has a reset button.
 - The clock can float over the photo or sit at the top of the cards. There are 4 clock styles: Shadow, Darker shadow, Glow and Panel.
 - The whole page shifts by 1–2 pixels every hour to prevent screen burn-in.
-- Tablets update themselves. When the integration is updated, open screensavers reload on their own.
+- Devices update themselves. When the integration is updated, open screensavers reload on their own.
 - **Home network only.** The page and its data refuse requests that come through Nabu Casa, a reverse proxy, a tunnel or from outside your network. No tokens or passwords are stored in the URL.
 - Built to run for months: every request and photo has a time limit, so a stuck NAS or an HA restart never freezes the screen.
 
@@ -41,10 +41,10 @@ Tap any picture for the full size. See the [template gallery](#gallery-starter-t
 
 On first start it creates `/media/Screensaver` and puts a sample photo in it. `Screensaver` is also the starting **Photo library**.
 
-## Screensavers and tablets
+## Screensavers and devices
 
 - A **screensaver** is a named setup, usually one per room. Add one under **Configure → Add screensaver**, e.g. `Gallery 1`.
-- A **tablet** is a physical screen. In Pairing mode it shows up in HA once it's paired, and you pick which screensaver it shows. Two tablets can show the same screensaver (e.g. two doors into the Gallery).
+- A **device** is a physical screen. In Pairing mode it shows up in HA once it's paired, and you pick which screensaver it shows. Two devices can show the same screensaver (e.g. two doors into the Gallery).
 
 The devices are named so they group together (HA lists them A–Z):
 
@@ -52,19 +52,19 @@ The devices are named so they group together (HA lists them A–Z):
 |---|---|---|
 | Default Screensaver *install name* | Default Screensaver Unimatrix | The settings every screensaver follows, photo cache, pairing requests |
 | Screensaver *name* | Screensaver Gallery 1 | That screensaver's settings, calendars, controls button, reset buttons |
-| Tablet *name* (Pairing mode) | Tablet Gallery 1 Door A | Which screensaver it shows, Page reload / Photo next, Last seen, Page showing, unpair |
+| Device *name* (Pairing mode) | Device Gallery 1 Door A | Its Assigned screensaver, Page reload / Photo next, Last seen, Page showing, Check-in alerts, and (with Fully Kiosk) Screensaver timer, Restart Fully, Load start URL, Screen on, Start / Stop screensaver |
 
 The **Install name** is set at setup and under **Configure → Install name**; leave it empty for just "Default Screensaver".
 
-## Tablet address (Fully Kiosk)
+## Device address (Fully Kiosk)
 
 Set Fully's **screensaver URL**. The **Screensaver address** sensor on each device shows the exact address to copy:
 
-- **Pairing mode:** the same plain address on every tablet:
+- **Pairing mode:** the same plain address on every device:
   ```
   http://HA-ADDRESS:8123/ha_local_screensaver/
   ```
-  The tablet shows a 6-digit code. Go to **Configure → Pair a tablet**, enter the code, name the tablet (e.g. `Gallery 1 Door A`) and pick its screensaver. To move it to another room later, change **Screensaver** on its tablet device; there's no need to touch Fully.
+  The device shows a 6-digit code. Go to **Configure → Pair a device**, enter the code, name the device (e.g. `Gallery 1 Door A`) and pick its screensaver. To move it to another room later, change **Screensaver** on its device device; there's no need to touch Fully.
 - **Open mode:** the address picks the screensaver:
   ```
   http://HA-ADDRESS:8123/ha_local_screensaver/?screensaver=gallery_1
@@ -79,8 +79,8 @@ For each room, for example the Gallery:
 
 1. **Configure → Add screensaver:** `Gallery 1`.
 2. On **Screensaver Gallery 1**: turn on the room's calendar switch (and off the others), and on **Card layout** pick **Room Controls** for Bottom left 1 or Bottom right 1 (or a Card). The button says "Gallery 1 Controls" unless you type your own **Controls text**.
-3. On each tablet in Fully: screensaver URL as above, and the **start URL** set to the room's HA dashboard.
-4. Pairing mode: pair each tablet and pick Gallery 1.
+3. On each device in Fully: screensaver URL as above, and the **start URL** set to the room's HA dashboard.
+4. Pairing mode: pair each device and pick Gallery 1.
 
 Any touch on the screensaver ends it, and Fully shows its start URL, so the controls button takes visitors to the room's dashboard. The screensaver itself can't be scrolled or tapped through: the first touch always closes it.
 
@@ -117,12 +117,12 @@ Built for venues with many rooms: each screen keeps a list of calendars, so 30 c
 
 ## Photos
 
-- **Photo order:** Random shows every photo once, shuffled, before any repeats. The two Sequential choices go A to Z by folder path, then name (case doesn't matter; `IMG_2` comes before `IMG_10`), and wrap back to A. *Continue* picks up after the last photo that tablet showed (kept in the tablet's browser, so each tablet has its own place); *from start* begins at the first photo each time the screensaver opens.
+- **Photo order:** Random shows every photo once, shuffled, before any repeats. The two Sequential choices go A to Z by folder path, then name (case doesn't matter; `IMG_2` comes before `IMG_10`), and wrap back to A. *Continue* picks up after the last photo that device showed (kept in the device's browser, so each device has its own place); *from start* begins at the first photo each time the screensaver opens.
 - **Photo size** (Configure → Photo size): 1080p (1920 × 1080), 1440p (2560 × 1440) or **4K** (3840 × 2160, default). Bigger photos shrink to fit, keeping their shape; smaller ones are copied as they are. Changing it rebuilds the copies in the background.
 - **Photo library** (Configure → Photo library): open folders one level at a time, pick **Use this folder**, then check or change the path and save. Every screensaver's **Photo folder** list shows the library and its subfolders (2 levels), so a NAS with thousands of folders stays easy to pick from. For a venue, make one library (e.g. `Screensavers`) with a subfolder per room.
 - **Photo folder path**: the same setting as the Photo folder list, as text. Picking in the list fills it in (easy to copy); typing a path uses any folder under `/media`, also outside the library. `/media/` in front and backslashes are fine. If a folder in use can't be read (typo, or the NAS is offline), **Settings → Repairs** lists it.
 - **Photo share** (diagnostic): where to copy photos for that screensaver's folder, ready to paste into File Explorer, e.g. `\\homeassistant.local\media\Screensaver\Gallery` (needs the **Samba share** add-on). Its `mac` attribute has the `smb://` address. If the folder is on network storage, it shows the NAS share instead, e.g. `\\192.168.1.5\Media\Pictures\Gallery`.
-- **New photos:** the **Nightly rescan** picks them up (switch and time on the Default device, on by default at 3:00 AM; only new or changed photos are processed). Press **Photo rescan** to pick them up right away. Until then the tablets keep showing the photos they have. A replaced photo (same name, new file) is picked up on the next rescan too.
+- **New photos:** the **Nightly rescan** picks them up (switch and time on the Default device, on by default at 3:00 AM; only new or changed photos are processed). Press **Photo rescan** to pick them up right away. Until then the devices keep showing the photos they have. A replaced photo (same name, new file) is picked up on the next rescan too.
 - **The cache** is the hidden `.screensaver_cache` folder in `/media`. It's included in HA backups that include Media; it's safe to lose, the next rescan rebuilds it.
 
 ## Card layout
@@ -174,7 +174,7 @@ Messages fade from one to the next (Message fade): the background crossfades and
   - **Color**: no photos, just the background color (with its Background style) behind the cards. Messages stay in the card.
 - **Colors are color wheels.** **Background color 1**, **Background color 2**, **Message color 1 title** and **Message color 2 content** show up as lights in the Configuration section: tap one for HA's color wheel. The wheel picks the color, the **brightness slider** how dark it is: for black, pick white and slide brightness to the bottom. Automations: `light.turn_on` with `rgb_color` sets an exact color (`[0, 0, 0]` is black). Turn **Background color 2** off for one color, and **Message color 2 content** off for content in the title's color; the other two stay on. Being in Configuration keeps them out of "turn off the lights in this area" automations and voice commands.
 - **Background style**: **Radial** (default), **Top to bottom**, **Diagonal** or **Solid**. With color 2 off, the gradients shade color 1 from lighter to darker (Radial is the soft light in the middle); with color 2 on, they go from color 1 to color 2 (Radial: color 1 in the middle, color 2 at the edges). Solid uses color 1 only.
-- **Message font 1 title** and **Message font 2 content**: Standard (the tablet's own font) or one of 10 fonts that come with the integration: Great Vibes, Dancing Script, Playfair Display, Tinos (Times look), Lora, Montserrat, Inter, Comic Neue (Comic Sans look), Bebas Neue, Caveat. The content font can be **Same as title** (default), e.g. a Great Vibes title over easy-to-read Lora. Nothing to install on the tablet; it fetches the fonts in use from HA and keeps them. The fonts are also used in the message card.
+- **Message font 1 title** and **Message font 2 content**: Standard (the device's own font) or one of 10 fonts that come with the integration: Great Vibes, Dancing Script, Playfair Display, Tinos (Times look), Lora, Montserrat, Inter, Comic Neue (Comic Sans look), Bebas Neue, Caveat. The content font can be **Same as title** (default), e.g. a Great Vibes title over easy-to-read Lora. Nothing to install on the device; it fetches the fonts in use from HA and keeps them. The fonts are also used in the message card.
 - **Message size** (Small, Medium, Large, Extra large) and **Message align** (Center, Left, Right). A long message shrinks to fit.
 - **Message image 1 header** and **Message image 2 footer**: images from **`/media/Screensaver Images`** (made at setup; `images_share` on the Default's Photo share sensor), shown above and below the message, each with its own size. Resized and cached like logos. **154 starter images** come with the integration (see below). The header can also be **Screensaver logo**: each screensaver's own logo (its Logo source), in its own colors, so one template works at every venue.
 - **Message image 1 header color** and **Message image 2 footer color** (color wheels, default **gold** `#d9b76a`): one-color images, like all the starter images, are drawn in that color. Turn the color off for a full-color logo or photo: it then shows in its own colors. (Images picked before 0.5.0 keep their own colors.)
@@ -192,14 +192,14 @@ A template is a named look for the Message board, shared by the whole install: B
 - The quick message uses the screensaver's Message template.
 
 **Making templates: Configure (admins)**
-Settings > Devices & services > HA Local Screensaver > **Configure > Message templates**: **Add a template**, **Change a template**, **Remove templates**. Pick the name and the look (HA's color pickers), then the next step gives a **test link**: open it on a computer or tablet on your home network to see the template with a sample message. Go back and change it, or save it. Removing a template puts screensavers that used it back on their own look.
+Settings > Devices & services > HA Local Screensaver > **Configure > Message templates**: **Add a template**, **Change a template**, **Remove templates**. Pick the name and the look (HA's color pickers), then the next step gives a **test link**: open it on a computer or device on your home network to see the template with a sample message. Go back and change it, or save it. Removing a template puts screensavers that used it back on their own look.
 
 **Making templates: the Message Templates device (managers, on a dashboard)**
 A non-admin manager can't open Configure, so the **Message Templates** device has the same look settings as entities to put on a dashboard:
 - **Template**: a template to change, or **New**. Its look loads into the entities below.
 - **Template name**, and the look: Background color 1 / 2, Background style, Message color 1 title / 2 content, Message font 1 title / 2 content, Message size, Message align, Message image 1 header / 2 footer with their size and color.
 - **Template preview link** (sensor; also in its `url` attribute): open it in a browser on the home network (the manager's computer) to see the template being edited with a sample message. It follows the changes live. The link changes when Home Assistant restarts.
-- **Template preview on**: pick a screensaver and its tablets show the template being edited for 2 minutes, then go back by themselves.
+- **Template preview on**: pick a screensaver and its devices show the template being edited for 2 minutes, then go back by themselves.
 - **New template name** + **New template start** (Start fresh or Copy of the template being edited) + **Create template**: makes the template and opens it. **Template status** shows Saved / Unsaved changes / Not saved yet, what's unsaved, and whether the typed name can be used.
 - **Template discard changes** goes back to the template's saved look. **Background colors swap** trades Color 1 and Color 2.
 - On the Template preview link page, **Upload header** / **Upload footer** save a picture into Screensaver Images and pick it in the template being edited.
@@ -249,20 +249,20 @@ Build a template for a client and send it to them as a file or a code.
 
 ## Screensaver Editor (dashboard)
 
-The Screensaver Editor's and Message Templates' entity IDs are the same on every install (`select.screensaver_editor_…`, `select.message_templates_…`), whatever the install name, so one dashboard works everywhere. Renaming them by hand doesn't stick: they go back at the next start.
+The Screensaver Editor's and Message Templates' entity IDs are the same on every install (`select.ha_screensaver_editor_…`, `select.ha_screensaver_templates_…`), whatever the install name, so one dashboard works everywhere. Renaming them by hand doesn't stick: they go back at the next start.
 
 One device for a dashboard that edits **any** screensaver, so a dashboard doesn't need a set of cards per screensaver. New screensavers show up in its list by themselves.
 
 - **Screensaver**: pick Default or a screensaver. Its settings load into the editor's entities (the same settings a screensaver has).
-- Change what you like. **Nothing changes on the tablets until Save**, except the message (Message text 1 title, Message text 2 content, Message ends), which shows right away.
+- Change what you like. **Nothing changes on the devices until Save**, except the message (Message text 1 title, Message text 2 content, Message ends), which shows right away.
 - **Save** sends the changes to the screensaver. Only the settings you changed become its own; everything you didn't touch keeps following the Default. Saving the Default changes every screen that follows it.
 - **Discard changes** goes back to what's saved. **Reset to default** makes the screensaver follow the Default for everything (its message stays; not on the Default).
 - **Status**: Saved or Unsaved changes. Attributes: `screensaver`, `unsaved` (what isn't saved), `own` (settings the screensaver has as its own), `follows_default` (how many follow the Default), `note` (e.g. unsaved changes thrown away when you picked another screensaver).
-- **Preview on**: a screensaver whose tablets show the unsaved changes for 2 minutes, then go back by themselves.
+- **Preview on**: a screensaver whose devices show the unsaved changes for 2 minutes, then go back by themselves.
 - **Preview link**: open it on a computer on the home network. It shows the screensaver with your unsaved changes (photos, calendar, weather and all) and follows the editor live. At the bottom center: **Files: Export / Import** and **📚 Catalog** (upload and pick pictures; see Preview & Files, below).
-- **Photo next** and **Page reload** act on the picked screensaver's tablets right away (on the Default: every tablet).
+- **Photo next** and **Page reload** act on the picked screensaver's devices right away (on the Default: every device).
 - **New screensaver name** + **Add screensaver** (follows the Default) or **Save as new screensaver** (a copy of what's in the editor, unsaved changes included). The integration reloads for a few seconds and the editor opens the new one. Removing a screensaver stays in Configure.
-- **Pairing** (Pairing mode, with **Pair from the dashboard** on in Configure > Access): **Pairing waiting** shows how many tablets show a code (and their addresses, never the codes). Type the code from the tablet in **Pairing code**, a **Pairing tablet name** and its **Pairing screensaver**, then **Pair tablet**. Five wrong codes pause it for 5 minutes. **Pairing clear requests** clears old codes. Unpairing stays admin-only.
+- **Pairing** (Pairing mode, with **Pair from the dashboard** on in Configure > Access): **Pairing waiting** shows how many devices show a code (and their addresses, never the codes). Type the code from the device in **Pairing code**, a **Pairing device name** and its **Pairing screensaver**, then **Pair device**. Five wrong codes pause it for 5 minutes. **Pairing clear requests** clears old codes. Unpairing stays admin-only.
 - **New screensaver start** + **Create screensaver**: Start fresh or Copy of the screensaver being edited, in one button. The Status sensor's `new_name` / `new_name_error` show whether the typed name can be used, and `created` names the one just made.
 - **Upload photos** in the Catalog: pick photos on the computer; each is turned upright, shrunk to the Photo size (Configure → Photo size) and saved as a JPEG in the edited screensaver's photo folder (the full-size file isn't kept), then the folder is rescanned. JPG, PNG and WebP, up to 40 MB each.
 - **Sample 1–3 title / content / template**: sample messages the previews rotate through instead of the real ones, each with its own template (like a calendar event's). Never shown on the screens. On the dashboard they're on the **Message** page, with **Clear sample messages** (0.6.8) to empty all three.
@@ -351,25 +351,25 @@ Every starter image on a dark and a light background, by category. Tap a sheet f
 
 ## Photo sync
 
-For venues where several tablets show the same screensaver: turn on **Photo sync** and every tablet on it shows the same photo, changing at the same moment. HA keeps one schedule per screensaver; each tablet uses HA's clock, loads the next photo early and switches on time, so tablet clocks that are a little off don't matter. A tablet that opens mid-show joins on the current photo.
+For venues where several devices show the same screensaver: turn on **Photo sync** and every device on it shows the same photo, changing at the same moment. HA keeps one schedule per screensaver; each device uses HA's clock, loads the next photo early and switches on time, so device clocks that are a little off don't matter. A device that opens mid-show joins on the current photo.
 
 - Random gives one shared shuffle; both Sequential choices go A to Z together.
-- **Photo next** on the screensaver (or the Default) moves every tablet showing it. A tablet's own Photo next is unavailable while sync is on.
+- **Photo next** on the screensaver (or the Default) moves every device showing it. A device's own Photo next is unavailable while sync is on.
 - Two screensavers stay independent, even with the same folder.
 
-## Offline repair and diagnostics
+## Check-in alerts and diagnostics
 
-- A screen that hasn't checked in for longer than its **Offline repair after** (default 30 minutes; 0 = never) shows in **Settings → Repairs**. Set it per tablet: 0 for one that's often off, short for an always-on lobby screen.
-- **Download diagnostics** (the integration's ⋮ menu) gives settings, screensavers, tablets and their addresses, photo cache status and repairs, with no pairing secrets, for remote troubleshooting.
+- A device that hasn't checked in for longer than its **Check-in alert after** (default 30 minutes) shows in **Settings → Repairs**, while its **Check-in alerts** switch is on. Turn alerts off for a device that's often unplugged; the minutes are kept. In Open mode it's set per screensaver. Set it on **Management › Devices** (Open mode: **Screensavers**), where **New Devices** sets what a newly paired device starts with (0.8.0; a device set to 0 before 0.8.0 has alerts off, 30 minutes kept).
+- **Download diagnostics** (the integration's ⋮ menu) gives settings, screensavers, devices and their addresses, photo cache status and repairs, with no pairing secrets, for remote troubleshooting.
 
 ## Client setup (quick start)
 
 1. **Install** through HACS (custom repository), restart Home Assistant, then Settings › Devices & services › Add integration › **HA Local Screensaver**. Give it an install name (the client's name) if you like.
 2. **Photos:** put photos in `/media/Screensaver` (or point **Photo library** at another folder in /media, a NAS share included), or upload them in the preview page's **📚 Catalog** › Photos.
 3. **Calendars and weather:** Management › Calendars › **Add a calendar** for each one the screens may use; each screensaver then picks its own (Screensavers › Calendar). Weather is picked on each screensaver.
-4. **Screensavers:** Management › Screensavers & Tablets › **New screensaver** for each room or screen group, then style it on the **Screensavers** tab (Save when done).
-5. **Tablets:** in Fully Kiosk, set the screensaver URL to the **Screensaver Link** on the Management tab. **Open** mode: the link shows the Default; each screensaver has its own link there too (`?screensaver=<name>`). **Pairing** mode: each tablet shows a code; turn on **Tablet access and pairing**, then pair it on Management › Access & Pairing and pick what it shows.
-6. **Lock it down for the client:** on the **Dashboard Management** device turn off what they shouldn't touch, usually **Remove screensaver**, **Remove tablet** and **Tablet access and pairing** (pair the tablets yourself first). These hide parts of the dashboard; they don't lock the entities.
+4. **Screensavers:** Management › Screensavers & Devices › **New screensaver** for each room or screen group, then style it on the **Screensavers** tab (Save when done).
+5. **Devices:** in Fully Kiosk, set the screensaver URL to the **Screensaver Link** on the Management tab. **Open** mode: the link shows the Default; each screensaver has its own link there too (`?screensaver=<name>`). **Pairing** mode: each device shows a code; turn on **Device access and pairing**, then pair it on Management › Access & Pairing and pick what it shows.
+6. **Lock it down for the client:** on the **Dashboard Management** device turn off what they shouldn't touch, usually **Remove screensaver**, **Remove device** and **Device access and pairing** (pair the devices yourself first). These hide parts of the dashboard; they don't lock the entities.
 7. **Removing the integration** (Settings › Devices & services › delete) removes its settings, pairings, photo cache and repairs. The photos, Screensaver Logos and Screensaver Images in /media are your files and stay.
 
 ## Screensaver dashboard and Management
@@ -383,22 +383,52 @@ The integration puts a **Screensaver** dashboard in the sidebar (at `/screensave
 - **Calendars:** add or remove the calendars the screensavers can use, and add **online calendars** from a link (Google's Secret address in iCal format, Outlook, a school or church .ics). They're set up as Home Assistant Remote Calendars and read every 15 minutes.
 - **Alarm:** the alarm panel, and the icon for each alarm mode.
 - **Photos:** photo library, photo size (with a confirmation), Rescan now, Rebuild cache, nightly rescan and its time.
-- **Access & Pairing:** Open or Pairing (with a confirmation), waiting tablets by address (and code, with Show pairing codes on), deny or clear waiting tablets, pair a tablet with its code, unpair.
-- **Screensavers & Tablets:** reload or skip to the next photo on all screens, one screensaver's screens or one tablet; add, rename and remove screensavers (Remove only works while **Remove confirm** is on; it turns off by itself after a minute), and what each tablet shows.
+- **Access & Pairing:** Open or Pairing (with a confirmation), waiting devices by address (and code, with Show pairing codes on), deny or clear them, pair a device with its code and its Assigned Screensaver, and the list of paired devices.
+- **Screensavers:** reload or skip to the next photo on all screens, one screensaver's screens or one device; add, rename and remove screensavers (Remove only works while **Remove confirm** is on; it turns off by itself after a minute). In Open mode, check-in alerts per screensaver.
+- **Devices** (0.8.0): every paired device with its address, Assigned Screensaver, last check-in, check-in status and schedule. Pick one to change its Assigned Screensaver, Check-in alerts and Alert after, or reload it; **New Devices** sets what a new device starts with; **Remove device**.
+- **Device Schedules** (0.8.0): screen brightness through the day for Fully Kiosk devices (see below).
 - **Files:** **Open manage catalog** makes a one-use link (open it within 5 minutes) to the Manage catalog, where pictures and photos can be selected and moved to **Trash**: built-in headers and footers and anything in use are protected, and photos in a screensaver's rotation need a tick first. Trash keeps them for 30 days (Trash keep days), then deletes them; **Empty trash** needs its confirm switch.
 - **Dashboard:** whether the sidebar dashboard loaded, and **Get YAML**.
 
-![Screensavers & Tablets page](docs/screens/management_screensavers.png)
+![Screensavers & Devices page](docs/screens/management_screensavers.png)
 
 ![Access & Pairing page](docs/screens/management_access.png)
 
-The **Dashboard Management** device (Settings › Devices) decides what shows: **Sidebar dashboard**, a switch for each Management page (**Calendars**, **Alarm**, **Photos**, **Screensavers and tablets**, **Dashboard**), **Tablet access and pairing** (shows Access & Pairing and allows pairing from the dashboard: the same setting as Configure › Access › Allow dashboard pairing, off to start with), **Remove screensaver**, **Remove tablet** and **Online calendars** (on to start with: adding calendars from a link), **Show pairing codes** (on to start with: waiting tablets are listed with their address and code, and picking one fills in its code, so you can pair by address from off site). Turn one off to hide it from a client. The switches only hide parts of the dashboard: they don't lock the entities.
+The **Dashboard Management** device (Settings › Devices) decides what shows: **Sidebar dashboard**, a switch for each Management page (**Calendars**, **Alarm**, **Photos**, **Screensavers**, **Devices**, **Device Schedules**, **Dashboard**), **Device access and pairing** (shows Access & Pairing and allows pairing from the dashboard: the same setting as Configure › Access › Allow dashboard pairing, off to start with), **Remove screensaver**, **Remove device** and **Online calendars** (on to start with: adding calendars from a link), **Show pairing codes** (on to start with: waiting devices are listed with their address and code, and picking one fills in its code, so you can pair by address from off site). Turn one off to hide it from a client. The switches only hide parts of the dashboard: they don't lock the entities.
 
 ![Dashboard Management device](docs/screens/dashboard_management_device.png)
 
-Most changes apply without restarting the integration. Access mode, adding or removing a screensaver, and pairing or unpairing a tablet restart it for a few seconds. Renaming a screensaver renames its entity IDs too.
+Most changes apply without restarting the integration. Access mode, adding or removing a screensaver, and pairing or unpairing a device restart it for a few seconds. Renaming a screensaver renames its entity IDs too.
 
 **If the sidebar dashboard ever can't load** (for example after a Home Assistant change), the screensavers keep working, a Repair says so, and the Dashboard sensor shows Failed. Open **Get YAML** (`/api/ha_local_screensaver/dashboard.yaml`, home network only), and paste it into a new dashboard's Raw configuration editor until an update fixes it. The same file is how to make your own editable copy.
+
+## Device Schedules
+
+Screen brightness through the day, for devices running **Fully Kiosk Browser**: on **Management › Device Schedules** (0.8.0).
+
+- **Schedules need Fully Kiosk Browser.** A device can only be on a schedule if it runs Fully Kiosk and is set up in Home Assistant's **Fully Kiosk Browser** integration. The devices come from that integration, so it works in Open and Pairing mode (in Pairing mode the table shows each paired device's own name). Other devices, like a PC in a browser, show *Not schedulable*.
+- **As many schedules as needed**, each with **1–24 steps**. A step's time is **Sunrise** or **Sunset** (with minutes before or after, e.g. Sunset −30 min) or a clock time, and it sets two Fully settings: **Screensaver brightness** (while the screensaver shows) and **Full brightness** (Fully's Screen brightness), 0–255. One step = the same levels all day.
+- New installs start with **Standard**: Sunrise 20 / 150, Sunset 12 / 100, 10 PM 1 / 50.
+- Each device is on one schedule, or **None** (hands off: Fully keeps its own levels). Devices seen for the first time go on the **Schedule for new devices** (Standard to start with). **Assign** puts a device (or every device assigned a screensaver) on a schedule; **Move all** moves every device from one schedule to another.
+- When a step starts, its levels are sent to that schedule's devices. Devices showing the screensaver restart it, so the new dim level shows at once; devices in use aren't interrupted. Levels are sent again after a restart.
+- There's no screen-off: a touch always wakes the screen.
+- **Fully checks** (Settings › Repairs): a screen showing the screensaver without a Fully Kiosk device in HA (once the Fully integration is in use), and Fully devices set up in a way that fights the screensaver: the playlist isn't this install's screensaver address, the screensaver timer is 0, Fully's own screen-off timer or sleep schedule is set, or HA can't reach Fully.
+
+## Entity IDs
+
+Since 0.8.0 every entity ID starts with `ha_screensaver_` and a group word, then the name. There's no install name in them, so one dashboard works on every install, and a screensaver named "Management" can't clash:
+
+| Group | Example |
+|---|---|
+| Screensavers | `select.ha_screensaver_screensaver_lobby_clock_position` |
+| Default | `select.ha_screensaver_default_clock_position` |
+| Devices | `select.ha_screensaver_device_hall_assigned_screensaver` |
+| Screensaver Editor | `button.ha_screensaver_editor_save` |
+| Message Templates | `select.ha_screensaver_templates_template` |
+| Screensaver Management | `sensor.ha_screensaver_management_devices` |
+| Dashboard Management | `switch.ha_screensaver_dashboard_device_schedules` |
+
+Upgrading to 0.8.0 renames the entity IDs once, keeping history and settings. IDs you renamed by hand, and IDs already taken, are left alone. A notification gives the count, and `/config/ha_local_screensaver_renamed.txt` lists every old → new ID: update any automation, script or pasted dashboard that uses an old one. The built-in dashboard is already updated.
 
 ## Logins and Kiosk Mode
 
@@ -423,7 +453,7 @@ Since 0.7.0 the integration can make two Home Assistant logins for the people wh
 | Switch | Starts | What it does |
 |---|---|---|
 | Kiosk Mode integration | Off | Adds the Kiosk Mode settings to the dashboard. If Kiosk Mode isn't installed, a Repair says so and nothing else changes |
-| Kiosk Mode enabled | On | Live on/off (no reload): off shows Home Assistant's menus again, e.g. for setting up a tablet |
+| Kiosk Mode enabled | On | Live on/off (no reload): off shows Home Assistant's menus again, e.g. for setting up a device |
 | Manager sidebar | Off | On: the Manager keeps Home Assistant's sidebar |
 
 With Kiosk Mode on, the two logins keep their tabs, and the sidebar, menu button, search, Assist, notifications, the ⋮ menu and Edit dashboard are hidden. Admins are never changed. Add `?disable_km` to the address to turn it off for one visit.
@@ -433,15 +463,15 @@ With Kiosk Mode on, the two logins keep their tabs, and the sidebar, menu button
 Change it under **Configure → Access**.
 
 - **Open** (default): any device on the home network can load a screensaver's address. Good for most homes.
-- **Pairing**: a tablet shows a 6-digit code the first time, and HA shows a notification. Approve it under **Configure → Pair a tablet**. The tablet gets a secret cookie (HttpOnly, never in the URL or Fully's settings) and stays paired through reboots and HA restarts.
-  - To revoke a tablet, press **Pairing unpair** on its tablet device. Its device goes away and the screen shows a new code.
-  - Fully's **Clear Web Cache** is fine. **Clear Cookies**, **Clear Web Storage** or reinstalling Fully means pairing that tablet again.
-  - A code stays valid as long as the tablet shows it. If the tablet goes away (screensaver closed, Wi-Fi drop), it shows a new code when it comes back.
-  - Each device address can have one waiting request; Configure → Pair a tablet lists them by address.
+- **Pairing**: a device shows a 6-digit code the first time, and HA shows a notification. Approve it under **Configure → Pair a device**. The device gets a secret cookie (HttpOnly, never in the URL or Fully's settings) and stays paired through reboots and HA restarts.
+  - To revoke a device, press **Pairing unpair** on its device device. Its device goes away and the screen shows a new code.
+  - Fully's **Clear Web Cache** is fine. **Clear Cookies**, **Clear Web Storage** or reinstalling Fully means pairing that device again.
+  - A code stays valid as long as the device shows it. If the device goes away (screensaver closed, Wi-Fi drop), it shows a new code when it comes back.
+  - Each device address can have one waiting request; Configure → Pair a device lists them by address.
   - **Pairing clear requests** (Default device) throws away all waiting requests; screens still showing a code get a new one by themselves. After 5 wrong codes, Configure closes and you start again.
   - A screen that has shown its code for more than 5 minutes shows up in **Settings → Repairs** with its address and how long it has waited. The repair clears itself once the screen is paired, stops asking, or you press Pairing clear requests.
-  - Pairing is tied to the tablet's cookie, not its IP address, so a new DHCP lease doesn't unpair it. It's also tied to the host name in Fully's URL: switching from `http://192.168.1.10:8123/…` to `http://homeassistant.local:8123/…` means pairing again. Settle on HA's address before pairing.
-  - Each tablet device has an **Address** sensor (its current address) and a **Fully Kiosk Remote Link** (`http://ADDRESS:2323`, Fully's Remote Admin page; the device page's Visit link opens it). If the **Fully Kiosk Browser** integration is set up, the tablet is matched to its Fully device by address and its device page shows **Connected via** that device. The two devices stay separate.
+  - Pairing is tied to the device's cookie, not its IP address, so a new DHCP lease doesn't unpair it. It's also tied to the host name in Fully's URL: switching from `http://192.168.1.10:8123/…` to `http://homeassistant.local:8123/…` means pairing again. Settle on HA's address before pairing.
+  - Each device device has an **Address** sensor (its current address) and a **Fully Kiosk Remote Link** (`http://ADDRESS:2323`, Fully's Remote Admin page; the device page's Visit link opens it). If the **Fully Kiosk Browser** integration is set up, the device is matched to its Fully device by address and its device page shows **Connected via** that device. The two devices stay separate.
 
 ## Entities
 
@@ -456,7 +486,7 @@ Change it under **Configure → Access**.
 | Calendar style | Default, screensavers | Agenda (default), or Now and next (what's on now or "Available until …", next, and the rest of today; the header shows the screensaver's name) |
 | Clock position | Default, screensavers | Over photo (default), Above photo (the photo shrinks to fit under it) or Not shown; In the stack (Card N) when a Card holds the clock |
 | Clock style | Default, screensavers | Shadow, Darker shadow, Glow, or Panel |
-| Clock time 24-hour | Default, screensavers | 24-hour clock (off: follows the tablet's language) |
+| Clock time 24-hour | Default, screensavers | 24-hour clock (off: follows the device's language) |
 | Clock weather | Default, screensavers | Weather icon and current temperature next to the time (off by default) |
 | Controls text | Default, screensavers | What the button says (up to 40 characters). Empty = "*Screensaver name* Controls" ("Room Controls" on the Default) |
 | Background color 1 | Default, screensavers | Color wheel (a light). The board's / solid color's main color, default `#1f3350`. Always on |
@@ -480,17 +510,17 @@ Change it under **Configure → Access**.
 | Message size | Default, screensavers | Small, Medium, Large (default) or Extra large; long messages shrink to fit |
 | Message image 1 header color / Message image 2 footer color | Default, screensavers, Message Templates | Color wheel (a light). On (default gold): one-color images drawn in this color. Header off: the image's own colors. Footer off: the header's color (with the header's color off too, or no header: the image's own colors) |
 | Message image 2 footer position | Default, screensavers, Message Templates | **Under the message** (default: right under the content, the same gap as above the title) or **At the bottom** |
-| Offline repair after | tablets (Open mode: screensavers) | Minutes without a check-in before Settings → Repairs lists the screen (default 30, 0 = never) |
+| Offline repair after | devices (Open mode: screensavers) | Minutes without a check-in before Settings → Repairs lists the screen (default 30, 0 = never) |
 | Pairing clear requests | Default (Pairing only) | Throws away every waiting pairing request |
-| Pairing unpair | tablets | Revokes the tablet's pairing right away |
+| Pairing unpair | devices | Revokes the device's pairing right away |
 | Photo cache rebuild | Default | Deletes every copy (never your photos) and makes them again |
 | Photo corner radius | Default, screensavers | Rounds the photo's corners, 0–15 % of its shorter side in 0.5 steps (default 3.5 %, about the same as the cards) |
 | Photo edge fade | Default, screensavers | Fades the photo's edges into the blurred background, 0–15 % of its shorter side in 0.5 steps (default 2 %; 10 % is a soft fade) |
 | Photo interval | Default, screensavers | Seconds per photo (10–600, default 60) |
-| Photo order | Default, screensavers | Random (default), Sequential, continue (A to Z, each tablet picks up where it left off), or Sequential, from start (A to Z from the first photo every time the screensaver opens) |
-| Photo sync | Default, screensavers | Every tablet on the screensaver shows the same photo at the same moment (off by default) |
+| Photo order | Default, screensavers | Random (default), Sequential, continue (A to Z, each device picks up where it left off), or Sequential, from start (A to Z from the first photo every time the screensaver opens) |
+| Photo sync | Default, screensavers | Every device on the screensaver shows the same photo at the same moment (off by default) |
 | *Setting* reset | screensavers | Appears when a setting is changed; makes it follow the Default again |
-| Screensaver | tablets | Which screensaver the tablet shows |
+| Screensaver | devices | Which screensaver the device shows |
 | Weather source | Default, screensavers | Which weather entity to use (filled in when HA has exactly one) |
 | Weather style | Default, screensavers | Current and forecast (default), Current, or Forecast |
 | **Controls** | | |
@@ -507,15 +537,15 @@ Change it under **Configure → Access**.
 | Photo folder | Default, screensavers | The photo library or one of its subfolders |
 | Photo folder path | Default, screensavers | The same setting as text: copy it, or type any folder under `/media` |
 | Reset all to default | screensavers | Appears while anything is changed; everything follows the Default again (messages stay) |
-| Page reload / Photo next | all | Buttons. On the Default they act on all tablets, on a screensaver on the tablets showing it, on a tablet on that tablet. With Photo sync on, a tablet's Photo next is unavailable: use its screensaver's |
-| Page showing | tablets (Open mode: screensavers) | On while the screensaver is open |
+| Page reload / Photo next | all | Buttons. On the Default they act on all devices, on a screensaver on the devices showing it, on a device on that device. With Photo sync on, a device's Photo next is unavailable: use its screensaver's |
+| Page showing | devices (Open mode: screensavers) | On while the screensaver is open |
 | Photo count | Default, screensavers | How many photos in the folder are ready to show |
 | Photo rescan | Default | Reads the photo folders and the folder list now, and copies new or changed photos |
 | **Diagnostic** | | |
-| Address | tablets | The address the tablet last checked in from (updates when it changes). Attributes `paired_from`, `changed` |
-| Fully Kiosk Remote Link | tablets | Fully's Remote Admin page on the tablet, `http://ADDRESS:2323`. Attribute `fully_device`: the matched Fully Kiosk device |
-| Last seen | tablets (Open mode: screensavers) | Last time the screen checked in. Open mode: attribute `addresses` lists the screens showing it in the last minute |
-| Paired | tablets | Shows when and from which address it was paired |
+| Address | devices | The address the device last checked in from (updates when it changes). Attributes `paired_from`, `changed` |
+| Fully Kiosk Remote Link | devices | Fully's Remote Admin page on the device, `http://ADDRESS:2323`. Attribute `fully_device`: the matched Fully Kiosk device |
+| Last seen | devices (Open mode: screensavers) | Last time the screen checked in. Open mode: attribute `addresses` lists the screens showing it in the last minute |
+| Paired | devices | Shows when and from which address it was paired |
 | Photo cache size | Default | Size of the copies in `/media/.screensaver_cache` |
 | Photo share | Default, screensavers | Where to copy photos for the folder (Windows path; `mac` and `ha_path` attributes). The NAS share for folders on network storage |
 | Screensaver address | Default, screensavers | The address to put in Fully's screensaver URL, built from HA's local network address (Settings → System → Network). Open mode: each screensaver's own address; Pairing mode: the plain address. Also in the `address` attribute |
@@ -524,22 +554,22 @@ Change it under **Configure → Access**.
 | Screensaver | Screensaver Editor | Default or a screensaver: the one being edited |
 | Save / Discard changes / Reset to default | Screensaver Editor | Save the changes (only the changed settings become its own), go back to what's saved, or make it follow the Default for everything (unavailable on the Default) |
 | Status | Screensaver Editor | Saved or Unsaved changes. Attributes `screensaver`, `unsaved`, `own`, `follows_default`, `note`, `created`, `new_name`, `new_name_error` |
-| Preview on | Screensaver Editor | A screensaver whose tablets show the unsaved changes for 2 minutes (then Off) |
+| Preview on | Screensaver Editor | A screensaver whose devices show the unsaved changes for 2 minutes (then Off) |
 | Preview link | Screensaver Editor | A link (also in `url`) that shows the screensaver with the unsaved changes, live, with Export / Import, Upload and the Catalog |
 | New screensaver name / New screensaver start / Create screensaver | Screensaver Editor | Name, Start fresh or Copy of the screensaver being edited, then make it (the editor opens it). Add screensaver and Save as new screensaver do the same in one step |
 | Sample 1–3 title / content / template | Screensaver Editor | Messages the previews rotate through instead of the real ones |
 | Background colors swap | Screensaver Editor, Message Templates | Color 1 and Color 2 trade places (waits for Save) |
-| Pairing waiting / code / tablet name / screensaver, Pair tablet, Pairing clear requests | Screensaver Editor | Pair tablets from a dashboard (Pairing mode, with Pair from the dashboard on in Configure → Access) |
+| Pairing waiting / code / device name / screensaver, Pair device, Pairing clear requests | Screensaver Editor | Pair devices from a dashboard (Pairing mode, with Pair from the dashboard on in Configure → Access) |
 | Template status | Message Templates | Saved, Unsaved changes or Not saved yet. Attributes `template`, `unsaved`, `created`, `new_name`, `new_name_error` |
 | New template name / New template start / Create template | Message Templates | Name, Start fresh or Copy of the template being edited, then make it (the editor opens it) |
 | Template discard changes | Message Templates | Back to the template's saved look |
 | Template for all screens | Message Templates | The Default's Message template (changes right away), with an ID that's the same on every install |
 | Preview cards | Message Templates | Shows a sample calendar card and the Room Controls button on the Template preview page, in the template's Card look |
-| Sidebar dashboard, Calendars, Alarm, Photos, Screensavers and tablets, Dashboard, Tablet access and pairing, Remove screensaver, Remove tablet | Dashboard Management | Show the built-in sidebar dashboard, and each part of its Management tab (IDs like `switch.dashboard_management_remove_tablet`) |
-| Calendar add / remove, Add room from calendar, Alarm panel / mode / mode icon, Photo library, Photo size, Access mode, Screens, Page reload, Photo next | Screensaver Management | The install's settings from Configure, for the Management tab (IDs like `select.management_access_mode`) |
-| Pairing code / tablet name / screensaver, Pair tablet, Pairing request, Pairing deny / clear requests, Tablet, Tablet screensaver, Tablet unpair | Screensaver Management | Pairing and paired tablets from the dashboard |
+| Sidebar dashboard, Calendars, Alarm, Photos, Screensavers, Devices, Device Schedules, Dashboard, Device access and pairing, Remove screensaver, Remove device | Dashboard Management | Show the built-in sidebar dashboard, and each part of its Management tab (IDs like `switch.ha_screensaver_dashboard_remove_device`) |
+| Calendar add / remove, Add room from calendar, Alarm panel / mode / mode icon, Photo library, Photo size, Access mode, Screens, Page reload, Photo next | Screensaver Management | The install's settings from Configure, for the Management tab (IDs like `select.ha_screensaver_management_access_mode`) |
+| Pairing code / device name / screensaver, Pair device, Pairing request, Pairing deny / clear requests, Device, Device screensaver, Device unpair | Screensaver Management | Pairing and paired devices from the dashboard |
 | Rename screensaver, Rename to, Remove screensaver, Remove confirm | Screensaver Management | Rename or remove a screensaver; Remove only works while Remove confirm is on (off again after a minute) |
-| Calendars, Photo folders, Photo cache, Pairing requests, Tablets, Screensavers, Dashboard, Status | Screensaver Management | Counts and lists for the Management tab; Status is the last change made there, with the page it belongs to |
+| Calendars, Photo folders, Photo cache, Pairing requests, Devices, Screensavers, Dashboard, Status | Screensaver Management | Counts and lists for the Management tab; Status is the last change made there, with the page it belongs to |
 
 Names start with their topic (Alarm, Background, Calendar, Card, Clock, Controls, Logo, Message, Pairing, Photo, Weather) so each group sits together on the device page. Within a topic the position comes first, then size, source (what it shows), style (how it looks) and text, in the same order everywhere.
 
@@ -548,7 +578,7 @@ To show an alarm, go to **Configure → Alarm** and pick the panel. The next scr
 ## Fully Kiosk tips
 
 - Turn on **Restart unresponsive webview** (Advanced Web Settings).
-- If a tablet still shows an old page, use Fully's **Remote Admin → Clear Web Cache**. Don't use *Clear Web Storage* or *Clear Cookies*, because those sign the tablet out of Home Assistant and unpair it.
+- If a device still shows an old page, use Fully's **Remote Admin → Clear Web Cache**. Don't use *Clear Web Storage* or *Clear Cookies*, because those sign the device out of Home Assistant and unpair it.
 
 ## Security
 
