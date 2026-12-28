@@ -767,7 +767,39 @@ class PasswordView(_Base):
         return web.json_response({"ok": True}, headers=NO_STORE)
 
 
-ALL_VIEWS = [PasswordView, PageView, ConfigView, ByeView, PhotosView, PhotoView, SyncView, LogoView, ImageView, FontView, AgendaView,
+SIGN_OUT_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Signing out</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font-family:system-ui,sans-serif;
+background:#111;color:#ccc;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}</style>
+</head><body><p id="m">Signing out…</p><script>
+(async () => {
+  let t = null;
+  try { t = JSON.parse(localStorage.getItem("hassTokens") || "null"); } catch (e) {}
+  if (t && t.refresh_token) {
+    const f = new FormData(); f.append("token", t.refresh_token);
+    try { await fetch("/auth/revoke", { method: "POST", credentials: "same-origin", body: f }); } catch (e) {}
+  }
+  try { localStorage.removeItem("hassTokens"); } catch (e) {}
+  let back = false;
+  try { if (window.opener && window.opener.location.origin === location.origin) {
+    window.opener.location.replace("/"); back = true; } } catch (e) {}
+  if (back) { window.close(); setTimeout(() => location.replace("/"), 400); }
+  else location.replace("/");
+})();
+</script></body></html>"""
+
+
+class SignOutView(_Base):
+    """Sign out (0.7.2): ends this browser's Home Assistant sign-in (the same as Log out on the profile page), sends
+    the dashboard's tab to the login screen and closes itself. It only affects the browser that opens it."""
+    url = "/api/ha_local_screensaver/signout"
+    name = "api:ha_local_screensaver:signout"
+
+    async def get(self, request: web.Request) -> web.Response:
+        return web.Response(text=SIGN_OUT_PAGE, content_type="text/html", headers={
+            **NO_STORE, "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY"})
+
+
+ALL_VIEWS = [SignOutView, PasswordView, PageView, ConfigView, ByeView, PhotosView, PhotoView, SyncView, LogoView, ImageView, FontView, AgendaView,
              WeatherView, PairStartView, PairStatusView, PreviewView,
              TemplateExportView, TemplateImportView, ScreensaverExportView, ScreensaverImportView, UploadView,
              CatalogView, CatalogFileView, CatalogUseView, DashboardYamlView,

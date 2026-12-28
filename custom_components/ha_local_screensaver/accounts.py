@@ -9,6 +9,7 @@
   the rest of Home Assistant's screen is hidden. Admins are never changed, and ?disable_km always works.
 - The Manager can set the Screensaver User's password from Management › Access & Pairing with a one-use link.
 - Removing the integration deletes both logins.
+- Sign out (0.7.2) is a page of its own, so the login never leaves the dashboard for Home Assistant's other pages.
 """
 from __future__ import annotations
 
@@ -33,7 +34,7 @@ LINK_SECONDS = 300            # the Change password link must be opened within 5
 FORM_SECONDS = 600            # and the page then has 10 minutes to save
 ISSUE_KIOSK = "kiosk_missing"
 ISSUE_GONE = "account_deleted"
-PROFILE = "/profile/general"  # Home Assistant's profile page, with Log out at the bottom
+SIGN_OUT = "/api/ha_local_screensaver/signout"   # 0.7.2: signs this browser out, then the login screen
 KIOSK_HIDE = ("hide_sidebar", "hide_menubutton", "hide_search", "hide_assistant", "hide_notifications",
               "hide_overflow", "block_overflow", "hide_edit_dashboard")
 SW_ENABLED = "switch.dashboard_management_kiosk_mode_enabled"
@@ -303,11 +304,11 @@ def _sign_out(ids: list[str]) -> dict:
     return {"type": "grid", "visibility": [{"condition": "user", "users": ids}], "cards": [
         {"type": "tile", "entity": "sensor.management_status", "name": "Sign out", "icon": "mdi:logout",
          "color": "grey", "hide_state": True, "vertical": False,
-         "tap_action": {"action": "navigate", "navigation_path": PROFILE},
-         "icon_tap_action": {"action": "navigate", "navigation_path": PROFILE},
+         "tap_action": {"action": "url", "url_path": SIGN_OUT},
+         "icon_tap_action": {"action": "url", "url_path": SIGN_OUT},
          "grid_options": {"columns": "full"}},
         {"type": "markdown", "text_only": True,
-         "content": "Opens your profile: **Log out** is at the bottom. Press back to return."}]}
+         "content": "Signs you out of this browser."}]}
 
 
 async def async_info(mgr) -> dict:

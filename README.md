@@ -416,7 +416,7 @@ Since 0.7.0 the integration can make two Home Assistant logins for the people wh
 
 **Change the Screensaver User's password** (Management › Access & Pairing): **Change password** makes a one-use link that must be opened within 5 minutes. The page asks for the new password twice and has **Sign out Screensaver User everywhere** (ticked to start with). It only changes the Screensaver User.
 
-**Sign out:** each tab has a **Sign out** tile for the two logins. It opens the profile page, where **Log out** is at the bottom.
+**Sign out:** each tab has a **Sign out** tile for the two logins. It opens a small page in a new tab that signs that browser out, sends the dashboard's tab to Home Assistant's login screen and closes itself (0.7.2). The logins are meant for a PC browser.
 
 **Kiosk Mode** ([NemesisRE/kiosk-mode](https://github.com/NemesisRE/kiosk-mode), from HACS). Three switches on the **Dashboard Management** device:
 

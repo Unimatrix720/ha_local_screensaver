@@ -63,6 +63,7 @@ async def test_070_logins_tabs_kiosk(hass, media, hass_admin_user, local_auth):
     assert hass_admin_user.id in _vis(cfg, "management-access")
     sign = next(v for v in cfg["views"] if v["path"] == "screensavers")["sections"][-1]
     assert sign["visibility"][0]["users"] == [user.id, manager.id]
+    assert sign["cards"][0]["tap_action"] == {"action": "url", "url_path": "/api/ha_local_screensaver/signout"}
     assert "kiosk_mode" not in cfg
     from homeassistant.components.lovelace.const import LOVELACE_DATA
     js = await hass.data[LOVELACE_DATA].dashboards["screensaver-dashboard"].async_json(False)
@@ -141,6 +142,15 @@ async def test_070_change_password_link(hass, media, hass_client_no_auth, local_
     r = await client.post("/api/ha_local_screensaver/password", json={"form": form, "password": "x" * 9,
                                                                       "again": "x" * 9})
     assert r.status == 404                                                          # the page is used up
+
+
+async def test_072_sign_out_page(hass, media, hass_client_no_auth):
+    await _setup(hass, {"calendars": [], "screensavers": {}})
+    client = await hass_client_no_auth()
+    r = await client.get("/api/ha_local_screensaver/signout")
+    page = await r.text()
+    assert r.status == 200 and "/auth/revoke" in page and 'removeItem("hassTokens")' in page
+    assert "opener.location.replace" in page and r.headers["Cache-Control"].startswith("no-store")
 
 
 async def test_070_remove_integration_deletes_logins(hass, media, local_auth):

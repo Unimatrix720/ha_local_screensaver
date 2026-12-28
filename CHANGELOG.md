@@ -2,6 +2,9 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.7.2
+- **Sign out fixed.** The Sign out tile used to open Home Assistant's profile page, which Kiosk Mode doesn't cover: it came up blank, and after a refresh it showed the sidebar and other dashboards. Sign out is now a page of its own: it ends that browser's sign-in, sends the dashboard's tab to the login screen and closes itself. It never shows the profile page or the sidebar, and it only signs out the browser that opens it. Meant for a PC browser.
+
 ## 0.7.1
 - **Admins see and do everything.** The Dashboard Management switches now only limit the Screensaver Manager and other non-admin logins: on the built-in dashboard every part a switch hides still shows for admins, and the Management tab always shows for them.
 - Adding or removing an online calendar with **Online calendars** off still works for an admin (a non-admin gets the "turned off" message).
