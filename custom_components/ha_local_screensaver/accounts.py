@@ -305,7 +305,10 @@ def _admins_see_all(node, admins: list[str], names: list[str]) -> None:
 
 
 ADMIN_VIEW = "management-dashboard"
-ADMIN_ENTITIES = ("switch.ha_screensaver_management_device_kiosk_mode",)      # 0.8.2: Kiosk Mode, admins only
+ADMIN_ENTITIES = ("switch.ha_screensaver_management_device_kiosk_mode",      # 0.8.2: Kiosk Mode, admins only
+                  "select.ha_screensaver_management_full_brightness_mode",   # 0.8.3: screen brightness, admins only
+                  "number.ha_screensaver_management_step_full_brightness")
+ADMIN_MARK = "<!-- admins -->"         # markdown cards for admins only
 
 
 def _admin_only(cfg: dict, admins: list[str]) -> None:
@@ -323,7 +326,7 @@ def _admin_only(cfg: dict, admins: list[str]) -> None:
         if not isinstance(node, dict):
             return
         if (node.get("tap_action") or {}).get("navigation_path") == ADMIN_VIEW or \
-                node.get("entity") in ADMIN_ENTITIES:
+                node.get("entity") in ADMIN_ENTITIES or ADMIN_MARK in str(node.get("content", "")):
             node["visibility"] = [c for c in node.get("visibility") or [] if c != cond] + [cond]
         for v in node.values():
             walk(v)

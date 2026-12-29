@@ -199,6 +199,10 @@ class StepNumber(ScreensaverEntity, NumberEntity):
                                              "sched_offset": "offset"}[self.field], 0))
 
     async def async_set_native_value(self, value: float) -> None:
+        if self.field == "sched_full":                               # 0.8.3: admins only
+            from . import accounts  # noqa: PLC0415
+            if not accounts.is_admin(self.mgr, self._context):
+                _fail(self.mgr, "Only an admin can change full brightness.")
         step, _i = _step(self.mgr)
         step[{"sched_saver": "saver", "sched_full": "full", "sched_offset": "offset"}[self.field]] = int(value)
         if self.field == "sched_offset":
@@ -450,15 +454,28 @@ class FullMode(_Sel):
     def current_option(self) -> str:
         return FULL_MODES[self.mgr.schedules[_edit_id(self.mgr)].get("full_mode", SET)]
 
+    async def async_select_option(self, option: str) -> None:
+        from . import accounts  # noqa: PLC0415
+        if not accounts.is_admin(self.mgr, self._context):          # 0.8.3: admins only
+            _fail(self.mgr, "Only an admin can change Full Brightness Mode.")
+        await super().async_select_option(option)
+
     def _pick(self, option: str) -> None:
+        mgr = self.mgr
         mode = next((k for k, v in FULL_MODES.items() if v == option), None)
-        sid = _edit_id(self.mgr)
-        if not mode or self.mgr.schedules[sid].get("full_mode") == mode:
+        sid = _edit_id(mgr)
+        if not mode or mgr.schedules[sid].get("full_mode") == mode:
             return
-        self.mgr.schedules[sid]["full_mode"] = mode
-        _changed(self.mgr, sid)
-        _done(self.mgr, f"{self.mgr.schedules[sid]['name']}: full brightness " + (
-            "is left to each tablet." if mode == TABLET else "is set by the schedule's steps."))
+        mgr.schedules[sid]["full_mode"] = mode
+        _changed(mgr, sid)
+        name = mgr.schedules[sid]["name"]
+        if mode == SET:
+            _done(mgr, f"{name}: screen brightness is set by the schedule's steps. On Samsung tablets this turns "
+                       "Adaptive brightness off, and going back to Tablet won't turn it back on.")
+            return
+        devs = sorted(device_label(mgr, fd) for fd in fully_devices(mgr.hass, mgr) if schedule_of(mgr, fd.id) == sid)
+        _done(mgr, f"{name}: screen brightness is left to each tablet." + (
+            f" Turn Adaptive brightness back on by hand (Settings › Display) on: {', '.join(devs)}." if devs else ""))
 
 
 def entities(mgr, platform: str) -> list:

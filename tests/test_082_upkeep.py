@@ -31,10 +31,11 @@ async def test_082_full_mode(hass, media):
     schedules.load(mgr, {"schedules": {"standard": {"name": "Standard", "steps": schedules.OLD_STANDARD},
                                        "night": {"name": "Night", "steps": [{"at": "time", "time": "22:00",
                                                                              "saver": 1, "full": 50}]}}})
-    assert mgr.schedules["standard"]["full_mode"] == "tablet" and mgr.schedules["night"]["full_mode"] == "set"
-    schedules.load(mgr, {"schedules": {"standard": {"name": "Standard", "steps": [dict(schedules.OLD_STANDARD[0],
-                                                                                       saver=30)]}}})
-    assert mgr.schedules["standard"]["full_mode"] == "set"                              # changed: left alone
+    assert mgr.schedules["standard"]["full_mode"] == "tablet" and mgr.schedules["night"]["full_mode"] == "tablet"
+    # 0.8.3: every schedule switches to Tablet once; after that, an admin's Set by schedule stays
+    schedules.load(mgr, {"full_083": True, "schedules": {"night": {"name": "Night", "full_mode": "set", "steps": [
+        {"at": "time", "time": "22:00", "saver": 1, "full": 50}]}}})
+    assert mgr.schedules["night"]["full_mode"] == "set"
     entry = await _setup(hass, {"calendars": [], "screensavers": {}})
     mgr = entry.runtime_data
     assert mgr.schedules["standard"]["full_mode"] == "tablet"                           # a new install
@@ -233,3 +234,45 @@ async def test_082_kiosk_tile_admins_only(hass, media, hass_admin_user):
                 walk(x)
     walk(cfg)
     assert tiles and all({"condition": "user", "users": [hass_admin_user.id]} in t["visibility"] for t in tiles)
+
+
+async def test_083_full_mode_admins_only(hass, media, hass_admin_user):
+    from homeassistant.core import Context
+    entry = await _setup(hass, {"calendars": [], "screensavers": {}})
+    mgr = entry.runtime_data
+    mgr.admin_ids = {hass_admin_user.id}
+    other = await hass.auth.async_create_user("Front Desk", group_ids=["system-users"])
+    for domain, service, eid, data in (("select", "select_option", f"select.{M}_full_brightness_mode",
+                                        {"option": "Set by schedule"}),
+                                       ("number", "set_value", f"number.{M}_step_full_brightness", {"value": 90})):
+        try:
+            await hass.services.async_call(domain, service, {"entity_id": eid, **data}, blocking=True,
+                                           context=Context(user_id=other.id))
+            raise AssertionError("not an admin")
+        except Exception as err:  # noqa: BLE001
+            assert "Only an admin" in str(err)
+    assert mgr.schedules["standard"]["full_mode"] == "tablet"
+    dev = _fully(hass)
+    await schedules.async_apply(mgr)
+    await hass.services.async_call("select", "select_option", {"entity_id": f"select.{M}_full_brightness_mode",
+                                   "option": "Set by schedule"}, blocking=True,
+                                   context=Context(user_id=hass_admin_user.id))
+    assert mgr.schedules["standard"]["full_mode"] == "set"
+    assert "turns Adaptive brightness off" in st(hass, f"sensor.{M}_status").state
+    await hass.services.async_call("select", "select_option", {"entity_id": f"select.{M}_full_brightness_mode",
+                                   "option": "Tablet"}, blocking=True, context=Context(user_id=hass_admin_user.id))
+    assert "back on by hand (Settings › Display) on: Lobby Fully" in st(hass, f"sensor.{M}_status").state
+    assert dev.id in mgr.sched_assign
+    # the dashboard: the picker, the Full brightness tile and the warning are for admins only
+    import yaml
+    from custom_components.ha_local_screensaver import accounts
+    from custom_components.ha_local_screensaver.dashboard import yaml_path
+    cfg = yaml.safe_load(open(yaml_path()))
+    accounts._admin_only(cfg, [hass_admin_user.id])
+    edit = next(v for v in cfg["views"] if v["path"] == "management-schedule-edit")
+    cards = [c for s in edit["sections"] for c in s["cards"]]
+    cond = {"condition": "user", "users": [hass_admin_user.id]}
+    for c in cards:
+        if c.get("entity") in (f"select.{M}_full_brightness_mode", f"number.{M}_step_full_brightness") or \
+                "Adaptive brightness off" in str(c.get("content", "")):
+            assert cond in c["visibility"], c

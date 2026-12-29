@@ -77,6 +77,11 @@ def load(mgr, data: dict) -> None:
     if not mgr.schedules:
         mgr.schedules = {k: {"name": v["name"], "full_mode": v["full_mode"], "steps": [dict(s) for s in v["steps"]]}
                          for k, v in DEFAULT_SCHEDULES.items()}
+    if not data.get("full_083"):
+        # 0.8.3, once: every schedule leaves screen brightness to the tablet. Setting it turns Samsung's Adaptive
+        # brightness off for good, so Set by schedule is now an admin's deliberate choice.
+        for v in mgr.schedules.values():
+            v["full_mode"] = TABLET
     mgr.sched_assign = {k: str(v) for k, v in data.get("sched_assign", {}).items()}
     mgr.sched_new = data.get("sched_new", STANDARD)
     mgr.sched_keep = bool(data.get("sched_keep", True))     # 0.8.1 Keep levels in step
@@ -92,7 +97,7 @@ def load(mgr, data: dict) -> None:
 
 def _old_mode(sid: str, sch: dict) -> str:
     """Upgrade to 0.8.2: an unchanged Standard leaves screen brightness to the tablet; every other schedule keeps
-    setting it, as before."""
+    setting it, as before (0.8.3 then switches every schedule to Tablet once)."""
     return TABLET if sid == STANDARD and sch.get("steps") == OLD_STANDARD else SET
 
 
@@ -102,7 +107,7 @@ def full_of(mgr, sid: str) -> bool:
 
 
 def save_data(mgr) -> dict:
-    return {"schedules": mgr.schedules, "sched_assign": mgr.sched_assign, "sched_new": mgr.sched_new,
+    return {"full_083": True, "schedules": mgr.schedules, "sched_assign": mgr.sched_assign, "sched_new": mgr.sched_new,
             "sched_keep": mgr.sched_keep}
 
 

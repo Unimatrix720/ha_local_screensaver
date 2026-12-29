@@ -1,7 +1,7 @@
-# Screensaver dashboard: simple pages + Advanced + Management          Dashboard v7.5
-# For: HA Local Screensaver 0.8.2 (fixed entity IDs: works on every install, named or not)
-#   v7.5: Device Upkeep, Uses Fully Kiosk, the picked device's Fully Kiosk controls, Refresh now, Full
-#         Brightness Mode (Tablet).
+# Screensaver dashboard: simple pages + Advanced + Management          Dashboard v7.6
+# For: HA Local Screensaver 0.8.3 (fixed entity IDs: works on every install, named or not)
+#   v7.6: Full Brightness Mode and Full brightness for admins only, with the Samsung Adaptive
+#         brightness warning.
 #   v7.0: for 0.8.0: entity IDs start with ha_screensaver_; Screensavers and Devices pages (split); Device
 #         Schedules page; check-in per device; tablet -> device wording; Assigned Screensaver.
 #   v6.1: for 0.7.1: admins see and do everything (the built-in dashboard adds the admin conditions).
@@ -6875,7 +6875,9 @@ views:
 
 
         **Full = Tablet:** the schedule leaves screen brightness to the tablet: its own setting, or **Adaptive brightness**
-        (turn that on in the tablet''s Settings › Display when setting it up). Fully''s Screen Brightness is cleared for you.'
+        (turn that on in the tablet''s Settings › Display when setting it up). Fully''s Screen Brightness is cleared for you.
+        Only an admin can switch a schedule to *Set by schedule*: on Samsung tablets that turns Adaptive brightness off until
+        it''s turned on again on the tablet.'
       grid_options:
         columns: full
     - type: markdown
@@ -7402,7 +7404,7 @@ views:
         columns: 12
     - type: tile
       entity: select.ha_screensaver_management_full_brightness_mode
-      name: Full Brightness Mode
+      name: Full Brightness Mode (admins)
       icon: mdi:brightness-7
       hide_state: true
       features_position: bottom
@@ -7414,8 +7416,12 @@ views:
       text_only: true
       grid_options:
         columns: full
-      content: '**Tablet**: steps only set the screensaver level; screen brightness is the tablet''s own (or Adaptive brightness).
-        **Set by schedule**: each step sets both. For the whole schedule.'
+      content: '<!-- admins -->**Tablet** (recommended): steps only set the screensaver level; screen brightness is the tablet''s
+        own, or Adaptive brightness. **Set by schedule**: each step also sets screen brightness.
+
+
+        ⚠️ On Samsung tablets, setting screen brightness turns **Adaptive brightness off**, and switching back to Tablet **won''t
+        turn it back on**: turn it on again on each tablet (Settings › Display).'
     - type: tile
       entity: number.ha_screensaver_management_step_full_brightness
       name: Full brightness

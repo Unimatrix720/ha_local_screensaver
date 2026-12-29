@@ -2,6 +2,12 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.8.3
+- **Every schedule switches to Full Brightness Mode Tablet** on upgrade (once), so the integration no longer sets screen brightness anywhere unless an admin chooses to.
+- **Full Brightness Mode and step Full brightness are admins only** (on the dashboard and when changed any other way by a non-admin). On Samsung tablets, setting screen brightness turns Adaptive brightness off and going back to Tablet doesn't turn it back on; the picker now warns about this, and going back to Tablet lists the tablets that need Adaptive brightness turned on again by hand.
+- After upgrading from 0.8.0–0.8.2: turn Adaptive brightness on once on each scheduled tablet (Settings › Display).
+- Dashboard v7.6.
+
 ## 0.8.2
 - **Device Upkeep** (Devices page): a refresh is Fully's Load start URL plus a reload of the screensaver page. Timed: after each *Refresh every* hours of screensaver time (2 to start with; a touch restarts the count, so it never interrupts anyone), per device with New Devices defaults. **Refresh after HA restart** (on): every device 1 minute after Home Assistant starts, and devices that come online in the next 10 minutes when they do. **Include non-Fully devices** (off): TVs and PCs get their screensaver page reloaded too. **Refresh now** replaces Reload this device. A **Refresh** column in the Devices table shows the setting and the last time.
 - **Uses Fully Kiosk** per device: off for a TV, PC or other screen that never runs Fully: no Fully repair, no schedule ("No Fully (by choice)"), Fully controls hidden.
