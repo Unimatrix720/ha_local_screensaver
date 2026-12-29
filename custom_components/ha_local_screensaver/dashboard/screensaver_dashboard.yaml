@@ -1,5 +1,7 @@
-# Screensaver dashboard: simple pages + Advanced + Management          Dashboard v7.0
-# For: HA Local Screensaver 0.8.0 (fixed entity IDs: works on every install, named or not)
+# Screensaver dashboard: simple pages + Advanced + Management          Dashboard v7.4
+# For: HA Local Screensaver 0.8.1 (fixed entity IDs: works on every install, named or not)
+#   v7.4: Device schedule on Devices; Keep levels in step; one Schedule name box; Remove uses the picked
+#         schedule; Dashboard tile admins only; in-use warnings; status says who; Paired Devices last.
 #   v7.0: for 0.8.0: entity IDs start with ha_screensaver_; Screensavers and Devices pages (split); Device
 #         Schedules page; check-in per device; tablet -> device wording; Assigned Screensaver.
 #   v6.1: for 0.7.1: admins see and do everything (the built-in dashboard adds the admin conditions).
@@ -90,6 +92,17 @@ views:
       heading: Template to edit
       heading_style: title
       icon: mdi:numeric-1-circle
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
+        -%}{%- for k, v in a.items() if ''.ha_screensaver_templates_'' in k -%}{%- if ns.r is none or v.at > ns.r.at -%}{%-
+        set ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set s = (now() - as_datetime(ns.r.at)).total_seconds()
+        | int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60 else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by !=
+        user -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what }}* {{ ago }}). Wait until they''re done, or you
+        may undo each other''s changes.{%- elif ns.r.shared -%}ℹ️ Last change here {{ ago }} (*{{ ns.r.what }}*). If that
+        wasn''t you, someone else signed in as {{ user }} is editing here.{%- endif -%}{%- endif -%}{%- endif -%}'
     - type: markdown
       text_only: true
       content: Pick a template to change, or press **New template** at the top to make one. Tap a tile to change that part,
@@ -339,6 +352,17 @@ views:
       heading: Screensaver to edit
       heading_style: title
       icon: mdi:numeric-1-circle
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
+        -%}{%- for k, v in a.items() if ''.ha_screensaver_editor_'' in k -%}{%- if ns.r is none or v.at > ns.r.at -%}{%- set
+        ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set s = (now() - as_datetime(ns.r.at)).total_seconds() |
+        int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60 else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by != user
+        -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what }}* {{ ago }}). Wait until they''re done, or you may
+        undo each other''s changes.{%- elif ns.r.shared -%}ℹ️ Last change here {{ ago }} (*{{ ns.r.what }}*). If that wasn''t
+        you, someone else signed in as {{ user }} is editing here.{%- endif -%}{%- endif -%}{%- endif -%}'
     - type: markdown
       text_only: true
       content: Pick **Default** to change what every screen starts with, or one screen to change just that one. Tap a tile
@@ -750,10 +774,12 @@ views:
       color: blue
       vertical: true
       hide_state: false
-      tap_action: &id001
+      tap_action:
         action: navigate
         navigation_path: management-devices
-      icon_tap_action: *id001
+      icon_tap_action:
+        action: navigate
+        navigation_path: management-devices
       grid_options:
         columns: 6
         rows: 2
@@ -768,10 +794,12 @@ views:
       color: amber
       vertical: true
       hide_state: false
-      tap_action: &id002
+      tap_action:
         action: navigate
         navigation_path: management-schedules
-      icon_tap_action: *id002
+      icon_tap_action:
+        action: navigate
+        navigation_path: management-schedules
       grid_options:
         columns: 6
         rows: 2
@@ -795,10 +823,6 @@ views:
       grid_options:
         columns: 6
         rows: 2
-      visibility:
-      - condition: state
-        entity: switch.ha_screensaver_dashboard_dashboard
-        state: 'on'
     - type: tile
       entity: sensor.ha_screensaver_management_files
       name: Files
@@ -862,6 +886,17 @@ views:
       heading: Background
       heading_style: title
       icon: mdi:palette
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
+        -%}{%- for k, v in a.items() if ''.ha_screensaver_templates_'' in k -%}{%- if ns.r is none or v.at > ns.r.at -%}{%-
+        set ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set s = (now() - as_datetime(ns.r.at)).total_seconds()
+        | int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60 else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by !=
+        user -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what }}* {{ ago }}). Wait until they''re done, or you
+        may undo each other''s changes.{%- elif ns.r.shared -%}ℹ️ Last change here {{ ago }} (*{{ ns.r.what }}*). If that
+        wasn''t you, someone else signed in as {{ user }} is editing here.{%- endif -%}{%- endif -%}{%- endif -%}'
     - type: markdown
       content: Editing **{{ states('select.ha_screensaver_templates_template') }}**. Go back (←) to **Save** when you're done.
     - type: markdown
@@ -953,6 +988,17 @@ views:
       heading: Text
       heading_style: title
       icon: mdi:format-font
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
+        -%}{%- for k, v in a.items() if ''.ha_screensaver_templates_'' in k -%}{%- if ns.r is none or v.at > ns.r.at -%}{%-
+        set ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set s = (now() - as_datetime(ns.r.at)).total_seconds()
+        | int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60 else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by !=
+        user -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what }}* {{ ago }}). Wait until they''re done, or you
+        may undo each other''s changes.{%- elif ns.r.shared -%}ℹ️ Last change here {{ ago }} (*{{ ns.r.what }}*). If that
+        wasn''t you, someone else signed in as {{ user }} is editing here.{%- endif -%}{%- endif -%}{%- endif -%}'
     - type: markdown
       content: Editing **{{ states('select.ha_screensaver_templates_template') }}**. Go back (←) to **Save** when you're done.
     - type: markdown
@@ -1071,6 +1117,17 @@ views:
       heading: Header & footer
       heading_style: title
       icon: mdi:image-area
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
+        -%}{%- for k, v in a.items() if ''.ha_screensaver_templates_'' in k -%}{%- if ns.r is none or v.at > ns.r.at -%}{%-
+        set ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set s = (now() - as_datetime(ns.r.at)).total_seconds()
+        | int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60 else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by !=
+        user -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what }}* {{ ago }}). Wait until they''re done, or you
+        may undo each other''s changes.{%- elif ns.r.shared -%}ℹ️ Last change here {{ ago }} (*{{ ns.r.what }}*). If that
+        wasn''t you, someone else signed in as {{ user }} is editing here.{%- endif -%}{%- endif -%}{%- endif -%}'
     - type: markdown
       content: Editing **{{ states('select.ha_screensaver_templates_template') }}**. Go back (←) to **Save** when you're done.
     - type: markdown
@@ -1205,6 +1262,17 @@ views:
       heading_style: title
       icon: mdi:card-outline
     - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
+        -%}{%- for k, v in a.items() if ''.ha_screensaver_templates_'' in k -%}{%- if ns.r is none or v.at > ns.r.at -%}{%-
+        set ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set s = (now() - as_datetime(ns.r.at)).total_seconds()
+        | int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60 else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by !=
+        user -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what }}* {{ ago }}). Wait until they''re done, or you
+        may undo each other''s changes.{%- elif ns.r.shared -%}ℹ️ Last change here {{ ago }} (*{{ ns.r.what }}*). If that
+        wasn''t you, someone else signed in as {{ user }} is editing here.{%- endif -%}{%- endif -%}{%- endif -%}'
+    - type: markdown
       content: Editing **{{ states('select.ha_screensaver_templates_template') }}**. Go back (←) to **Save** when you're done.
     - type: markdown
       text_only: true
@@ -1258,6 +1326,17 @@ views:
       heading_style: title
       icon: mdi:eye
     - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
+        -%}{%- for k, v in a.items() if ''.ha_screensaver_templates_'' in k -%}{%- if ns.r is none or v.at > ns.r.at -%}{%-
+        set ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set s = (now() - as_datetime(ns.r.at)).total_seconds()
+        | int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60 else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by !=
+        user -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what }}* {{ ago }}). Wait until they''re done, or you
+        may undo each other''s changes.{%- elif ns.r.shared -%}ℹ️ Last change here {{ ago }} (*{{ ns.r.what }}*). If that
+        wasn''t you, someone else signed in as {{ user }} is editing here.{%- endif -%}{%- endif -%}{%- endif -%}'
+    - type: markdown
       content: Editing **{{ states('select.ha_screensaver_templates_template') }}**. Go back (←) to **Save** when you're done.
     - type: markdown
       text_only: true
@@ -1303,6 +1382,17 @@ views:
       heading_style: title
       icon: mdi:plus-circle
       type: heading
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
+        -%}{%- for k, v in a.items() if ''.ha_screensaver_templates_'' in k -%}{%- if ns.r is none or v.at > ns.r.at -%}{%-
+        set ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set s = (now() - as_datetime(ns.r.at)).total_seconds()
+        | int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60 else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by !=
+        user -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what }}* {{ ago }}). Wait until they''re done, or you
+        may undo each other''s changes.{%- elif ns.r.shared -%}ℹ️ Last change here {{ ago }} (*{{ ns.r.what }}*). If that
+        wasn''t you, someone else signed in as {{ user }} is editing here.{%- endif -%}{%- endif -%}{%- endif -%}'
     - content: Name it, pick how it starts, then press **Save** at the top. **Cancel** goes back without making one.
       text_only: true
       type: markdown
@@ -1392,6 +1482,17 @@ views:
       heading: 1 · Pick a template
       heading_style: title
       icon: mdi:numeric-1-circle
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
+        -%}{%- for k, v in a.items() if ''.ha_screensaver_templates_'' in k -%}{%- if ns.r is none or v.at > ns.r.at -%}{%-
+        set ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set s = (now() - as_datetime(ns.r.at)).total_seconds()
+        | int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60 else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by !=
+        user -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what }}* {{ ago }}). Wait until they''re done, or you
+        may undo each other''s changes.{%- elif ns.r.shared -%}ℹ️ Last change here {{ ago }} (*{{ ns.r.what }}*). If that
+        wasn''t you, someone else signed in as {{ user }} is editing here.{%- endif -%}{%- endif -%}{%- endif -%}'
     - type: markdown
       text_only: true
       content: Pick a template to change, or **New** to make one. Nothing changes on the screens until you press **Save**
@@ -1873,6 +1974,17 @@ views:
       heading_style: title
       icon: mdi:image-multiple
     - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
+        -%}{%- for k, v in a.items() if ''.ha_screensaver_editor_'' in k -%}{%- if ns.r is none or v.at > ns.r.at -%}{%- set
+        ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set s = (now() - as_datetime(ns.r.at)).total_seconds() |
+        int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60 else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by != user
+        -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what }}* {{ ago }}). Wait until they''re done, or you may
+        undo each other''s changes.{%- elif ns.r.shared -%}ℹ️ Last change here {{ ago }} (*{{ ns.r.what }}*). If that wasn''t
+        you, someone else signed in as {{ user }} is editing here.{%- endif -%}{%- endif -%}{%- endif -%}'
+    - type: markdown
       content: Editing **{{ state_attr('sensor.ha_screensaver_editor_status', 'screensaver') }}**{% if is_state('sensor.ha_screensaver_editor_status',
         'Unsaved changes') %} · ⚠️ unsaved changes. Go back (←) to **Save** or **Discard**.{% endif %}
     - type: markdown
@@ -2112,6 +2224,17 @@ views:
       heading: Message
       heading_style: title
       icon: mdi:message-text
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
+        -%}{%- for k, v in a.items() if ''.ha_screensaver_editor_'' in k -%}{%- if ns.r is none or v.at > ns.r.at -%}{%- set
+        ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set s = (now() - as_datetime(ns.r.at)).total_seconds() |
+        int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60 else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by != user
+        -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what }}* {{ ago }}). Wait until they''re done, or you may
+        undo each other''s changes.{%- elif ns.r.shared -%}ℹ️ Last change here {{ ago }} (*{{ ns.r.what }}*). If that wasn''t
+        you, someone else signed in as {{ user }} is editing here.{%- endif -%}{%- endif -%}{%- endif -%}'
     - type: markdown
       content: Editing **{{ state_attr('sensor.ha_screensaver_editor_status', 'screensaver') }}**{% if is_state('sensor.ha_screensaver_editor_status',
         'Unsaved changes') %} · ⚠️ unsaved changes. Go back (←) to **Save** or **Discard**.{% endif %}
@@ -2359,6 +2482,17 @@ views:
       heading_style: title
       icon: mdi:palette
     - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
+        -%}{%- for k, v in a.items() if ''.ha_screensaver_editor_'' in k -%}{%- if ns.r is none or v.at > ns.r.at -%}{%- set
+        ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set s = (now() - as_datetime(ns.r.at)).total_seconds() |
+        int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60 else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by != user
+        -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what }}* {{ ago }}). Wait until they''re done, or you may
+        undo each other''s changes.{%- elif ns.r.shared -%}ℹ️ Last change here {{ ago }} (*{{ ns.r.what }}*). If that wasn''t
+        you, someone else signed in as {{ user }} is editing here.{%- endif -%}{%- endif -%}{%- endif -%}'
+    - type: markdown
       content: Editing **{{ state_attr('sensor.ha_screensaver_editor_status', 'screensaver') }}**{% if is_state('sensor.ha_screensaver_editor_status',
         'Unsaved changes') %} · ⚠️ unsaved changes. Go back (←) to **Save** or **Discard**.{% endif %}
     - type: markdown
@@ -2552,6 +2686,17 @@ views:
       heading_style: title
       icon: mdi:image-area
     - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
+        -%}{%- for k, v in a.items() if ''.ha_screensaver_editor_'' in k -%}{%- if ns.r is none or v.at > ns.r.at -%}{%- set
+        ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set s = (now() - as_datetime(ns.r.at)).total_seconds() |
+        int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60 else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by != user
+        -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what }}* {{ ago }}). Wait until they''re done, or you may
+        undo each other''s changes.{%- elif ns.r.shared -%}ℹ️ Last change here {{ ago }} (*{{ ns.r.what }}*). If that wasn''t
+        you, someone else signed in as {{ user }} is editing here.{%- endif -%}{%- endif -%}{%- endif -%}'
+    - type: markdown
       content: Editing **{{ state_attr('sensor.ha_screensaver_editor_status', 'screensaver') }}**{% if is_state('sensor.ha_screensaver_editor_status',
         'Unsaved changes') %} · ⚠️ unsaved changes. Go back (←) to **Save** or **Discard**.{% endif %}
     - type: markdown
@@ -2688,6 +2833,17 @@ views:
       heading_style: title
       icon: mdi:clock-outline
     - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
+        -%}{%- for k, v in a.items() if ''.ha_screensaver_editor_'' in k -%}{%- if ns.r is none or v.at > ns.r.at -%}{%- set
+        ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set s = (now() - as_datetime(ns.r.at)).total_seconds() |
+        int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60 else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by != user
+        -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what }}* {{ ago }}). Wait until they''re done, or you may
+        undo each other''s changes.{%- elif ns.r.shared -%}ℹ️ Last change here {{ ago }} (*{{ ns.r.what }}*). If that wasn''t
+        you, someone else signed in as {{ user }} is editing here.{%- endif -%}{%- endif -%}{%- endif -%}'
+    - type: markdown
       content: Editing **{{ state_attr('sensor.ha_screensaver_editor_status', 'screensaver') }}**{% if is_state('sensor.ha_screensaver_editor_status',
         'Unsaved changes') %} · ⚠️ unsaved changes. Go back (←) to **Save** or **Discard**.{% endif %}
     - type: markdown
@@ -2797,6 +2953,17 @@ views:
       heading_style: title
       icon: mdi:weather-partly-cloudy
     - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
+        -%}{%- for k, v in a.items() if ''.ha_screensaver_editor_'' in k -%}{%- if ns.r is none or v.at > ns.r.at -%}{%- set
+        ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set s = (now() - as_datetime(ns.r.at)).total_seconds() |
+        int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60 else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by != user
+        -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what }}* {{ ago }}). Wait until they''re done, or you may
+        undo each other''s changes.{%- elif ns.r.shared -%}ℹ️ Last change here {{ ago }} (*{{ ns.r.what }}*). If that wasn''t
+        you, someone else signed in as {{ user }} is editing here.{%- endif -%}{%- endif -%}{%- endif -%}'
+    - type: markdown
       content: Editing **{{ state_attr('sensor.ha_screensaver_editor_status', 'screensaver') }}**{% if is_state('sensor.ha_screensaver_editor_status',
         'Unsaved changes') %} · ⚠️ unsaved changes. Go back (←) to **Save** or **Discard**.{% endif %}
     - type: markdown
@@ -2855,6 +3022,17 @@ views:
       heading: Calendar
       heading_style: title
       icon: mdi:calendar
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
+        -%}{%- for k, v in a.items() if ''.ha_screensaver_editor_'' in k -%}{%- if ns.r is none or v.at > ns.r.at -%}{%- set
+        ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set s = (now() - as_datetime(ns.r.at)).total_seconds() |
+        int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60 else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by != user
+        -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what }}* {{ ago }}). Wait until they''re done, or you may
+        undo each other''s changes.{%- elif ns.r.shared -%}ℹ️ Last change here {{ ago }} (*{{ ns.r.what }}*). If that wasn''t
+        you, someone else signed in as {{ user }} is editing here.{%- endif -%}{%- endif -%}{%- endif -%}'
     - type: markdown
       content: Editing **{{ state_attr('sensor.ha_screensaver_editor_status', 'screensaver') }}**{% if is_state('sensor.ha_screensaver_editor_status',
         'Unsaved changes') %} · ⚠️ unsaved changes. Go back (←) to **Save** or **Discard**.{% endif %}
@@ -2949,6 +3127,17 @@ views:
       heading_style: title
       icon: mdi:shield-star-outline
     - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
+        -%}{%- for k, v in a.items() if ''.ha_screensaver_editor_'' in k -%}{%- if ns.r is none or v.at > ns.r.at -%}{%- set
+        ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set s = (now() - as_datetime(ns.r.at)).total_seconds() |
+        int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60 else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by != user
+        -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what }}* {{ ago }}). Wait until they''re done, or you may
+        undo each other''s changes.{%- elif ns.r.shared -%}ℹ️ Last change here {{ ago }} (*{{ ns.r.what }}*). If that wasn''t
+        you, someone else signed in as {{ user }} is editing here.{%- endif -%}{%- endif -%}{%- endif -%}'
+    - type: markdown
       content: Editing **{{ state_attr('sensor.ha_screensaver_editor_status', 'screensaver') }}**{% if is_state('sensor.ha_screensaver_editor_status',
         'Unsaved changes') %} · ⚠️ unsaved changes. Go back (←) to **Save** or **Discard**.{% endif %}
     - type: markdown
@@ -3027,6 +3216,17 @@ views:
       heading_style: title
       icon: mdi:gesture-tap-button
     - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
+        -%}{%- for k, v in a.items() if ''.ha_screensaver_editor_'' in k -%}{%- if ns.r is none or v.at > ns.r.at -%}{%- set
+        ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set s = (now() - as_datetime(ns.r.at)).total_seconds() |
+        int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60 else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by != user
+        -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what }}* {{ ago }}). Wait until they''re done, or you may
+        undo each other''s changes.{%- elif ns.r.shared -%}ℹ️ Last change here {{ ago }} (*{{ ns.r.what }}*). If that wasn''t
+        you, someone else signed in as {{ user }} is editing here.{%- endif -%}{%- endif -%}{%- endif -%}'
+    - type: markdown
       content: Editing **{{ state_attr('sensor.ha_screensaver_editor_status', 'screensaver') }}**{% if is_state('sensor.ha_screensaver_editor_status',
         'Unsaved changes') %} · ⚠️ unsaved changes. Go back (←) to **Save** or **Discard**.{% endif %}
     - type: heading
@@ -3082,6 +3282,17 @@ views:
       heading: Card Stack
       heading_style: title
       icon: mdi:view-agenda-outline
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
+        -%}{%- for k, v in a.items() if ''.ha_screensaver_editor_'' in k -%}{%- if ns.r is none or v.at > ns.r.at -%}{%- set
+        ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set s = (now() - as_datetime(ns.r.at)).total_seconds() |
+        int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60 else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by != user
+        -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what }}* {{ ago }}). Wait until they''re done, or you may
+        undo each other''s changes.{%- elif ns.r.shared -%}ℹ️ Last change here {{ ago }} (*{{ ns.r.what }}*). If that wasn''t
+        you, someone else signed in as {{ user }} is editing here.{%- endif -%}{%- endif -%}{%- endif -%}'
     - type: markdown
       content: Editing **{{ state_attr('sensor.ha_screensaver_editor_status', 'screensaver') }}**{% if is_state('sensor.ha_screensaver_editor_status',
         'Unsaved changes') %} · ⚠️ unsaved changes. Go back (←) to **Save** or **Discard**.{% endif %}
@@ -3258,7 +3469,7 @@ views:
       features_position: bottom
       features:
       - type: select-options
-      grid_options: &id003
+      grid_options:
         columns: full
     - type: tile
       entity: select.ha_screensaver_editor_card_side
@@ -3268,7 +3479,8 @@ views:
       features_position: bottom
       features:
       - type: select-options
-      grid_options: *id003
+      grid_options:
+        columns: full
     - type: heading
       heading: Card Size
       heading_style: title
@@ -3303,6 +3515,17 @@ views:
       heading: See it
       heading_style: title
       icon: mdi:eye
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
+        -%}{%- for k, v in a.items() if ''.ha_screensaver_editor_'' in k -%}{%- if ns.r is none or v.at > ns.r.at -%}{%- set
+        ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set s = (now() - as_datetime(ns.r.at)).total_seconds() |
+        int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60 else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by != user
+        -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what }}* {{ ago }}). Wait until they''re done, or you may
+        undo each other''s changes.{%- elif ns.r.shared -%}ℹ️ Last change here {{ ago }} (*{{ ns.r.what }}*). If that wasn''t
+        you, someone else signed in as {{ user }} is editing here.{%- endif -%}{%- endif -%}{%- endif -%}'
     - type: markdown
       content: Editing **{{ state_attr('sensor.ha_screensaver_editor_status', 'screensaver') }}**{% if is_state('sensor.ha_screensaver_editor_status',
         'Unsaved changes') %} · ⚠️ unsaved changes. Go back (←) to **Save** or **Discard**.{% endif %}
@@ -3408,6 +3631,17 @@ views:
       - condition: state
         entity: sensor.ha_screensaver_editor_pairing_waiting
         state_not: unavailable
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
+        -%}{%- for k, v in a.items() if ''.ha_screensaver_editor_'' in k -%}{%- if ns.r is none or v.at > ns.r.at -%}{%- set
+        ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set s = (now() - as_datetime(ns.r.at)).total_seconds() |
+        int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60 else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by != user
+        -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what }}* {{ ago }}). Wait until they''re done, or you may
+        undo each other''s changes.{%- elif ns.r.shared -%}ℹ️ Last change here {{ ago }} (*{{ ns.r.what }}*). If that wasn''t
+        you, someone else signed in as {{ user }} is editing here.{%- endif -%}{%- endif -%}{%- endif -%}'
     - type: markdown
       text_only: true
       content: 'Open the screensaver on the new tablet: it shows a 6-digit code. Type that code, a name for the tablet and
@@ -3520,6 +3754,17 @@ views:
       icon: mdi:plus-circle
     - type: markdown
       text_only: true
+      grid_options:
+        columns: full
+      content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
+        -%}{%- for k, v in a.items() if ''.ha_screensaver_editor_'' in k -%}{%- if ns.r is none or v.at > ns.r.at -%}{%- set
+        ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set s = (now() - as_datetime(ns.r.at)).total_seconds() |
+        int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60 else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by != user
+        -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what }}* {{ ago }}). Wait until they''re done, or you may
+        undo each other''s changes.{%- elif ns.r.shared -%}ℹ️ Last change here {{ ago }} (*{{ ns.r.what }}*). If that wasn''t
+        you, someone else signed in as {{ user }} is editing here.{%- endif -%}{%- endif -%}{%- endif -%}'
+    - type: markdown
+      text_only: true
       content: Name it, pick how it starts, then press **Save** at the top. **Cancel** goes back without making one.
     - type: entities
       show_header_toggle: false
@@ -3607,6 +3852,17 @@ views:
       heading: 1 · Pick a screensaver
       heading_style: title
       icon: mdi:numeric-1-circle
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
+        -%}{%- for k, v in a.items() if ''.ha_screensaver_editor_'' in k -%}{%- if ns.r is none or v.at > ns.r.at -%}{%- set
+        ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set s = (now() - as_datetime(ns.r.at)).total_seconds() |
+        int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60 else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by != user
+        -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what }}* {{ ago }}). Wait until they''re done, or you may
+        undo each other''s changes.{%- elif ns.r.shared -%}ℹ️ Last change here {{ ago }} (*{{ ns.r.what }}*). If that wasn''t
+        you, someone else signed in as {{ user }} is editing here.{%- endif -%}{%- endif -%}{%- endif -%}'
     - type: markdown
       text_only: true
       content: Pick **Default** to change what every screen starts with, or one screen to change just that one. Make your
@@ -5032,10 +5288,23 @@ views:
       heading_style: title
       icon: mdi:calendar-multiple
     - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
+        -%}{%- for k, v in a.items() if k in [''button.ha_screensaver_management_add_online_calendar'',''button.ha_screensaver_management_remove_online_calendar'',''select.ha_screensaver_management_calendar_add'',''select.ha_screensaver_management_calendar_remove'',''select.ha_screensaver_management_online_calendar'',''text.ha_screensaver_management_online_calendar_link'',''text.ha_screensaver_management_online_calendar_name'']
+        -%}{%- if ns.r is none or v.at > ns.r.at -%}{%- set ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set
+        s = (now() - as_datetime(ns.r.at)).total_seconds() | int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60
+        else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by != user -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what
+        }}* {{ ago }}). Wait until they''re done, or you may undo each other''s changes.{%- elif ns.r.shared -%}ℹ️ Last change
+        here {{ ago }} (*{{ ns.r.what }}*). If that wasn''t you, someone else signed in as {{ user }} is editing here.{%-
+        endif -%}{%- endif -%}{%- endif -%}'
+    - type: markdown
       content: '{% set s = states(''sensor.ha_screensaver_management_status'') %}{% set at = state_attr(''sensor.ha_screensaver_management_status'',
         ''at'') %}{% set age = (now() - as_datetime(at)).total_seconds() if at else 9999 %}{% if state_attr(''sensor.ha_screensaver_management_status'',
-        ''page'') == ''calendars'' and age < 300 %}ℹ️ {{ s }}{% else %}Changes here apply right away. Back (←) to Management.{%
-        endif %}'
+        ''page'') == ''calendars'' and age < 300 %}ℹ️ {{ (state_attr(''sensor.ha_screensaver_management_status'', ''by'')
+        ~ '': '') if state_attr(''sensor.ha_screensaver_management_status'', ''by'') }}{{ s }}{% else %}Changes here apply
+        right away. Back (←) to Management.{% endif %}'
     - type: markdown
       content: '{% set c = state_attr(''sensor.ha_screensaver_management_calendars'', ''calendars'') or [] %}{% if c %}**In
         use ({{ c | count }}):**
@@ -5183,10 +5452,23 @@ views:
       heading_style: title
       icon: mdi:shield-home
     - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
+        -%}{%- for k, v in a.items() if k in [''select.ha_screensaver_management_alarm_mode'',''select.ha_screensaver_management_alarm_mode_icon'',''select.ha_screensaver_management_alarm_panel'']
+        -%}{%- if ns.r is none or v.at > ns.r.at -%}{%- set ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set
+        s = (now() - as_datetime(ns.r.at)).total_seconds() | int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60
+        else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by != user -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what
+        }}* {{ ago }}). Wait until they''re done, or you may undo each other''s changes.{%- elif ns.r.shared -%}ℹ️ Last change
+        here {{ ago }} (*{{ ns.r.what }}*). If that wasn''t you, someone else signed in as {{ user }} is editing here.{%-
+        endif -%}{%- endif -%}{%- endif -%}'
+    - type: markdown
       content: '{% set s = states(''sensor.ha_screensaver_management_status'') %}{% set at = state_attr(''sensor.ha_screensaver_management_status'',
         ''at'') %}{% set age = (now() - as_datetime(at)).total_seconds() if at else 9999 %}{% if state_attr(''sensor.ha_screensaver_management_status'',
-        ''page'') == ''alarm'' and age < 300 %}ℹ️ {{ s }}{% else %}Changes here apply right away. Back (←) to Management.{%
-        endif %}'
+        ''page'') == ''alarm'' and age < 300 %}ℹ️ {{ (state_attr(''sensor.ha_screensaver_management_status'', ''by'') ~ '':
+        '') if state_attr(''sensor.ha_screensaver_management_status'', ''by'') }}{{ s }}{% else %}Changes here apply right
+        away. Back (←) to Management.{% endif %}'
     - type: markdown
       text_only: true
       content: The alarm panel for the whole install. **None** hides the alarm icon on every screen. Each screensaver decides
@@ -5244,10 +5526,23 @@ views:
       heading_style: title
       icon: mdi:folder-image
     - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
+        -%}{%- for k, v in a.items() if k in [''button.ha_screensaver_management_photo_cache_rebuild'',''button.ha_screensaver_management_photo_rescan'',''button.ha_screensaver_management_photo_size_apply'',''select.ha_screensaver_management_photo_size'',''switch.ha_screensaver_management_nightly_rescan'',''switch.ha_screensaver_management_photo_size_confirm'',''text.ha_screensaver_management_photo_library'',''time.ha_screensaver_management_nightly_rescan_time'']
+        -%}{%- if ns.r is none or v.at > ns.r.at -%}{%- set ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set
+        s = (now() - as_datetime(ns.r.at)).total_seconds() | int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60
+        else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by != user -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what
+        }}* {{ ago }}). Wait until they''re done, or you may undo each other''s changes.{%- elif ns.r.shared -%}ℹ️ Last change
+        here {{ ago }} (*{{ ns.r.what }}*). If that wasn''t you, someone else signed in as {{ user }} is editing here.{%-
+        endif -%}{%- endif -%}{%- endif -%}'
+    - type: markdown
       content: '{% set s = states(''sensor.ha_screensaver_management_status'') %}{% set at = state_attr(''sensor.ha_screensaver_management_status'',
         ''at'') %}{% set age = (now() - as_datetime(at)).total_seconds() if at else 9999 %}{% if state_attr(''sensor.ha_screensaver_management_status'',
-        ''page'') == ''photos'' and age < 300 %}ℹ️ {{ s }}{% else %}Changes here apply right away. Back (←) to Management.{%
-        endif %}'
+        ''page'') == ''photos'' and age < 300 %}ℹ️ {{ (state_attr(''sensor.ha_screensaver_management_status'', ''by'') ~ '':
+        '') if state_attr(''sensor.ha_screensaver_management_status'', ''by'') }}{{ s }}{% else %}Changes here apply right
+        away. Back (←) to Management.{% endif %}'
     - type: markdown
       content: '{% set f = state_attr(''sensor.ha_screensaver_management_photo_folders'', ''folders'') or {} %}{% set u =
         state_attr(''sensor.ha_screensaver_management_photo_folders'', ''unreadable'') or [] %}**Library:** {{ state_attr(''sensor.ha_screensaver_management_photo_folders'',
@@ -5418,10 +5713,23 @@ views:
       heading_style: title
       icon: mdi:lock
     - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
+        -%}{%- for k, v in a.items() if k in [''button.ha_screensaver_management_access_mode_apply'',''button.ha_screensaver_management_change_screensaver_user_password'',''button.ha_screensaver_management_pair_device'',''button.ha_screensaver_management_pairing_clear_requests'',''button.ha_screensaver_management_pairing_deny'',''select.ha_screensaver_management_access_mode'',''select.ha_screensaver_management_pairing_request'',''select.ha_screensaver_management_pairing_screensaver'',''switch.ha_screensaver_management_access_mode_confirm'',''text.ha_screensaver_management_pairing_code'',''text.ha_screensaver_management_pairing_device_name'']
+        -%}{%- if ns.r is none or v.at > ns.r.at -%}{%- set ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set
+        s = (now() - as_datetime(ns.r.at)).total_seconds() | int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60
+        else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by != user -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what
+        }}* {{ ago }}). Wait until they''re done, or you may undo each other''s changes.{%- elif ns.r.shared -%}ℹ️ Last change
+        here {{ ago }} (*{{ ns.r.what }}*). If that wasn''t you, someone else signed in as {{ user }} is editing here.{%-
+        endif -%}{%- endif -%}{%- endif -%}'
+    - type: markdown
       content: '{% set s = states(''sensor.ha_screensaver_management_status'') %}{% set at = state_attr(''sensor.ha_screensaver_management_status'',
         ''at'') %}{% set age = (now() - as_datetime(at)).total_seconds() if at else 9999 %}{% if state_attr(''sensor.ha_screensaver_management_status'',
-        ''page'') == ''access'' and age < 300 %}ℹ️ {{ s }}{% else %}Changes here apply right away. Back (←) to Management.{%
-        endif %}'
+        ''page'') == ''access'' and age < 300 %}ℹ️ {{ (state_attr(''sensor.ha_screensaver_management_status'', ''by'') ~ '':
+        '') if state_attr(''sensor.ha_screensaver_management_status'', ''by'') }}{{ s }}{% else %}Changes here apply right
+        away. Back (←) to Management.{% endif %}'
     - type: markdown
       text_only: true
       content: '**Open**: any device on the home network shows the screensaver. **Pairing**: each device asks once and you
@@ -5576,29 +5884,6 @@ views:
   - type: grid
     cards:
     - type: heading
-      heading: Paired Devices
-      heading_style: title
-      icon: mdi:tablet
-    - type: markdown
-      content: '{% set t = state_attr(''sensor.ha_screensaver_management_devices'', ''tablets'') or [] %}{% if t %}| Device
-        | Address | Assigned Screensaver | Last seen |
-
-        |:--|:--|:--|:--|
-
-        {% for r in t %}| {{ r.name }} | {{ r.address or ''—'' }} | {{ r.screensaver }} | {% if r.showing %}now{% elif r.last_seen
-        %}{{ relative_time(as_datetime(r.last_seen)) }} ago{% else %}never{% endif %} |
-
-        {% endfor %}{% else %}No paired devices yet.{% endif %}'
-    - type: markdown
-      text_only: true
-      content: Each device's settings (assigned screensaver, check-in, remove) are on **Devices**.
-    visibility:
-    - condition: state
-      entity: select.ha_screensaver_management_access_mode
-      state: Pairing
-  - type: grid
-    cards:
-    - type: heading
       heading: Pair a Device
       heading_style: title
       icon: mdi:link-variant-plus
@@ -5683,12 +5968,16 @@ views:
       icon: mdi:form-textbox-password
       color: indigo
       hide_state: true
-      tap_action: &id004
+      tap_action:
         action: perform-action
         perform_action: button.press
         target:
           entity_id: button.ha_screensaver_management_change_screensaver_user_password
-      icon_tap_action: *id004
+      icon_tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.ha_screensaver_management_change_screensaver_user_password
       grid_options:
         columns: full
     - type: markdown
@@ -5698,6 +5987,29 @@ views:
 
         Works once, until {{ as_timestamp(u) | timestamp_custom(''%-I:%M %p'') }}.{% else %}The link works once and only for
         5 minutes.{% endif %}'
+  - type: grid
+    cards:
+    - type: heading
+      heading: Paired Devices
+      heading_style: title
+      icon: mdi:tablet
+    - type: markdown
+      content: '{% set t = state_attr(''sensor.ha_screensaver_management_devices'', ''tablets'') or [] %}{% if t %}| Device
+        | Address | Assigned Screensaver | Last seen |
+
+        |:--|:--|:--|:--|
+
+        {% for r in t %}| {{ r.name }} | {{ r.address or ''—'' }} | {{ r.screensaver }} | {% if r.showing %}now{% elif r.last_seen
+        %}{{ relative_time(as_datetime(r.last_seen)) }} ago{% else %}never{% endif %} |
+
+        {% endfor %}{% else %}No paired devices yet.{% endif %}'
+    - type: markdown
+      text_only: true
+      content: Each device's settings (assigned screensaver, check-in, remove) are on **Devices**.
+    visibility:
+    - condition: state
+      entity: select.ha_screensaver_management_access_mode
+      state: Pairing
 - title: Screensavers
   path: management-screens
   icon: mdi:monitor-dashboard
@@ -5712,10 +6024,23 @@ views:
       heading_style: title
       icon: mdi:monitor-dashboard
     - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
+        -%}{%- for k, v in a.items() if k in [''button.ha_screensaver_editor_create_screensaver'',''button.ha_screensaver_management_page_reload'',''button.ha_screensaver_management_photo_next'',''button.ha_screensaver_management_remove_screensaver'',''button.ha_screensaver_management_rename_screensaver'',''number.ha_screensaver_management_device_check_in_alert_after'',''select.ha_screensaver_management_access_mode'',''select.ha_screensaver_management_check_in_screensaver'',''select.ha_screensaver_management_remove_screensaver'',''select.ha_screensaver_management_rename_screensaver'',''select.ha_screensaver_management_screens'',''switch.ha_screensaver_management_device_check_in_alerts'',''switch.ha_screensaver_management_remove_confirm'',''text.ha_screensaver_management_rename_to'']
+        -%}{%- if ns.r is none or v.at > ns.r.at -%}{%- set ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set
+        s = (now() - as_datetime(ns.r.at)).total_seconds() | int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60
+        else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by != user -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what
+        }}* {{ ago }}). Wait until they''re done, or you may undo each other''s changes.{%- elif ns.r.shared -%}ℹ️ Last change
+        here {{ ago }} (*{{ ns.r.what }}*). If that wasn''t you, someone else signed in as {{ user }} is editing here.{%-
+        endif -%}{%- endif -%}{%- endif -%}'
+    - type: markdown
       content: '{% set s = states(''sensor.ha_screensaver_management_status'') %}{% set at = state_attr(''sensor.ha_screensaver_management_status'',
         ''at'') %}{% set age = (now() - as_datetime(at)).total_seconds() if at else 9999 %}{% if state_attr(''sensor.ha_screensaver_management_status'',
-        ''page'') == ''screens'' and age < 300 %}ℹ️ {{ s }}{% else %}Changes here apply right away. Back (←) to Management.{%
-        endif %}'
+        ''page'') == ''screens'' and age < 300 %}ℹ️ {{ (state_attr(''sensor.ha_screensaver_management_status'', ''by'') ~
+        '': '') if state_attr(''sensor.ha_screensaver_management_status'', ''by'') }}{{ s }}{% else %}Changes here apply right
+        away. Back (←) to Management.{% endif %}'
     - type: markdown
       content: '{% set s = state_attr(''sensor.ha_screensaver_management_screensavers'', ''screensavers'') or [] %}| Screensaver
         | Devices |
@@ -5928,7 +6253,7 @@ views:
         entity: switch.ha_screensaver_dashboard_remove_screensaver
         state: 'on'
   - type: grid
-    visibility: &id006
+    visibility:
     - condition: state
       entity: select.ha_screensaver_management_access_mode
       state: Open
@@ -5986,42 +6311,83 @@ views:
       heading: Devices
       heading_style: title
       icon: mdi:tablet-cellphone
+      grid_options:
+        columns: full
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
+        -%}{%- for k, v in a.items() if k in [''button.ha_screensaver_management_reload_device'',''button.ha_screensaver_management_remove_device'',''number.ha_screensaver_management_device_check_in_alert_after'',''number.ha_screensaver_management_new_device_check_in_alert_after'',''select.ha_screensaver_management_access_mode'',''select.ha_screensaver_management_device'',''select.ha_screensaver_management_device_assigned_screensaver'',''select.ha_screensaver_management_device_schedule'',''select.ha_screensaver_management_schedule_for_new_devices'',''switch.ha_screensaver_management_device_check_in_alerts'',''switch.ha_screensaver_management_new_device_check_in_alerts'']
+        -%}{%- if ns.r is none or v.at > ns.r.at -%}{%- set ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set
+        s = (now() - as_datetime(ns.r.at)).total_seconds() | int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60
+        else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by != user -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what
+        }}* {{ ago }}). Wait until they''re done, or you may undo each other''s changes.{%- elif ns.r.shared -%}ℹ️ Last change
+        here {{ ago }} (*{{ ns.r.what }}*). If that wasn''t you, someone else signed in as {{ user }} is editing here.{%-
+        endif -%}{%- endif -%}{%- endif -%}'
     - type: markdown
       content: '{% set s = states(''sensor.ha_screensaver_management_status'') %}{% set at = state_attr(''sensor.ha_screensaver_management_status'',
         ''at'') %}{% set age = (now() - as_datetime(at)).total_seconds() if at else 9999 %}{% if state_attr(''sensor.ha_screensaver_management_status'',
-        ''page'') == ''devices'' and age < 300 %}ℹ️ {{ s }}{% else %}Changes here apply right away. Back (←) to Management.{%
-        endif %}'
+        ''page'') == ''devices'' and age < 300 %}ℹ️ {{ (state_attr(''sensor.ha_screensaver_management_status'', ''by'') ~
+        '': '') if state_attr(''sensor.ha_screensaver_management_status'', ''by'') }}{{ s }}{% else %}Changes here apply right
+        away. Back (←) to Management.{% endif %}'
+      grid_options:
+        columns: full
     - type: markdown
       content: '{% set t = state_attr(''sensor.ha_screensaver_management_devices'', ''tablets'') or [] %}{{ t | count }} devices
         · {{ t | selectattr(''late'') | list | count }} late · {{ t | rejectattr(''checkin'') | list | count }} not checked'
-      visibility: &id005
+      visibility:
       - condition: state
         entity: select.ha_screensaver_management_access_mode
         state: Pairing
+      grid_options:
+        columns: full
     - type: markdown
-      content: '{% set t = state_attr(''sensor.ha_screensaver_management_devices'', ''tablets'') or [] %}{% if t %}| Device
-        | Address | Assigned Screensaver | Last check-in | Check-in | Schedule |
+      content: '{% set ns = namespace(rows=[]) %}{% for r in state_attr(''sensor.ha_screensaver_management_devices'', ''tablets'')
+        or [] %}{% set gone = ((now() - as_datetime(r.last_seen)).total_seconds() / 60) | int if r.last_seen else 0 %}{% set
+        ns.rows = ns.rows + [dict(r, over=(gone - (r.alert_after | int(30))))] %}{% endfor %}{% set rows = ns.rows | sort(attribute=''name'')
+        | sort(attribute=''late'', reverse=true) %}{% if rows %}| Device | Address | Assigned Screensaver | Last check-in
+        | Check-in | Alert after | Schedule |
 
-        |:--|:--|:--|:--|:--|:--|
+        |:--|:--|:--|:--|:--|--:|:--|
 
-        {% for r in t %}| {{ r.name }} | {{ r.address or ''—'' }} | {{ r.screensaver }} | {% if r.showing %}now{% elif r.last_seen
-        %}{{ relative_time(as_datetime(r.last_seen)) }} ago{% else %}never{% endif %} | {% if not r.checkin %}🔕 not checked{%
-        elif r.late %}⚠️ late{% else %}✅{% endif %} | {{ r.schedule }} |
+        {% for r in rows %}| {{ r.name }} | {{ r.address or ''—'' }} | {{ r.screensaver }} | {% if r.showing %}now{% elif
+        r.last_seen %}{{ relative_time(as_datetime(r.last_seen)) }} ago{% else %}never{% endif %} | {% if not r.checkin %}🔕
+        Off{% elif r.late %}⚠️ **Late {% if r.over >= 120 %}{{ (r.over / 60) | round(0) | int }} h{% else %}{{ [r.over, 1]
+        | max }} min{% endif %}**{% else %}✅ OK{% endif %} | {{ r.alert_after }} min | {{ r.schedule }} |
 
         {% endfor %}{% else %}No paired devices yet. Pair them on **Access & Pairing**.{% endif %}'
-      visibility: *id005
+      visibility:
+      - condition: state
+        entity: select.ha_screensaver_management_access_mode
+        state: Pairing
+      grid_options:
+        columns: full
     - type: markdown
       text_only: true
-      content: 'Late devices are also in Settings › Repairs. *Not schedulable*: no Fully Kiosk Browser device matched (for
-        example a PC in a browser).'
-      visibility: *id005
+      content: 'Late devices first, then A–Z. Late devices are also in Settings › Repairs. *Not schedulable*: no Fully Kiosk
+        Browser device matched (for example a PC in a browser).'
+      visibility:
+      - condition: state
+        entity: select.ha_screensaver_management_access_mode
+        state: Pairing
+      grid_options:
+        columns: full
     - type: markdown
       text_only: true
       content: '**Open mode:** screens aren''t paired, so there are no device entries. Check-in is set per screensaver on
         **Screensavers**; brightness schedules use the Fully Kiosk devices on **Device Schedules**.'
-      visibility: *id006
+      visibility:
+      - condition: state
+        entity: select.ha_screensaver_management_access_mode
+        state: Open
+      grid_options:
+        columns: full
   - type: grid
-    visibility: *id005
+    visibility:
+    - condition: state
+      entity: select.ha_screensaver_management_access_mode
+      state: Pairing
     cards:
     - type: heading
       heading: Device
@@ -6047,6 +6413,21 @@ views:
       - type: select-options
       grid_options:
         columns: full
+    - type: tile
+      entity: select.ha_screensaver_management_device_schedule
+      name: Schedule
+      icon: mdi:brightness-auto
+      hide_state: true
+      features_position: bottom
+      features:
+      - type: select-options
+      grid_options:
+        columns: full
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: 'The same setting as on **Device Schedules**. *Not schedulable*: no Fully Kiosk Browser device matched to it.'
     - type: tile
       entity: switch.ha_screensaver_management_device_check_in_alerts
       name: Check-in alerts
@@ -6074,12 +6455,16 @@ views:
       icon: mdi:reload
       color: blue
       hide_state: true
-      tap_action: &id007
+      tap_action:
         action: perform-action
         perform_action: button.press
         target:
           entity_id: button.ha_screensaver_management_reload_device
-      icon_tap_action: *id007
+      icon_tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.ha_screensaver_management_reload_device
       grid_options:
         columns: 6
     - type: tile
@@ -6088,14 +6473,19 @@ views:
       icon: mdi:brightness-auto
       color: amber
       hide_state: true
-      tap_action: &id008
+      tap_action:
         action: navigate
         navigation_path: management-schedules
-      icon_tap_action: *id008
+      icon_tap_action:
+        action: navigate
+        navigation_path: management-schedules
       grid_options:
         columns: 6
   - type: grid
-    visibility: *id005
+    visibility:
+    - condition: state
+      entity: select.ha_screensaver_management_access_mode
+      state: Pairing
     cards:
     - type: heading
       heading: New Devices
@@ -6156,14 +6546,20 @@ views:
       icon: mdi:link-off
       color: red
       hide_state: true
-      tap_action: &id009
+      tap_action:
         action: perform-action
         perform_action: button.press
         target:
           entity_id: button.ha_screensaver_management_remove_device
         confirmation:
           text: Remove this device? Its entry is deleted and it asks to pair again next time it opens.
-      icon_tap_action: *id009
+      icon_tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.ha_screensaver_management_remove_device
+        confirmation:
+          text: Remove this device? Its entry is deleted and it asks to pair again next time it opens.
       grid_options:
         columns: full
       visibility:
@@ -6183,18 +6579,133 @@ views:
       heading: Devices
       heading_style: title
       icon: mdi:tablet-cellphone
+      grid_options:
+        columns: full
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
+        -%}{%- for k, v in a.items() if k in [''button.ha_screensaver_management_add_schedule'',''button.ha_screensaver_management_add_step'',''button.ha_screensaver_management_assign'',''button.ha_screensaver_management_move_all'',''button.ha_screensaver_management_remove_schedule'',''button.ha_screensaver_management_remove_step'',''button.ha_screensaver_management_rename_schedule'',''button.ha_screensaver_management_send_levels_now'',''number.ha_screensaver_management_step_full_brightness'',''number.ha_screensaver_management_step_minutes_before_or_after'',''number.ha_screensaver_management_step_screensaver_brightness'',''select.ha_screensaver_management_assign_schedule'',''select.ha_screensaver_management_move_from_schedule'',''select.ha_screensaver_management_move_to_schedule'',''select.ha_screensaver_management_schedule'',''select.ha_screensaver_management_schedule_devices'',''select.ha_screensaver_management_schedule_for_new_devices'',''select.ha_screensaver_management_schedule_step'',''select.ha_screensaver_management_step_time'',''switch.ha_screensaver_management_keep_levels_in_step'',''switch.ha_screensaver_management_schedule_remove_confirm'',''text.ha_screensaver_management_schedule_name'',''time.ha_screensaver_management_step_clock_time'']
+        -%}{%- if ns.r is none or v.at > ns.r.at -%}{%- set ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set
+        s = (now() - as_datetime(ns.r.at)).total_seconds() | int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60
+        else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by != user -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what
+        }}* {{ ago }}). Wait until they''re done, or you may undo each other''s changes.{%- elif ns.r.shared -%}ℹ️ Last change
+        here {{ ago }} (*{{ ns.r.what }}*). If that wasn''t you, someone else signed in as {{ user }} is editing here.{%-
+        endif -%}{%- endif -%}{%- endif -%}'
     - type: markdown
       content: '{% set s = states(''sensor.ha_screensaver_management_status'') %}{% set at = state_attr(''sensor.ha_screensaver_management_status'',
         ''at'') %}{% set age = (now() - as_datetime(at)).total_seconds() if at else 9999 %}{% if state_attr(''sensor.ha_screensaver_management_status'',
-        ''page'') == ''schedules'' and age < 300 %}ℹ️ {{ s }}{% else %}Changes here apply right away. Back (←) to Management.{%
-        endif %}'
+        ''page'') == ''schedules'' and age < 300 %}ℹ️ {{ (state_attr(''sensor.ha_screensaver_management_status'', ''by'')
+        ~ '': '') if state_attr(''sensor.ha_screensaver_management_status'', ''by'') }}{{ s }}{% else %}Changes here apply
+        right away. Back (←) to Management.{% endif %}'
+      grid_options:
+        columns: full
     - type: markdown
       content: '**Schedules need Fully Kiosk Browser.** A device can only be put on a schedule if it runs Fully Kiosk and
         is set up in Home Assistant''s **Fully Kiosk Browser** integration. Other devices (for example a PC in a browser)
         show *Not schedulable*.'
+      grid_options:
+        columns: full
+    - type: markdown
+      text_only: true
+      content: Pick a device (or every device assigned a screensaver), pick a schedule, then **Assign**. Pick the schedule
+        for new devices, and send the current levels for all schedules to the devices.
+      grid_options:
+        rows: auto
+        columns: full
+    - type: vertical-stack
+      grid_options:
+        columns: 15
+      cards:
+      - type: tile
+        grid_options:
+          columns: full
+        entity: select.ha_screensaver_management_schedule_devices
+        name: Device
+        icon: mdi:tablet-cellphone
+        hide_state: true
+        vertical: false
+        features:
+        - type: select-options
+        features_position: inline
+      - type: tile
+        grid_options:
+          columns: full
+        entity: select.ha_screensaver_management_assign_schedule
+        name: Schedule
+        icon: mdi:brightness-auto
+        hide_state: true
+        vertical: false
+        features:
+        - type: select-options
+        features_position: inline
+      - type: tile
+        entity: button.ha_screensaver_management_assign
+        name: Assign
+        icon: mdi:check-bold
+        color: green
+        hide_state: true
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.ha_screensaver_management_assign
+        icon_tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.ha_screensaver_management_assign
+        grid_options:
+          columns: full
+    - type: vertical-stack
+      grid_options:
+        columns: 9
+      cards:
+      - type: tile
+        entity: select.ha_screensaver_management_schedule_for_new_devices
+        name: Schedule for new devices
+        icon: mdi:plus-circle-outline
+        hide_state: true
+        features_position: bottom
+        features:
+        - type: select-options
+        grid_options:
+          columns: full
+      - type: tile
+        entity: button.ha_screensaver_management_send_levels_now
+        name: Send levels now
+        icon: mdi:send
+        color: blue-grey
+        hide_state: true
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.ha_screensaver_management_send_levels_now
+        icon_tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.ha_screensaver_management_send_levels_now
+        grid_options:
+          columns: full
+      - type: tile
+        entity: switch.ha_screensaver_management_keep_levels_in_step
+        name: Keep levels in step
+        icon: mdi:sync
+        hide_state: false
+        features_position: inline
+        features:
+        - type: toggle
+        grid_options:
+          columns: full
     - type: markdown
       content: '{% if not state_attr(''sensor.ha_screensaver_management_device_schedules'', ''fully_set_up'') %}⚠️ The **Fully
         Kiosk Browser** integration isn''t set up on this Home Assistant yet.{% endif %}'
+      grid_options:
+        columns: full
+      text_only: true
     - type: markdown
       content: '{% set t = state_attr(''sensor.ha_screensaver_management_device_schedules'', ''devices'') or [] %}{% if t
         %}| Device | Schedule | Saver | Full | |
@@ -6202,182 +6713,25 @@ views:
         |:--|:--|--:|--:|:--|
 
         {% for r in t %}| {{ r.name }} | {{ r.schedule if r.schedulable else ''Not schedulable'' }} | {{ r.saver if r.saver
-        is not none else ''—'' }} | {{ r.full if r.full is not none else ''—'' }} | {{ {''showing'': ''🟢 showing'', ''in use'':
-        ''in use'', ''unreachable'': ''⚠️ unreachable'', ''no Fully Kiosk'': ''no Fully Kiosk''}.get(r.status, r.status) }}
-        |
+        is not none else ''—'' }} | {{ r.full if r.full is not none else ''—'' }}{{ '' ⏳'' if r.levels == ''sending'' }}{{
+        '' ⚠️ didn’t stick'' if r.levels == ''stuck'' }} | {{ {''showing'': ''🟢 showing'', ''in use'': ''in use'', ''unreachable'':
+        ''⚠️ unreachable'', ''no Fully Kiosk'': ''no Fully Kiosk''}.get(r.status, r.status) }} |
 
         {% endfor %}{% else %}No Fully Kiosk devices yet.{% endif %}'
+      grid_options:
+        columns: full
     - type: markdown
       text_only: true
       content: 'Saver / Full: the levels sent to the device (0–255). Devices showing the screensaver dim right away; devices
-        in use change when their screensaver starts. **None**: hands off, Fully keeps its own levels.'
-    - type: heading
-      heading: Put Devices on a Schedule
-      heading_style: title
-      icon: mdi:swap-horizontal
-    - type: markdown
-      text_only: true
-      content: Pick a device (or every device assigned a screensaver), pick a schedule, then **Assign**.
-    - type: tile
-      entity: select.ha_screensaver_management_schedule_devices
-      name: Devices
-      icon: mdi:tablet-cellphone
-      hide_state: true
-      features_position: bottom
-      features:
-      - type: select-options
-      grid_options:
-        columns: full
-    - type: tile
-      entity: select.ha_screensaver_management_assign_schedule
-      name: Schedule
-      icon: mdi:brightness-auto
-      hide_state: true
-      features_position: bottom
-      features:
-      - type: select-options
-      grid_options:
-        columns: full
-    - type: tile
-      entity: button.ha_screensaver_management_assign
-      name: Assign
-      icon: mdi:check-bold
-      color: green
-      hide_state: true
-      tap_action: &id010
-        action: perform-action
-        perform_action: button.press
-        target:
-          entity_id: button.ha_screensaver_management_assign
-      icon_tap_action: *id010
-      grid_options:
-        columns: full
-  - type: grid
-    cards:
-    - type: heading
-      heading: Edit a Schedule
-      heading_style: title
-      icon: mdi:pencil
-    - type: markdown
-      text_only: true
-      content: 'As many steps as you need (1–24). Pick a step to change it. One step = the same levels all day. There''s no
-        screen-off: a touch always wakes the screen.'
-    - type: tile
-      entity: select.ha_screensaver_management_schedule
-      name: Schedule
-      icon: mdi:brightness-auto
-      hide_state: true
-      features_position: bottom
-      features:
-      - type: select-options
-      grid_options:
-        columns: full
-    - type: markdown
-      content: '{% set s = state_attr(''sensor.ha_screensaver_management_device_schedules'', ''steps'') or [] %}| # | Time
-        | Today | Saver | Full |
+        in use change when their screensaver starts. **None**: hands off, Fully keeps its own levels.
 
-        |:--|:--|:--|--:|--:|
 
-        {% for r in s %}| {{ ''▶ '' if r.running }}{{ r.n }} | {{ r.label }} | {{ r.today }} | {{ r.saver }} | {{ r.full }}
-        |
-
-        {% endfor %}
-
-        ▶ **Now:** {{ state_attr(''sensor.ha_screensaver_management_device_schedules'', ''now'') }} · next: {{ state_attr(''sensor.ha_screensaver_management_device_schedules'',
-        ''next'') }}'
-    - type: tile
-      entity: select.ha_screensaver_management_schedule_step
-      name: Step
-      icon: mdi:format-list-numbered
-      hide_state: true
-      features_position: bottom
-      features:
-      - type: select-options
+        **Keep levels in step:** levels are only sent again when a device''s don''t match (when it comes back online, and
+        every 5 minutes). ⏳ = sent, checking in 2 minutes. ⚠️ *didn''t stick* = sent twice and still different: check Fully
+        on that device.'
       grid_options:
         columns: full
-    - type: tile
-      entity: select.ha_screensaver_management_step_time
-      name: Time
-      icon: mdi:weather-sunset
-      hide_state: true
-      features_position: bottom
-      features:
-      - type: select-options
-      grid_options:
-        columns: 6
-    - type: tile
-      entity: time.ha_screensaver_management_step_clock_time
-      name: Clock time
-      icon: mdi:clock-outline
-      grid_options:
-        columns: 6
-    - type: tile
-      entity: number.ha_screensaver_management_step_minutes_before_or_after
-      name: Minutes before (−) or after (+)
-      icon: mdi:timer-sand
-      hide_state: false
-      features_position: bottom
-      features:
-      - type: numeric-input
-        style: buttons
-      grid_options:
-        columns: full
-    - type: tile
-      entity: number.ha_screensaver_management_step_screensaver_brightness
-      name: Screensaver brightness
-      icon: mdi:brightness-4
-      hide_state: false
-      features_position: bottom
-      features:
-      - type: numeric-input
-        style: slider
-      grid_options:
-        columns: full
-    - type: tile
-      entity: number.ha_screensaver_management_step_full_brightness
-      name: Full brightness
-      icon: mdi:brightness-7
-      hide_state: false
-      features_position: bottom
-      features:
-      - type: numeric-input
-        style: slider
-      grid_options:
-        columns: full
-    - type: tile
-      entity: button.ha_screensaver_management_add_step
-      name: Add step
-      icon: mdi:plus
-      color: green
-      hide_state: true
-      tap_action: &id011
-        action: perform-action
-        perform_action: button.press
-        target:
-          entity_id: button.ha_screensaver_management_add_step
-      icon_tap_action: *id011
-      grid_options:
-        columns: 6
-    - type: tile
-      entity: button.ha_screensaver_management_remove_step
-      name: Remove step
-      icon: mdi:delete
-      color: red
-      hide_state: true
-      tap_action: &id012
-        action: perform-action
-        perform_action: button.press
-        target:
-          entity_id: button.ha_screensaver_management_remove_step
-        confirmation:
-          text: Remove this step?
-      icon_tap_action: *id012
-      grid_options:
-        columns: 6
-    - type: markdown
-      text_only: true
-      content: Clock time is used for *At a time* steps; minutes before / after for Sunrise and Sunset. Steps sort themselves
-        by time.
+    column_span: 2
   - type: grid
     cards:
     - type: heading
@@ -6413,48 +6767,22 @@ views:
       icon: mdi:arrow-right-bold
       color: blue
       hide_state: true
-      tap_action: &id013
+      tap_action:
         action: perform-action
         perform_action: button.press
         target:
           entity_id: button.ha_screensaver_management_move_all
-      icon_tap_action: *id013
-      grid_options:
-        columns: full
-    - type: heading
-      heading: New Devices
-      heading_style: title
-      icon: mdi:plus-circle-outline
-    - type: tile
-      entity: select.ha_screensaver_management_schedule_for_new_devices
-      name: Schedule for new devices
-      icon: mdi:plus-circle-outline
-      hide_state: true
-      features_position: bottom
-      features:
-      - type: select-options
-      grid_options:
-        columns: full
-    - type: tile
-      entity: button.ha_screensaver_management_send_levels_now
-      name: Send levels now
-      icon: mdi:send
-      color: blue-grey
-      hide_state: true
-      tap_action: &id014
+      icon_tap_action:
         action: perform-action
         perform_action: button.press
         target:
-          entity_id: button.ha_screensaver_management_send_levels_now
-      icon_tap_action: *id014
+          entity_id: button.ha_screensaver_management_move_all
       grid_options:
         columns: full
-  - type: grid
-    cards:
     - type: heading
       heading: Schedules
       heading_style: title
-      icon: mdi:brightness-auto
+      icon: mdi:swap-horizontal
     - type: markdown
       content: '{% set s = state_attr(''sensor.ha_screensaver_management_device_schedules'', ''schedules'') or [] %}| Name
         | Devices | Steps |
@@ -6466,58 +6794,101 @@ views:
         {% endfor %}
 
         ★ new devices go on this one'
+  - type: grid
+    cards:
     - type: heading
-      heading: Add or Rename
+      heading: Create and Edit Schedules
       heading_style: title
-      icon: mdi:plus-box-outline
-    - type: entities
-      show_header_toggle: false
-      entities:
-      - entity: text.ha_screensaver_management_new_schedule_name
-        name: New schedule name (tap to type)
+      icon: mdi:brightness-auto
     - type: tile
-      entity: button.ha_screensaver_management_add_schedule
-      name: Add schedule
+      grid_options:
+        columns: full
+        rows: 1
+      entity: select.ha_screensaver_management_schedule
+      name: Schedule
+      icon: mdi:brightness-auto
+      hide_state: true
+      vertical: false
+      features:
+      - type: select-options
+      features_position: bottom
+    - type: tile
+      entity: sensor.ha_screensaver_management_device_schedules
+      name: Edit schedule
+      icon: mdi:pencil
+      color: amber
+      hide_state: true
+      tap_action:
+        action: navigate
+        navigation_path: management-schedule-edit
+      icon_tap_action:
+        action: navigate
+        navigation_path: management-schedule-edit
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.ha_screensaver_management_device_schedules
+      name: New schedule
       icon: mdi:plus
       color: green
       hide_state: true
-      tap_action: &id015
-        action: perform-action
-        perform_action: button.press
-        target:
-          entity_id: button.ha_screensaver_management_add_schedule
-      icon_tap_action: *id015
+      tap_action:
+        action: navigate
+        navigation_path: management-schedule-edit
+      icon_tap_action:
+        action: navigate
+        navigation_path: management-schedule-edit
       grid_options:
-        columns: full
-    - type: entities
-      show_header_toggle: false
-      entities:
-      - entity: text.ha_screensaver_management_rename_schedule_to
-        name: Rename the edited schedule to (tap to type)
-    - type: tile
-      entity: button.ha_screensaver_management_rename_schedule
-      name: Rename
-      icon: mdi:rename-box
-      color: blue
-      hide_state: true
-      tap_action: &id016
-        action: perform-action
-        perform_action: button.press
-        target:
-          entity_id: button.ha_screensaver_management_rename_schedule
-      icon_tap_action: *id016
-      grid_options:
-        columns: full
+        columns: 6
+    - type: markdown
+      content: '{% set e = ''sensor.ha_screensaver_management_device_schedules'' %}{% set s = state_attr(e, ''steps'') or
+        [] %}### {{ state_attr(e, ''editing'') }} Steps
+
+        | # | Time | Today | Saver | Full |
+
+        |:--|:--|:--|--:|--:|
+
+        {% for r in s %}| {{ ''▶ '' if r.running }}{{ r.n }} | {{ r.label }} | {{ r.today }} | {{ r.saver }} | {{ r.full }}
+        |
+
+        {% endfor %}
+
+        ▶ **Now:** {{ state_attr(e, ''now'') }} · next: {{ state_attr(e, ''next'') }}'
+- title: Edit Schedule
+  path: management-schedule-edit
+  icon: mdi:pencil
+  type: sections
+  subview: true
+  back_path: management-schedules
+  max_columns: 4
+  sections:
+  - type: grid
+    cards:
     - type: heading
-      heading: Remove
+      heading: Schedule
       heading_style: title
-      icon: mdi:delete-outline
+      icon: mdi:brightness-auto
     - type: markdown
       text_only: true
-      content: Its devices move to the schedule for new devices. Standard can't be removed.
+      grid_options:
+        columns: full
+      content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
+        -%}{%- for k, v in a.items() if k in [''button.ha_screensaver_management_add_schedule'',''button.ha_screensaver_management_add_step'',''button.ha_screensaver_management_assign'',''button.ha_screensaver_management_move_all'',''button.ha_screensaver_management_remove_schedule'',''button.ha_screensaver_management_remove_step'',''button.ha_screensaver_management_rename_schedule'',''button.ha_screensaver_management_send_levels_now'',''number.ha_screensaver_management_step_full_brightness'',''number.ha_screensaver_management_step_minutes_before_or_after'',''number.ha_screensaver_management_step_screensaver_brightness'',''select.ha_screensaver_management_assign_schedule'',''select.ha_screensaver_management_move_from_schedule'',''select.ha_screensaver_management_move_to_schedule'',''select.ha_screensaver_management_schedule'',''select.ha_screensaver_management_schedule_devices'',''select.ha_screensaver_management_schedule_for_new_devices'',''select.ha_screensaver_management_schedule_step'',''select.ha_screensaver_management_step_time'',''switch.ha_screensaver_management_keep_levels_in_step'',''switch.ha_screensaver_management_schedule_remove_confirm'',''text.ha_screensaver_management_schedule_name'',''time.ha_screensaver_management_step_clock_time'']
+        -%}{%- if ns.r is none or v.at > ns.r.at -%}{%- set ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set
+        s = (now() - as_datetime(ns.r.at)).total_seconds() | int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60
+        else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by != user -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what
+        }}* {{ ago }}). Wait until they''re done, or you may undo each other''s changes.{%- elif ns.r.shared -%}ℹ️ Last change
+        here {{ ago }} (*{{ ns.r.what }}*). If that wasn''t you, someone else signed in as {{ user }} is editing here.{%-
+        endif -%}{%- endif -%}{%- endif -%}'
+    - type: markdown
+      content: '{% set s = states(''sensor.ha_screensaver_management_status'') %}{% set at = state_attr(''sensor.ha_screensaver_management_status'',
+        ''at'') %}{% set age = (now() - as_datetime(at)).total_seconds() if at else 9999 %}{% if state_attr(''sensor.ha_screensaver_management_status'',
+        ''page'') == ''schedules'' and age < 300 %}ℹ️ {{ (state_attr(''sensor.ha_screensaver_management_status'', ''by'')
+        ~ '': '') if state_attr(''sensor.ha_screensaver_management_status'', ''by'') }}{{ s }}{% else %}Editing **{{ state_attr(''sensor.ha_screensaver_management_device_schedules'',
+        ''editing'') }}**. Changes apply right away. Back (←) to Device Schedules.{% endif %}'
     - type: tile
-      entity: select.ha_screensaver_management_schedule_to_remove
-      name: Schedule to remove
+      entity: select.ha_screensaver_management_schedule
+      name: Schedule
       icon: mdi:brightness-auto
       hide_state: true
       features_position: bottom
@@ -6525,6 +6896,67 @@ views:
       - type: select-options
       grid_options:
         columns: full
+    - type: heading
+      heading: Name
+      heading_style: title
+      icon: mdi:rename-outline
+    - type: entities
+      show_header_toggle: false
+      entities:
+      - entity: text.ha_screensaver_management_schedule_name
+        name: Schedule name (tap to type)
+    - type: tile
+      entity: button.ha_screensaver_management_add_schedule
+      name: Create
+      icon: mdi:plus
+      color: green
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.ha_screensaver_management_add_schedule
+      icon_tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.ha_screensaver_management_add_schedule
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: button.ha_screensaver_management_rename_schedule
+      name: Rename
+      icon: mdi:rename-box
+      color: blue
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.ha_screensaver_management_rename_schedule
+      icon_tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.ha_screensaver_management_rename_schedule
+      grid_options:
+        columns: 6
+    - type: markdown
+      text_only: true
+      content: Type a name, then **Create** for a new schedule (one step, 12:00 PM · 20 / 150, picked above ready to edit),
+        or **Rename** to rename the schedule picked above.
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '{% set e = ''sensor.ha_screensaver_management_device_schedules'' %}{% set n = states(''select.ha_screensaver_management_schedule'')
+        %}{% if state_attr(e, ''removable'') %}## ⚠️ Remove {{ n }} ⚠️
+
+
+        This can''t be undone. Its devices move to the schedule for new devices.{% else %}## Remove
+
+
+        **{{ n }}** is the built-in schedule and can''t be removed. Rename it if you like.{% endif %}'
     - type: tile
       entity: switch.ha_screensaver_management_schedule_remove_confirm
       name: I understand, remove it
@@ -6541,17 +6973,179 @@ views:
       icon: mdi:delete
       color: red
       hide_state: true
-      tap_action: &id017
+      tap_action:
         action: perform-action
         perform_action: button.press
         target:
           entity_id: button.ha_screensaver_management_remove_schedule
-      icon_tap_action: *id017
+      icon_tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.ha_screensaver_management_remove_schedule
       grid_options:
         columns: full
     - type: markdown
       text_only: true
-      content: The switch turns off by itself after a minute.
+      content: Removes the schedule picked above. The switch turns off by itself after a minute.
+  - type: grid
+    cards:
+    - type: markdown
+      content: '{% set e = ''sensor.ha_screensaver_management_device_schedules'' %}{% set s = state_attr(e, ''steps'') or
+        [] %}### {{ state_attr(e, ''editing'') }} Steps
+
+        | # | Time | Today | Saver | Full |
+
+        |:--|:--|:--|--:|--:|
+
+        {% for r in s %}| {{ ''▶ '' if r.running }}{{ r.n }} | {{ r.label }} | {{ r.today }} | {{ r.saver }} | {{ r.full }}
+        |
+
+        {% endfor %}
+
+        ▶ **Now:** {{ state_attr(e, ''now'') }} · next: {{ state_attr(e, ''next'') }}'
+      grid_options:
+        columns: full
+  - type: grid
+    cards:
+    - type: heading
+      heading: Edit Steps
+      heading_style: title
+      icon: mdi:format-list-numbered
+      grid_options:
+        columns: full
+    - type: markdown
+      text_only: true
+      content: 'As many steps as you need (1–24). Pick a step to change it. One step = the same levels all day. No screen-off:
+        a touch always wakes the screen.'
+      grid_options:
+        columns: full
+    - type: tile
+      entity: select.ha_screensaver_management_schedule_step
+      name: Step
+      icon: mdi:format-list-numbered
+      hide_state: true
+      features_position: bottom
+      features:
+      - type: select-options
+      grid_options:
+        columns: 18
+    - type: tile
+      entity: button.ha_screensaver_management_add_step
+      name: Add step
+      icon: mdi:plus
+      color: green
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.ha_screensaver_management_add_step
+      icon_tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.ha_screensaver_management_add_step
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: button.ha_screensaver_management_remove_step
+      name: Remove step
+      icon: mdi:delete
+      color: red
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.ha_screensaver_management_remove_step
+        confirmation:
+          text: Remove this step?
+      icon_tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.ha_screensaver_management_remove_step
+        confirmation:
+          text: Remove this step?
+      grid_options:
+        columns: 6
+    - type: horizontal-stack
+      cards:
+      - type: tile
+        entity: select.ha_screensaver_management_step_time
+        name: Time
+        icon: mdi:weather-sunset
+        hide_state: true
+        features_position: bottom
+        features:
+        - type: select-options
+        grid_options:
+          columns: 6
+      - type: tile
+        entity: time.ha_screensaver_management_step_clock_time
+        name: Clock time
+        icon: mdi:clock-outline
+        grid_options:
+          columns: 6
+          rows: 2
+        visibility:
+        - condition: state
+          entity_id: select.ha_screensaver_management_step_time
+          state:
+          - At a time
+      - type: tile
+        entity: number.ha_screensaver_management_step_minutes_before_or_after
+        name: Minutes before (−) or after (+)
+        icon: mdi:timer-sand
+        hide_state: false
+        features_position: bottom
+        features:
+        - type: numeric-input
+          style: buttons
+        grid_options:
+          columns: 12
+        visibility:
+        - condition: state
+          entity_id: select.ha_screensaver_management_step_time
+          state:
+          - Sunrise
+          - Sunset
+      grid_options:
+        columns: 24
+    - type: tile
+      entity: number.ha_screensaver_management_step_screensaver_brightness
+      name: Screensaver brightness
+      icon: mdi:brightness-4
+      hide_state: false
+      features_position: bottom
+      features:
+      - type: numeric-input
+        style: slider
+      - type: numeric-input
+        style: buttons
+      grid_options:
+        columns: 12
+    - type: tile
+      entity: number.ha_screensaver_management_step_full_brightness
+      name: Full brightness
+      icon: mdi:brightness-7
+      hide_state: false
+      features_position: bottom
+      features:
+      - type: numeric-input
+        style: slider
+      - type: numeric-input
+        style: buttons
+      grid_options:
+        columns: 12
+    - type: markdown
+      text_only: true
+      content: Clock time is used for *At a time* steps; minutes before / after for Sunrise and Sunset. Steps sort themselves
+        by time.
+      grid_options:
+        columns: full
+    column_span: 2
 - title: Dashboard
   path: management-dashboard
   icon: mdi:view-dashboard
@@ -6608,12 +7202,16 @@ views:
       icon: mdi:view-dashboard-edit
       color: blue-grey
       hide_state: true
-      tap_action: &id018
+      tap_action:
         action: perform-action
         perform_action: button.press
         target:
           entity_id: button.ha_screensaver_dashboard_rebuild_dashboard
-      icon_tap_action: *id018
+      icon_tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.ha_screensaver_dashboard_rebuild_dashboard
       grid_options:
         columns: full
 - title: Files
@@ -6630,10 +7228,23 @@ views:
       heading_style: title
       icon: mdi:folder-open
     - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
+        -%}{%- for k, v in a.items() if k in [''button.ha_screensaver_management_empty_trash'',''button.ha_screensaver_management_open_manage_catalog'',''number.ha_screensaver_management_trash_keep_days'',''switch.ha_screensaver_management_empty_trash_confirm'']
+        -%}{%- if ns.r is none or v.at > ns.r.at -%}{%- set ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set
+        s = (now() - as_datetime(ns.r.at)).total_seconds() | int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60
+        else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by != user -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what
+        }}* {{ ago }}). Wait until they''re done, or you may undo each other''s changes.{%- elif ns.r.shared -%}ℹ️ Last change
+        here {{ ago }} (*{{ ns.r.what }}*). If that wasn''t you, someone else signed in as {{ user }} is editing here.{%-
+        endif -%}{%- endif -%}{%- endif -%}'
+    - type: markdown
       content: '{% set s = states(''sensor.ha_screensaver_management_status'') %}{% set at = state_attr(''sensor.ha_screensaver_management_status'',
         ''at'') %}{% set age = (now() - as_datetime(at)).total_seconds() if at else 9999 %}{% if state_attr(''sensor.ha_screensaver_management_status'',
-        ''page'') == ''files'' and age < 300 %}ℹ️ {{ s }}{% else %}Changes here apply right away. Back (←) to Management.{%
-        endif %}'
+        ''page'') == ''files'' and age < 300 %}ℹ️ {{ (state_attr(''sensor.ha_screensaver_management_status'', ''by'') ~ '':
+        '') if state_attr(''sensor.ha_screensaver_management_status'', ''by'') }}{{ s }}{% else %}Changes here apply right
+        away. Back (←) to Management.{% endif %}'
     - type: markdown
       text_only: true
       content: Delete headers, footers, logos and photos, and look in **Trash**. Built-in headers and footers can't be deleted,

@@ -304,6 +304,9 @@ class ScreensaverManager:
         self.want_ids: dict = {}
         schedules.load(self, {})         # 0.8.0: unique ID -> its entity ID in the ha_screensaver_ scheme
         self.admin_ids: set = set()      # 0.7.1: kept current by accounts.async_refresh
+        self.user_names: dict = {}       # 0.8.1: user id -> name (who is editing), kept current the same way
+        self.activity: dict = {}         # 0.8.1: entity id -> last change by a person (activity.py)
+        self.last_by = ("", 0.0)
         self.online: dict[str, dict] = {}            # online calendars added here: {Remote Calendar entry id: {"name"}}
         self.trash: list[dict] = []                   # Trash (0.6.6): deleted pictures and photos, see files.py
         self.manage_link: dict = {}                   # the one-use Manage catalog link (token, until)

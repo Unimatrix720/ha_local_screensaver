@@ -27,6 +27,7 @@ from .const import (ACCESS_OPEN, ACCESS_PAIRING, ALARM_ICON_AUTO, ALARM_ICONS, A
                     OPT_ALARM_PANEL, OPT_CALENDARS, OPT_DASHBOARD_PAIRING, OPT_PHOTO_LIBRARY, OPT_PHOTO_SIZE,
                     OPT_SCREENSAVERS, PHOTO_SIZES, VERSION)
 from .entity import ScreensaverEntity
+from . import activity
 from .manager import clean_folder, slugify, tablet_key
 
 M = MANAGE_KEY
@@ -41,10 +42,13 @@ def _label(key: str) -> str:
     return key.replace("_", " ").capitalize()
 
 
-def _note(mgr, page: str, msg: str) -> None:
-    """Status: the last change made on the Management tab, and which page it belongs to (each page shows only its
-    own, for a few minutes)."""
-    mgr.m.update(note=msg, page=page, at=dt_util.utcnow().isoformat())
+def _note(mgr, page: str, msg: str, by: str | None = None) -> None:
+    """Status: the last change made on the Management tab, which page it belongs to (each page shows only its
+    own, for a few minutes), and (0.8.1) who made it: the person whose press or pick this is, "" when the
+    integration did it by itself."""
+    if by is None:
+        by = activity.recent_user(mgr)
+    mgr.m.update(note=msg, page=page, at=dt_util.utcnow().isoformat(), by=by or "")
     mgr._notify(M)
 
 
@@ -53,8 +57,8 @@ def _fail(mgr, page: str, msg: str):
     raise HomeAssistantError(msg)
 
 
-def _done(mgr, page: str, msg: str) -> None:
-    _note(mgr, page, msg)
+def _done(mgr, page: str, msg: str, by: str | None = None) -> None:
+    _note(mgr, page, msg, by)
 
 
 done_note = _done
@@ -916,6 +920,7 @@ SENSORS = [("calendars", "Calendars", "mdi:calendar-multiple"),
 
 class ListSensor(ScreensaverEntity, SensorEntity):
     """Counts and lists for the Management tab, and Status (the last thing done there)."""
+    _unrecorded_attributes = frozenset({"activity"})     # who is editing: changes often, not worth keeping
 
     def __init__(self, mgr, key, field, name, icon) -> None:
         super().__init__(mgr, key, field, name)
@@ -946,7 +951,8 @@ class ListSensor(ScreensaverEntity, SensorEntity):
     def extra_state_attributes(self) -> dict:  # noqa: C901
         mgr, f = self.mgr, self.field
         if f == "status":
-            return {"page": mgr.m.get("page") or None, "at": mgr.m.get("at")}
+            return {"page": mgr.m.get("page") or None, "at": mgr.m.get("at"), "by": mgr.m.get("by") or None,
+                    "activity": activity.attribute(mgr)}
         if f == "accounts":
             lk = accounts.password_link(mgr)
             until = mgr.pw_link.get("until_utc") if lk else None

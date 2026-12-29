@@ -7,6 +7,10 @@
 - Every minute the step running now is worked out for each schedule; when it changes, its devices get the levels.
   Devices showing the screensaver restart it so the new dim level shows at once; devices in use aren't touched.
 - There is no screen-off: a touch always wakes the screen.
+- Keep levels in step (0.8.1, on by default): after any send a device settles for 2 minutes (Fully can take ~30 s to
+  answer and HA polls it every ~30 s), then its levels are compared with the step's. A mismatch is sent once more;
+  after a second miss the device shows "didn't stick" until the next step or Send levels now. Devices whose levels
+  match are never written to. The comparison also runs 30 s after a device comes back online, and every 5 minutes.
 - Fully checks: a Repair lists screens without a Fully device in HA and Fully devices set up in a way that fights the
   screensaver (playlist not this install's screensaver, screensaver timer 0, Fully's own screen-off timer or sleep
   schedule set, or Fully not reachable).
@@ -33,6 +37,10 @@ STANDARD = "standard"
 MAX_STEPS = 24
 SUNRISE, SUNSET, AT_TIME = "Sunrise", "Sunset", "At a time"
 ISSUE = "fully_checks"
+SETTLE = timedelta(minutes=2)       # after a send: wait before comparing
+BACK = timedelta(seconds=30)        # after a device comes back online
+CHECK = timedelta(minutes=5)        # regular comparison
+TRIES = 2                           # sends per step before "didn't stick"
 DEFAULT_SCHEDULES = {STANDARD: {"name": "Standard", "steps": [
     {"at": "sunrise", "offset": 0, "time": "07:00", "saver": 20, "full": 150},
     {"at": "sunset", "offset": 0, "time": "18:00", "saver": 12, "full": 100},
@@ -62,14 +70,20 @@ def load(mgr, data: dict) -> None:
                          for k, v in DEFAULT_SCHEDULES.items()}
     mgr.sched_assign = {k: str(v) for k, v in data.get("sched_assign", {}).items()}
     mgr.sched_new = data.get("sched_new", STANDARD)
+    mgr.sched_keep = bool(data.get("sched_keep", True))     # 0.8.1 Keep levels in step
     if mgr.sched_new not in mgr.schedules and mgr.sched_new != NONE:
         mgr.sched_new = STANDARD if STANDARD in mgr.schedules else next(iter(mgr.schedules))
     mgr.sched_applied = {}          # device id -> (saver, full) last written
     mgr.sched_running = {}          # schedule id -> index of the step running now
+    mgr.sched_pending = {}          # device id -> {"want", "at", "tries"}: sent, settling / being checked
+    mgr.sched_stuck = {}            # device id -> (saver, full) wanted that didn't stick
+    mgr.sched_down = {}             # device id -> None while unreachable, then the time it came back
+    mgr.sched_checked = None        # last regular comparison
 
 
 def save_data(mgr) -> dict:
-    return {"schedules": mgr.schedules, "sched_assign": mgr.sched_assign, "sched_new": mgr.sched_new}
+    return {"schedules": mgr.schedules, "sched_assign": mgr.sched_assign, "sched_new": mgr.sched_new,
+            "sched_keep": mgr.sched_keep}
 
 
 # ---------------- Fully devices ----------------
@@ -176,9 +190,32 @@ def start(mgr) -> None:
     tick()
 
 
+def _now() -> datetime:
+    return dt_util.utcnow()
+
+
+def levels(hass: HomeAssistant, fd: FullyDevice) -> tuple[int, int] | None:
+    """The device's Screensaver brightness and Screen brightness as Home Assistant last read them."""
+    out = []
+    for key in ("screensaverBrightness", "screenBrightness"):
+        st = hass.states.get(fd.ents.get(key, "")) if fd.ents.get(key) else None
+        try:
+            out.append(int(float(st.state)))
+        except (AttributeError, TypeError, ValueError):
+            return None
+    return out[0], out[1]
+
+
+def _status(mgr, text: str) -> None:
+    from .manage import done_note  # noqa: PLC0415
+    done_note(mgr, "schedules", text, by="")
+
+
 async def async_apply(mgr, force: bool = False) -> None:
-    """Write each scheduled device's levels when its schedule's running step changed (or force)."""
+    """Write each scheduled device's levels when its schedule's running step changed (or force), and keep levels
+    in step (0.8.1)."""
     hass = mgr.hass
+    now = _now()
     devs = fully_devices(hass)
     new = False
     for fd in devs:
@@ -189,18 +226,78 @@ async def async_apply(mgr, force: bool = False) -> None:
         mgr._save()
     for sid, sch in mgr.schedules.items():
         mgr.sched_running[sid] = running(hass, sch["steps"])
+    regular = mgr.sched_checked is None or now - mgr.sched_checked >= CHECK
+    if regular:
+        mgr.sched_checked = now
     for fd in devs:
+        if not fd.reachable:
+            mgr.sched_down[fd.id] = None
+            continue
+        if fd.id in mgr.sched_down and mgr.sched_down[fd.id] is None:
+            mgr.sched_down[fd.id] = now                # back online: compare once it has settled
         sid = schedule_of(mgr, fd.id)
-        if sid not in mgr.schedules or not fd.reachable:
+        if sid not in mgr.schedules:
+            mgr.sched_pending.pop(fd.id, None)
+            mgr.sched_stuck.pop(fd.id, None)
             continue
         step = mgr.schedules[sid]["steps"][mgr.sched_running[sid]]
         want = (int(step.get("saver", 0)), int(step.get("full", 0)))
-        if not force and mgr.sched_applied.get(fd.id) == want:
+        if force or mgr.sched_applied.get(fd.id) != want:
+            await _write(hass, fd, want, mgr.sched_applied.get(fd.id))
+            mgr.sched_applied[fd.id] = want
+            mgr.sched_stuck.pop(fd.id, None)
+            mgr.sched_pending[fd.id] = {"want": want, "at": now, "tries": 1}
             continue
-        await _write(hass, fd, want, mgr.sched_applied.get(fd.id))
-        mgr.sched_applied[fd.id] = want
+        if mgr.sched_keep:
+            await _keep(mgr, fd, want, now, regular)
+    if not mgr.sched_keep:
+        mgr.sched_pending.clear()
+        mgr.sched_stuck.clear()
     check(mgr, devs)
     mgr._notify(M)
+
+
+async def _keep(mgr, fd: FullyDevice, want: tuple[int, int], now: datetime, regular: bool) -> None:
+    """Keep levels in step: compare once settled; send only when they don't match."""
+    pend = mgr.sched_pending.get(fd.id)
+    if pend and (pend["want"] != want or now - pend["at"] < SETTLE):
+        return                                       # still settling
+    back = mgr.sched_down.get(fd.id)
+    if back is not None and now - back < BACK:
+        return                                       # just came back: its readings may be old
+    due = bool(pend) or back is not None or regular
+    if not due:
+        return
+    mgr.sched_down.pop(fd.id, None)
+    if fd.id in mgr.sched_stuck and not pend:
+        return                                       # didn't stick: left alone until the next step
+    read = levels(mgr.hass, fd)
+    if read is None:
+        return
+    label = device_label(mgr, fd)
+    if read == want:
+        if pend and pend.get("fix"):
+            _status(mgr, f"{label} levels confirmed ({want[0]} / {want[1]}).")
+        mgr.sched_pending.pop(fd.id, None)
+        mgr.sched_stuck.pop(fd.id, None)
+        return
+    tries = pend["tries"] if pend else 0
+    if tries >= TRIES:
+        mgr.sched_pending.pop(fd.id, None)
+        mgr.sched_stuck[fd.id] = want
+        _status(mgr, f"⚠️ {label} levels didn't stick: it has {read[0]} / {read[1]}, the schedule wants "
+                     f"{want[0]} / {want[1]}. Check Fully on that device.")
+        return
+    await _write(mgr.hass, fd, want, read)
+    mgr.sched_pending[fd.id] = {"want": want, "at": now, "tries": tries + 1, "fix": True}
+    _status(mgr, f"Sending levels to {label} (was {read[0]} / {read[1]}, now {want[0]} / {want[1]})…")
+
+
+def level_state(mgr, dev_id: str) -> str:
+    """For the tables: "sending" while settling, "stuck" when the levels didn't stick, else ""."""
+    if dev_id in mgr.sched_stuck:
+        return "stuck"
+    return "sending" if dev_id in mgr.sched_pending and mgr.sched_keep else ""
 
 
 async def _write(hass: HomeAssistant, fd: FullyDevice, want: tuple[int, int], had) -> None:
@@ -286,12 +383,14 @@ def summary(mgr) -> dict:
                      "saver": app[0] if app and sid in mgr.schedules else None,
                      "full": app[1] if app and sid in mgr.schedules else None,
                      "status": "unreachable" if not fd.reachable else
-                     ("showing" if sw and sw.state == "on" else "in use"), "schedulable": True})
+                     ("showing" if sw and sw.state == "on" else "in use"), "schedulable": True,
+                     "levels": level_state(mgr, fd.id) if sid in mgr.schedules else ""})
     if mgr.access == ACCESS_PAIRING:
         for tid, rec in mgr.tablets.items():
             if mgr.fully.get(tid, {}).get("id") not in ids:
                 rows.append({"name": rec.get("name", tid), "address": mgr.tablet_address(tid), "schedule": None,
-                             "saver": None, "full": None, "status": "no Fully Kiosk", "schedulable": False})
+                             "saver": None, "full": None, "status": "no Fully Kiosk", "schedulable": False,
+                             "levels": ""})
     edit = mgr.m.get("sched_edit") if mgr.m.get("sched_edit") in mgr.schedules else next(iter(mgr.schedules))
     sch = mgr.schedules[edit]
     now = dt_util.now()
@@ -312,6 +411,6 @@ def summary(mgr) -> dict:
                    f"{sch['steps'][run]['full']}",
             "next": (f"{_clock_label(nxt[0].strftime('%H:%M'))} → {sch['steps'][nxt[1]]['saver']} / "
                      f"{sch['steps'][nxt[1]]['full']}") if nxt else "tomorrow",
-            "fully_set_up": FULLY_ON(mgr)}
+            "fully_set_up": FULLY_ON(mgr), "keep": mgr.sched_keep, "removable": edit != STANDARD}
 
 

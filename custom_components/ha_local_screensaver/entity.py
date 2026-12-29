@@ -1,6 +1,8 @@
 """Shared entity base: the Default Screensaver, one device per screensaver, one per paired tablet."""
 from __future__ import annotations
 
+from homeassistant.core import callback
+
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 
@@ -91,6 +93,14 @@ class ScreensaverEntity(Entity):
     def device_info(self) -> DeviceInfo:
         """Built each time (not kept), so an entity added again after a rename keeps the device's new name."""
         return device_info(self.mgr, self.key)
+
+    @callback
+    def async_set_context(self, context) -> None:
+        """Home Assistant sets this just before a pick, press or change made through a service (0.8.1): note who
+        is editing, for the in-use warning and the status line."""
+        super().async_set_context(context)
+        from . import activity  # noqa: PLC0415
+        activity.touched(self.mgr, self.entity_id, str(self._attr_name or ""), context)
 
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(self.mgr.async_add_listener(self.key, self.async_write_ha_state))

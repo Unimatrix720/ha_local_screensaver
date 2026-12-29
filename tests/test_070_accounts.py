@@ -32,7 +32,9 @@ async def test_070_logins_tabs_kiosk(hass, media, hass_admin_user, local_auth):
     entry = await _setup(hass, {"calendars": [], "screensavers": {}})
     mgr = entry.runtime_data
     base = await _board(hass)
-    assert all("visible" not in v for v in base["views"]) and "kiosk_mode" not in base   # no logins: as shipped
+    assert all("visible" not in v for v in base["views"] if v["path"] != "management-dashboard")   # no logins: as shipped
+    assert "kiosk_mode" not in base
+    assert hass_admin_user.id in _vis(base, "management-dashboard")                    # 0.8.1: admins only
     # wrong passwords: the form comes back
     r = await _users_step(hass, entry, {"user_login": True, "user_password": "short", "user_password_again": "short",
                                         "manager_login": False, "local_only": True})
@@ -61,6 +63,10 @@ async def test_070_logins_tabs_kiosk(hass, media, hass_admin_user, local_auth):
     assert {user.id, manager.id} <= _vis(cfg, "message-templates")
     assert manager.id in _vis(cfg, "management") and user.id not in _vis(cfg, "management")
     assert hass_admin_user.id in _vis(cfg, "management-access")
+    assert manager.id not in _vis(cfg, "management-dashboard") and hass_admin_user.id in _vis(cfg, "management-dashboard")
+    tile = next(c for s in next(v for v in cfg["views"] if v["path"] == "management")["sections"] for c in s["cards"]
+                if (c.get("tap_action") or {}).get("navigation_path") == "management-dashboard")
+    assert tile["visibility"][-1]["condition"] == "user" and manager.id not in tile["visibility"][-1]["users"]
     sign = next(v for v in cfg["views"] if v["path"] == "screensavers")["sections"][-1]
     assert sign["visibility"][0]["users"] == [user.id, manager.id]
     assert sign["cards"][0]["tap_action"] == {"action": "url", "url_path": "/api/ha_local_screensaver/signout"}

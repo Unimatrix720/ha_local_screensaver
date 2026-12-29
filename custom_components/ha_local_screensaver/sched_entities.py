@@ -9,6 +9,7 @@ from homeassistant.components.button import ButtonEntity
 from homeassistant.components.number import NumberEntity, NumberMode
 from homeassistant.components.select import SelectEntity
 from homeassistant.components.sensor import SensorEntity
+from homeassistant.components.switch import SwitchEntity
 from homeassistant.components.text import TextEntity, TextMode
 from homeassistant.components.time import TimeEntity
 from homeassistant.exceptions import HomeAssistantError
@@ -76,7 +77,7 @@ class _Sel(ScreensaverEntity, SelectEntity):
 
 
 class SchedPick(_Sel):
-    """Schedule pickers: the one to edit, assign, move from / to, remove, or for new devices."""
+    """Schedule pickers: the one to edit (and rename / remove, 0.8.1), assign, move from / to, or for new devices."""
 
     def _opts(self) -> list[str]:
         names = list(_sched_names(self.mgr))
@@ -105,8 +106,7 @@ class SchedPick(_Sel):
             self.mgr.m[self.field] = sid
             if self.field == "sched_edit":
                 self.mgr.m["sched_step"] = 0
-            if self.field == "sched_remove":
-                self.mgr.m["sched_remove_confirm"] = False
+                self.mgr.m["sched_remove_confirm"] = False   # Remove acts on this one: confirm again
 
 
 def _targets(mgr) -> dict[str, list[str]]:
@@ -227,7 +227,7 @@ class StepClock(ScreensaverEntity, TimeEntity):
 
 
 class SchedText(ScreensaverEntity, TextEntity):
-    """New schedule name / Rename schedule to."""
+    """Schedule name (0.8.1, one box): Create makes a schedule with it, Rename renames the picked one to it."""
     _attr_mode = TextMode.TEXT
     _attr_native_max = 40
     _attr_icon = "mdi:form-textbox"
@@ -253,9 +253,9 @@ class SchedButton(ScreensaverEntity, ButtonEntity):
 async def press(mgr, f: str) -> None:
     m = mgr.m
     if f == "sched_add":
-        name = (m.get("sched_new_name") or "").strip()
+        name = (m.get("sched_name") or "").strip()
         if not name:
-            _fail(mgr, "Type a name for the new schedule first.")
+            _fail(mgr, "Type a name for the new schedule in Schedule name first.")
         if name.lower() in (n.lower() for n in _sched_names(mgr)) or name.lower() == NONE.lower():
             _fail(mgr, f"There's already a schedule called {name}.")
         sid = slugify(name) or "schedule"
@@ -263,24 +263,24 @@ async def press(mgr, f: str) -> None:
             sid += "_2"
         mgr.schedules[sid] = {"name": name, "steps": [{"at": "time", "offset": 0, "time": "12:00", "saver": 20,
                                                        "full": 150}]}
-        m.update(sched_new_name="", sched_edit=sid, sched_step=0)
+        m.update(sched_name="", sched_edit=sid, sched_step=0, sched_remove_confirm=False)
         _changed(mgr)
-        _done(mgr, f"{name} added with one step: 12:00 PM · 20 / 150. It's picked in Edit a Schedule.")
+        _done(mgr, f"{name} created with one step: 12:00 PM · 20 / 150. It's picked, ready to edit.")
     elif f == "sched_rename":
-        sid, name = _edit_id(mgr), (m.get("sched_rename_to") or "").strip()
+        sid, name = _edit_id(mgr), (m.get("sched_name") or "").strip()
         if not name:
-            _fail(mgr, "Type the new name first.")
+            _fail(mgr, "Type the new name in Schedule name first.")
+        if name.lower() == NONE.lower():
+            _fail(mgr, "A schedule can't be called None.")
         if any(n.lower() == name.lower() and k != sid for n, k in _sched_names(mgr).items()):
             _fail(mgr, f"There's already a schedule called {name}.")
         old = mgr.schedules[sid]["name"]
         mgr.schedules[sid]["name"] = name
-        m["sched_rename_to"] = ""
+        m["sched_name"] = ""
         _changed(mgr)
         _done(mgr, f"Renamed {old} to {name}.")
     elif f == "sched_remove_go":
-        sid = m.get("sched_remove") if m.get("sched_remove") in mgr.schedules else None
-        if not sid:
-            _fail(mgr, "Pick the schedule to remove.")
+        sid = _edit_id(mgr)                          # 0.8.1: the schedule picked at the top
         if sid == STANDARD:
             _fail(mgr, "Standard can't be removed (rename it instead).")
         if not m.get("sched_remove_confirm"):
@@ -293,7 +293,7 @@ async def press(mgr, f: str) -> None:
         name = mgr.schedules.pop(sid)["name"]
         if mgr.sched_new == sid:
             mgr.sched_new = STANDARD
-        m.update(sched_remove="", sched_remove_confirm=False)
+        m.update(sched_remove_confirm=False, sched_step=0)
         _changed(mgr)
         _done(mgr, f"Removed {name}. {len(moved)} device{'s' if len(moved) != 1 else ''} moved to "
                    f"{mgr.schedules[to]['name']}.")
@@ -344,7 +344,8 @@ async def press(mgr, f: str) -> None:
                    f"{names[dst]['name']}.")
     elif f == "sched_apply":
         await async_apply(mgr, force=True)
-        _done(mgr, "Levels sent to every scheduled device.")
+        _done(mgr, "Levels sent to every scheduled device." + (
+            " Keep levels in step checks them in 2 minutes." if mgr.sched_keep else ""))
 
 
 class SchedSensor(ScreensaverEntity, SensorEntity):
@@ -367,17 +368,82 @@ class SchedSensor(ScreensaverEntity, SensorEntity):
             return {}
 
 
+class KeepSwitch(ScreensaverEntity, SwitchEntity):
+    """Keep levels in step (0.8.1): send levels only when a device's don't match the step (after it comes back
+    online, and every 5 minutes), with a 2-minute wait after each send. Off: only at step changes and Send levels
+    now."""
+    _attr_icon = "mdi:sync"
+
+    @property
+    def is_on(self) -> bool:
+        return self.mgr.sched_keep
+
+    async def _set(self, on: bool) -> None:
+        self.mgr.sched_keep = on
+        self.mgr._save()
+        _done(self.mgr, "Keep levels in step is " + ("on: levels that don't match are sent again."
+                                                    if on else "off: levels are sent only at each step."))
+        self.mgr.hass.async_create_task(async_apply(self.mgr))
+
+    async def async_turn_on(self, **kwargs) -> None:
+        await self._set(True)
+
+    async def async_turn_off(self, **kwargs) -> None:
+        await self._set(False)
+
+
+NOT_SCHEDULABLE = "Not schedulable"
+
+
+def _picked_fully(mgr) -> str | None:
+    """Devices page (0.8.1): the Fully Kiosk device matched to the picked paired device, if any."""
+    from .manage import _picked_tablet  # noqa: PLC0415
+    tid = _picked_tablet(mgr)
+    fid = mgr.fully.get(tid, {}).get("id") if tid else None
+    return fid if fid and any(fd.id == fid for fd in fully_devices(mgr.hass)) else None
+
+
+class DeviceSchedule(_Sel):
+    """Device schedule (Devices page, 0.8.1): the picked device's schedule; "Not schedulable" without Fully."""
+
+    def _opts(self) -> list[str]:
+        if not _picked_fully(self.mgr):
+            return [NOT_SCHEDULABLE]
+        return list(_sched_names(self.mgr)) + [NONE]
+
+    @property
+    def current_option(self) -> str:
+        fid = _picked_fully(self.mgr)
+        if not fid:
+            return NOT_SCHEDULABLE
+        sid = schedule_of(self.mgr, fid)
+        return NONE if sid not in self.mgr.schedules else self.mgr.schedules[sid]["name"]
+
+    def _pick(self, option: str) -> None:
+        fid = _picked_fully(self.mgr)
+        sid = NONE if option == NONE else _sched_names(self.mgr).get(option)
+        if not fid or sid is None:
+            return
+        self.mgr.sched_assign[fid] = sid
+        self.mgr.sched_applied.pop(fid, None)
+        _changed(self.mgr)
+        from .manage import done_note  # noqa: PLC0415
+        from .manage import _picked_tablet  # noqa: PLC0415
+        tid = _picked_tablet(self.mgr)
+        done_note(self.mgr, "devices", f"{self.mgr.tablets.get(tid, {}).get('name', 'The device')} is on {option}.")
+
+
 def entities(mgr, platform: str) -> list:
     if platform == "select":
         return [SchedPick(mgr, M, "sched_edit", "Schedule"),
                 SchedPick(mgr, M, "sched_target", "Assign schedule"),
                 SchedPick(mgr, M, "sched_from", "Move from schedule"),
                 SchedPick(mgr, M, "sched_to", "Move to schedule"),
-                SchedPick(mgr, M, "sched_remove", "Schedule to remove"),
                 SchedPick(mgr, M, "sched_new", "Schedule for new devices"),
                 DevicePick(mgr, M, "sched_device", "Schedule devices"),
                 StepPick(mgr, M, "sched_step", "Schedule step"),
-                StepAt(mgr, M, "sched_at", "Step time")]
+                StepAt(mgr, M, "sched_at", "Step time"),
+                DeviceSchedule(mgr, M, "device_schedule", "Device schedule")]
     if platform == "number":
         return [StepNumber(mgr, M, "sched_saver", "Step screensaver brightness", 0, 255, 1, "mdi:brightness-4"),
                 StepNumber(mgr, M, "sched_full", "Step full brightness", 0, 255, 1, "mdi:brightness-7"),
@@ -385,8 +451,9 @@ def entities(mgr, platform: str) -> list:
     if platform == "time":
         return [StepClock(mgr, M, "sched_clock", "Step clock time")]
     if platform == "text":
-        return [SchedText(mgr, M, "sched_new_name", "New schedule name"),
-                SchedText(mgr, M, "sched_rename_to", "Rename schedule to")]
+        return [SchedText(mgr, M, "sched_name", "Schedule name")]
+    if platform == "switch":
+        return [KeepSwitch(mgr, M, "sched_keep", "Keep levels in step")]
     if platform == "button":
         return [SchedButton(mgr, M, f, n, i) for f, n, i in (
             ("sched_add", "Add schedule", "mdi:plus"), ("sched_rename", "Rename schedule", "mdi:rename-box"),

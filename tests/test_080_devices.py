@@ -116,7 +116,7 @@ async def test_080_device_schedules(hass, media):
         assert "Gallery Fully: Fully's screensaver playlist" in lines and "timer is 0" in lines
         assert "screen-off timer" in lines and "sleep schedule" in lines and "Lobby Fully" not in lines
         # new schedule with dynamic steps
-        await _call(hass, "text", "set_value", f"text.{M}_new_schedule_name", value="Bedrooms")
+        await _call(hass, "text", "set_value", f"text.{M}_schedule_name", value="Bedrooms")
         await _call(hass, "button", "press", f"button.{M}_add_schedule")
         assert st(hass, f"select.{M}_schedule").state == "Bedrooms"
         assert st(hass, f"select.{M}_schedule_step").attributes["options"] == ["1: 12:00 PM"]
@@ -158,7 +158,14 @@ async def test_080_device_schedules(hass, media):
         await _call(hass, "select", "select_option", f"select.{M}_move_to_schedule", option="Bedrooms")
         await _call(hass, "button", "press", f"button.{M}_move_all")
         assert mgr.sched_assign[d1.id] == "bedrooms"
-        await _call(hass, "select", "select_option", f"select.{M}_schedule_to_remove", option="Bedrooms")
+        await _call(hass, "switch", "turn_on", f"switch.{M}_schedule_remove_confirm")      # Standard is picked
+        try:
+            await _call(hass, "button", "press", f"button.{M}_remove_schedule")
+            raise AssertionError("Standard removed")
+        except Exception as err:  # noqa: BLE001
+            assert "can't be removed" in str(err)
+        await _call(hass, "select", "select_option", f"select.{M}_schedule", option="Bedrooms")  # 0.8.1: the top picker
+        assert st(hass, f"switch.{M}_schedule_remove_confirm").state == "off"           # a new pick: confirm again
         await _call(hass, "switch", "turn_on", f"switch.{M}_schedule_remove_confirm")
         await _call(hass, "button", "press", f"button.{M}_remove_schedule")
         assert "bedrooms" not in mgr.schedules and mgr.sched_assign[d1.id] == "standard"

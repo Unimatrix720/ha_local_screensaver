@@ -198,8 +198,9 @@ def async_changed(mgr) -> None:
 
 async def async_refresh(mgr) -> None:
     mgr.account_status = await async_status(mgr)
-    mgr.admin_ids = {u.id for u in await mgr.hass.auth.async_get_users()
-                     if u.is_admin and u.is_active and not u.system_generated}
+    users = await mgr.hass.auth.async_get_users()
+    mgr.admin_ids = {u.id for u in users if u.is_admin and u.is_active and not u.system_generated}
+    mgr.user_names = {u.id: u.name for u in users if u.name}
     mgr._notify(MANAGE_KEY)
     mgr._notify(DASH_KEY)
 
@@ -251,12 +252,15 @@ def build(cfg: dict, info: dict) -> dict:
     cfg = copy.deepcopy(cfg)
     admins = list(info.get("admins") or [])
     _admins_see_all(cfg, admins, info.get("admin_names") or [])
+    _admin_only(cfg, admins)
     if not user and not manager:
         return cfg
     logins = [a for a in (user, manager) if a]
     everyone = admins + [a["id"] for a in logins]
     managers = admins + ([manager["id"]] if manager else [])
     for view in cfg.get("views", []):
+        if view.get("path") == ADMIN_VIEW:
+            continue                                   # admins only (_admin_only)
         who = managers if str(view.get("path", "")).startswith("management") else everyone
         view["visible"] = [{"user": i} for i in who]
         if view.get("path") in ("message-templates", "screensavers", "management") and view.get("sections") is not None:
@@ -298,6 +302,35 @@ def _admins_see_all(node, admins: list[str], names: list[str]) -> None:
     for k, v in node.items():
         if k != "visibility":
             _admins_see_all(v, admins, names)
+
+
+ADMIN_VIEW = "management-dashboard"
+
+
+def _admin_only(cfg: dict, admins: list[str]) -> None:
+    """0.8.1: the Dashboard page (Rebuild dashboard, Get YAML, logins) and the tiles that open it are for admins
+    only, whatever the switches say."""
+    if not admins:
+        return
+    cond = {"condition": "user", "users": admins}
+
+    def walk(node) -> None:
+        if isinstance(node, list):
+            for x in node:
+                walk(x)
+            return
+        if not isinstance(node, dict):
+            return
+        if (node.get("tap_action") or {}).get("navigation_path") == ADMIN_VIEW:
+            node["visibility"] = [c for c in node.get("visibility") or [] if c != cond] + [cond]
+        for v in node.values():
+            walk(v)
+
+    for view in cfg.get("views", []):
+        if view.get("path") == ADMIN_VIEW:
+            view["visible"] = [{"user": i} for i in admins]
+        else:
+            walk(view)
 
 
 def _sign_out(ids: list[str]) -> dict:
