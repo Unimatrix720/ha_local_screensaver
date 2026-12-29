@@ -416,6 +416,19 @@ Screen brightness through the day, for devices running **Fully Kiosk Browser**: 
 - **Keep levels in step** (0.8.1, on to start with): levels are only sent again when a device's don't match the step, for example after it was off or unreachable, or someone changed them in Fully. A device that comes back online is checked 30 seconds later, and every device every 5 minutes (it reads what Home Assistant already has, so it costs next to nothing). After any send the device shows ⏳ for 2 minutes while Fully answers; if the levels still don't match they're sent once more, and after that the device shows ⚠️ *didn't stick* until the next step or **Send levels now**. Off: levels are sent only when a step starts and with Send levels now.
 - **Edit Schedule** (0.8.1): one **Schedule** pick list at the top; **Create** and **Rename** both use the one **Schedule name** box, and **Remove** removes the schedule picked at the top (Standard can't be removed). The step table is titled with the schedule's name.
 - The **Devices** page has the picked device's **Schedule** too (0.8.1): the same setting as on Device Schedules.
+- **Full Brightness Mode** (0.8.2), per schedule: **Tablet** (the default for Standard and every new schedule) only sends the screensaver level and leaves screen brightness to the tablet, its own setting or Android's **Adaptive brightness**. The integration clears Fully's *Screen Brightness* on those devices for you, since a fixed value there would win. **Set by schedule** sends both levels at each step, as before. On upgrade, a Standard that still has the shipped levels switches to Tablet; any other schedule keeps setting both.
+- When a step changes the screensaver level while the screensaver is showing, it's turned **off once** and Fully starts it again at the new level after its own screensaver timer (0.8.2; no second command to race Fully's delay).
+
+### Device Upkeep (0.8.2)
+
+On the **Devices** page. A **refresh** is Fully's **Load start URL** plus a reload of the screensaver page, which keeps pages up to date and connected.
+
+- **Timed:** after each **Refresh every** hours (1–12, 2 to start with) of screensaver time. A touch stops the screensaver and restarts the count, so a refresh never happens while someone is using a device. Per device (**Page refresh**, **Refresh every**); **New Devices** has the defaults.
+- **Refresh after HA restart** (on): every device, 1 minute after Home Assistant starts (not after just reloading the integration). Devices that come online in the next 10 minutes get it when they do.
+- **Include non-Fully devices** (off): TVs, PCs and other screens without Fully get their screensaver page reloaded after a restart and on their own Refresh every. Off: only with **Refresh now**.
+- **Refresh now** on the picked device (it replaces Reload this device).
+- **Uses Fully Kiosk** (per device, on): turn it off for a TV, PC or other screen that will never run Fully. It's then left out of the Fully Kiosk repair and Device Schedules, and its Fully Kiosk controls are hidden.
+- **Fully Kiosk** controls for the picked device: Screenshot, Screensaver, Load start URL, Restart app, Screen (status), Battery, Screensaver timer, Motion detection, and **Kiosk Mode** for admins only. Kiosk Mode needs Fully Plus; set a Kiosk PIN in Fully first, or nobody can leave Kiosk Mode on the tablet. The integration never turns it on by itself.
 - There's no screen-off: a touch always wakes the screen.
 - **Fully checks** (Settings › Repairs): a screen showing the screensaver without a Fully Kiosk device in HA (once the Fully integration is in use), and Fully devices set up in a way that fights the screensaver: the playlist isn't this install's screensaver address, the screensaver timer is 0, Fully's own screen-off timer or sleep schedule is set, or HA can't reach Fully.
 
@@ -575,6 +588,7 @@ Change it under **Configure → Access**.
 | Pairing code / device name / screensaver, Pair device, Pairing request, Pairing deny / clear requests, Device, Device screensaver, Device unpair | Screensaver Management | Pairing and paired devices from the dashboard |
 | Rename screensaver, Rename to, Remove screensaver, Remove confirm | Screensaver Management | Rename or remove a screensaver; Remove only works while Remove confirm is on (off again after a minute) |
 | Schedule, Schedule name, Schedule step, Step time, Step clock time, Step minutes before or after, Step screensaver / full brightness, Assign schedule, Schedule devices, Schedule for new devices, Move from / to schedule, Device schedule, Keep levels in step, Device schedules (sensor) and the Add / Rename / Remove schedule, Add / Remove step, Assign, Move all, Send levels now buttons | Screensaver Management | Device Schedules (IDs like `select.ha_screensaver_management_schedule`); the sensor's attributes are the tables on the dashboard |
+| Device uses Fully Kiosk, Device page refresh, Device refresh every, Refresh now, New device page refresh, New device refresh every, Refresh after HA restart, Include non-Fully devices, and the picked device's Device screenshot / screensaver / load start URL / restart app / screen / battery / screensaver timer / motion detection / kiosk mode | Screensaver Management | Device Upkeep and the Devices page's Fully Kiosk controls (0.8.2); Full brightness mode is with the schedule entities |
 | Calendars, Photo folders, Photo cache, Pairing requests, Devices, Screensavers, Dashboard, Status | Screensaver Management | Counts and lists for the Management tab; Status is the last change made there, with the page it belongs to and who made it (and, not recorded, who changed what in the last 5 minutes, for the in-use warnings) |
 
 Names start with their topic (Alarm, Background, Calendar, Card, Clock, Controls, Logo, Message, Pairing, Photo, Weather) so each group sits together on the device page. Within a topic the position comes first, then size, source (what it shows), style (how it looks) and text, in the same order everywhere.
@@ -582,6 +596,9 @@ Names start with their topic (Alarm, Background, Calendar, Card, Clock, Controls
 To show an alarm, go to **Configure → Alarm** and pick the panel. The next screen lets you choose an icon for each mode that panel has (Automatic keeps the standard icon). Leave the panel empty to turn the alarm off everywhere.
 
 ## Fully Kiosk tips
+
+- When setting up a tablet: turn on Android's **Adaptive brightness** (Settings › Display) if it has a light sensor; Home Assistant can't turn it on. Schedules with Full Brightness Mode **Tablet** then let it set the screen brightness.
+- If you'll use **Kiosk Mode**, set a **Kiosk PIN** in Fully's Kiosk Mode settings before turning it on.
 
 - Turn on **Restart unresponsive webview** (Advanced Web Settings).
 - If a device still shows an old page, use Fully's **Remote Admin → Clear Web Cache**. Don't use *Clear Web Storage* or *Clear Cookies*, because those sign the device out of Home Assistant and unpair it.

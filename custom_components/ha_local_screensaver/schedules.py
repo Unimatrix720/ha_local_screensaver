@@ -41,12 +41,19 @@ SETTLE = timedelta(minutes=2)       # after a send: wait before comparing
 BACK = timedelta(seconds=30)        # after a device comes back online
 CHECK = timedelta(minutes=5)        # regular comparison
 TRIES = 2                           # sends per step before "didn't stick"
-DEFAULT_SCHEDULES = {STANDARD: {"name": "Standard", "steps": [
+TABLET, SET = "tablet", "set"          # 0.8.2 Full brightness mode: leave screen brightness to the tablet / set it
+OLD_STANDARD = [                    # Standard as shipped in 0.8.0 / 0.8.1: switches to Full = Tablet on upgrade
+    {"at": "sunrise", "offset": 0, "time": "07:00", "saver": 20, "full": 150},
+    {"at": "sunset", "offset": 0, "time": "18:00", "saver": 12, "full": 100},
+    {"at": "time", "offset": 0, "time": "22:00", "saver": 1, "full": 50}]
+DEFAULT_SCHEDULES = {STANDARD: {"name": "Standard", "full_mode": TABLET, "steps": [
     {"at": "sunrise", "offset": 0, "time": "07:00", "saver": 20, "full": 150},
     {"at": "sunset", "offset": 0, "time": "18:00", "saver": 12, "full": 100},
     {"at": "time", "offset": 0, "time": "22:00", "saver": 1, "full": 50}]}}
 FULLY_ENTS = (("number", "screensaverBrightness"), ("number", "screenBrightness"), ("number", "timeToScreensaverV2"),
-              ("switch", "screensaver"), ("switch", "screenOn"), ("button", "restartApp"), ("button", "loadStartUrl"))
+              ("switch", "screensaver"), ("switch", "screenOn"), ("button", "restartApp"), ("button", "loadStartUrl"),
+              ("switch", "motion-detection"), ("sensor", "batteryLevel"), ("binary_sensor", "plugged"),
+              ("binary_sensor", "kioskMode"), ("image", "screenshot"))
 
 
 @dataclass
@@ -57,16 +64,18 @@ class FullyDevice:
     ents: dict = field(default_factory=dict)       # Fully key -> entity id
     settings: dict = field(default_factory=dict)
     reachable: bool = True
+    entry_id: str | None = None
 
 
 # ---------------- state (kept on the manager, saved with its settings) ----------------
 
 def load(mgr, data: dict) -> None:
     sch = data.get("schedules")
-    mgr.schedules = {k: {"name": str(v.get("name", k)), "steps": [dict(s) for s in v.get("steps", [])][:MAX_STEPS]}
+    mgr.schedules = {k: {"name": str(v.get("name", k)), "full_mode": v.get("full_mode") or _old_mode(k, v),
+                         "steps": [dict(s) for s in v.get("steps", [])][:MAX_STEPS]}
                      for k, v in (sch or {}).items() if isinstance(v, dict) and v.get("steps")}
     if not mgr.schedules:
-        mgr.schedules = {k: {"name": v["name"], "steps": [dict(s) for s in v["steps"]]}
+        mgr.schedules = {k: {"name": v["name"], "full_mode": v["full_mode"], "steps": [dict(s) for s in v["steps"]]}
                          for k, v in DEFAULT_SCHEDULES.items()}
     mgr.sched_assign = {k: str(v) for k, v in data.get("sched_assign", {}).items()}
     mgr.sched_new = data.get("sched_new", STANDARD)
@@ -81,6 +90,17 @@ def load(mgr, data: dict) -> None:
     mgr.sched_checked = None        # last regular comparison
 
 
+def _old_mode(sid: str, sch: dict) -> str:
+    """Upgrade to 0.8.2: an unchanged Standard leaves screen brightness to the tablet; every other schedule keeps
+    setting it, as before."""
+    return TABLET if sid == STANDARD and sch.get("steps") == OLD_STANDARD else SET
+
+
+def full_of(mgr, sid: str) -> bool:
+    """True when this schedule sets screen brightness (Full brightness mode: Set by schedule)."""
+    return mgr.schedules.get(sid, {}).get("full_mode", SET) == SET
+
+
 def save_data(mgr) -> dict:
     return {"schedules": mgr.schedules, "sched_assign": mgr.sched_assign, "sched_new": mgr.sched_new,
             "sched_keep": mgr.sched_keep}
@@ -88,7 +108,15 @@ def save_data(mgr) -> dict:
 
 # ---------------- Fully devices ----------------
 
-def fully_devices(hass: HomeAssistant) -> list[FullyDevice]:
+def ignored(mgr) -> tuple[set, set]:
+    """0.8.2: paired devices with Uses Fully Kiosk off: their Fully device ids and addresses (left alone)."""
+    tids = [t for t, r in mgr.tablets.items() if r.get("no_fully")] if mgr.access == ACCESS_PAIRING else []
+    return ({mgr.fully.get(t, {}).get("id") for t in tids} - {None},
+            {mgr.tablet_address(t) for t in tids} - {None})
+
+
+def fully_devices(hass: HomeAssistant, mgr=None) -> list[FullyDevice]:
+    """Every Fully Kiosk Browser device in Home Assistant; with mgr, without the ones set not to use Fully."""
     dev_reg, ent_reg = dr.async_get(hass), er.async_get(hass)
     out = []
     for fentry in hass.config_entries.async_entries(FULLY):
@@ -102,8 +130,16 @@ def fully_devices(hass: HomeAssistant) -> list[FullyDevice]:
             addr = urlparse(dev.configuration_url or "").hostname or fentry.data.get("host")
             out.append(FullyDevice(dev.id, dev.name_by_user or dev.name or serial, addr,
                                    {k: v for k, v in ents.items() if v}, dict(data.get("settings") or {}),
-                                   bool(getattr(coord, "last_update_success", False))))
+                                   bool(getattr(coord, "last_update_success", False)), fentry.entry_id))
+    if mgr is not None:
+        ids, addrs = ignored(mgr)
+        out = [fd for fd in out if fd.id not in ids and fd.address not in addrs]
     return sorted(out, key=lambda d: d.name.lower())
+
+
+def coordinator(hass: HomeAssistant, fd: FullyDevice):
+    entry = hass.config_entries.async_get_entry(fd.entry_id) if fd.entry_id else None
+    return getattr(entry, "runtime_data", None)
 
 
 def device_label(mgr, fd: FullyDevice) -> str:
@@ -194,16 +230,21 @@ def _now() -> datetime:
     return dt_util.utcnow()
 
 
-def levels(hass: HomeAssistant, fd: FullyDevice) -> tuple[int, int] | None:
-    """The device's Screensaver brightness and Screen brightness as Home Assistant last read them."""
-    out = []
-    for key in ("screensaverBrightness", "screenBrightness"):
-        st = hass.states.get(fd.ents.get(key, "")) if fd.ents.get(key) else None
-        try:
-            out.append(int(float(st.state)))
-        except (AttributeError, TypeError, ValueError):
-            return None
-    return out[0], out[1]
+def levels(hass: HomeAssistant, fd: FullyDevice) -> tuple[int, int | None] | None:
+    """The device's Screensaver brightness and Screen brightness as Home Assistant last read them. Screen
+    brightness is None when Fully's setting is empty (the tablet's own brightness, 0.8.2)."""
+    st = hass.states.get(fd.ents.get("screensaverBrightness", "")) if fd.ents.get("screensaverBrightness") else None
+    try:
+        saver = int(float(st.state))
+    except (AttributeError, TypeError, ValueError):
+        return None
+    if fd.settings and fd.settings.get("screenBrightness") == "":
+        return saver, None
+    st = hass.states.get(fd.ents.get("screenBrightness", "")) if fd.ents.get("screenBrightness") else None
+    try:
+        return saver, int(float(st.state))
+    except (AttributeError, TypeError, ValueError):
+        return None
 
 
 def _status(mgr, text: str) -> None:
@@ -216,7 +257,7 @@ async def async_apply(mgr, force: bool = False) -> None:
     in step (0.8.1)."""
     hass = mgr.hass
     now = _now()
-    devs = fully_devices(hass)
+    devs = fully_devices(hass, mgr)
     new = False
     for fd in devs:
         if fd.id not in mgr.sched_assign:            # seen for the first time: the schedule for new devices
@@ -241,7 +282,7 @@ async def async_apply(mgr, force: bool = False) -> None:
             mgr.sched_stuck.pop(fd.id, None)
             continue
         step = mgr.schedules[sid]["steps"][mgr.sched_running[sid]]
-        want = (int(step.get("saver", 0)), int(step.get("full", 0)))
+        want = (int(step.get("saver", 0)), int(step.get("full", 0)) if full_of(mgr, sid) else None)
         if force or mgr.sched_applied.get(fd.id) != want:
             await _write(hass, fd, want, mgr.sched_applied.get(fd.id))
             mgr.sched_applied[fd.id] = want
@@ -277,7 +318,7 @@ async def _keep(mgr, fd: FullyDevice, want: tuple[int, int], now: datetime, regu
     label = device_label(mgr, fd)
     if read == want:
         if pend and pend.get("fix"):
-            _status(mgr, f"{label} levels confirmed ({want[0]} / {want[1]}).")
+            _status(mgr, f"{label} levels confirmed ({lv(want)}).")
         mgr.sched_pending.pop(fd.id, None)
         mgr.sched_stuck.pop(fd.id, None)
         return
@@ -285,12 +326,16 @@ async def _keep(mgr, fd: FullyDevice, want: tuple[int, int], now: datetime, regu
     if tries >= TRIES:
         mgr.sched_pending.pop(fd.id, None)
         mgr.sched_stuck[fd.id] = want
-        _status(mgr, f"⚠️ {label} levels didn't stick: it has {read[0]} / {read[1]}, the schedule wants "
-                     f"{want[0]} / {want[1]}. Check Fully on that device.")
+        _status(mgr, f"⚠️ {label} levels didn't stick: it has {lv(read)}, the schedule wants {lv(want)}. "
+                     "Check Fully on that device.")
         return
     await _write(mgr.hass, fd, want, read)
     mgr.sched_pending[fd.id] = {"want": want, "at": now, "tries": tries + 1, "fix": True}
-    _status(mgr, f"Sending levels to {label} (was {read[0]} / {read[1]}, now {want[0]} / {want[1]})…")
+    _status(mgr, f"Sending levels to {label} (was {lv(read)}, now {lv(want)})…")
+
+
+def lv(levels_: tuple) -> str:
+    return f"{levels_[0]} / {'Tablet' if levels_[1] is None else levels_[1]}"
 
 
 def level_state(mgr, dev_id: str) -> str:
@@ -303,15 +348,23 @@ def level_state(mgr, dev_id: str) -> str:
 async def _write(hass: HomeAssistant, fd: FullyDevice, want: tuple[int, int], had) -> None:
     saver, full = want
     try:
-        for key, val in (("screensaverBrightness", saver), ("screenBrightness", full)):
-            if fd.ents.get(key):
-                await hass.services.async_call("number", "set_value", {"entity_id": fd.ents[key], "value": val},
-                                               blocking=True)
+        if fd.ents.get("screensaverBrightness"):
+            await hass.services.async_call("number", "set_value", {"entity_id": fd.ents["screensaverBrightness"],
+                                                                   "value": saver}, blocking=True)
+        if full is not None and fd.ents.get("screenBrightness"):
+            await hass.services.async_call("number", "set_value", {"entity_id": fd.ents["screenBrightness"],
+                                                                   "value": full}, blocking=True)
+        elif full is None and fd.settings.get("screenBrightness") != "":
+            coord = coordinator(hass, fd)                # Full = Tablet: empty = the tablet's own brightness
+            if coord:
+                await coord.fully.setConfigurationString("screenBrightness", "")
+                await coord.async_request_refresh()
         sw = fd.ents.get("screensaver")
         st = hass.states.get(sw) if sw else None
-        if st and st.state == "on" and (not had or had[0] != saver):     # showing: restart it at the new level
+        if st and st.state == "on" and (not had or had[0] != saver):
+            # showing: turn it off once and Fully starts it again at the new level (0.8.2: no second command to
+            # race Fully's delay; meanwhile the screen is at the tablet's own brightness)
             await hass.services.async_call("switch", "turn_off", {"entity_id": sw}, blocking=True)
-            await hass.services.async_call("switch", "turn_on", {"entity_id": sw}, blocking=True)
     except Exception as err:  # noqa: BLE001
         _LOGGER.warning("Device Schedules couldn't set %s: %s", fd.name, err)
 
@@ -320,12 +373,13 @@ async def _write(hass: HomeAssistant, fd: FullyDevice, want: tuple[int, int], ha
 
 @callback
 def check(mgr, devs: list[FullyDevice] | None = None) -> None:
-    devs = fully_devices(mgr.hass) if devs is None else devs
+    devs = fully_devices(mgr.hass, mgr) if devs is None else devs
     lines = []
     by_addr = {fd.address: fd for fd in devs if fd.address}
     seen = {}
     if mgr.access == ACCESS_PAIRING:
-        seen = {mgr.tablet_address(t): mgr.tablets[t].get("name", t) for t in mgr.tablets if mgr.tablet_address(t)}
+        seen = {mgr.tablet_address(t): mgr.tablets[t].get("name", t) for t in mgr.tablets
+                if mgr.tablet_address(t) and not mgr.tablets[t].get("no_fully")}      # 0.8.2: not by choice
     else:
         for key in mgr.screensavers:
             for addr in (mgr.status.get(key, {}).get("addresses") or []):
@@ -369,9 +423,13 @@ def FULLY_ON(mgr) -> bool:  # noqa: N802
 
 # ---------------- what the dashboard shows ----------------
 
+def _lv(mgr, sid: str, step: dict) -> str:
+    return f"{step['saver']} / {step['full']}" if full_of(mgr, sid) else f"{step['saver']}"
+
+
 def summary(mgr) -> dict:
     hass = mgr.hass
-    devs = fully_devices(hass)
+    devs = fully_devices(hass, mgr)
     ids = {fd.id for fd in devs}
     rows = []
     for fd in devs:
@@ -382,6 +440,7 @@ def summary(mgr) -> dict:
                      "schedule": mgr.schedules[sid]["name"] if sid in mgr.schedules else NONE,
                      "saver": app[0] if app and sid in mgr.schedules else None,
                      "full": app[1] if app and sid in mgr.schedules else None,
+                     "full_tablet": bool(app and sid in mgr.schedules and app[1] is None),
                      "status": "unreachable" if not fd.reachable else
                      ("showing" if sw and sw.state == "on" else "in use"), "schedulable": True,
                      "levels": level_state(mgr, fd.id) if sid in mgr.schedules else ""})
@@ -389,8 +448,9 @@ def summary(mgr) -> dict:
         for tid, rec in mgr.tablets.items():
             if mgr.fully.get(tid, {}).get("id") not in ids:
                 rows.append({"name": rec.get("name", tid), "address": mgr.tablet_address(tid), "schedule": None,
-                             "saver": None, "full": None, "status": "no Fully Kiosk", "schedulable": False,
-                             "levels": ""})
+                             "saver": None, "full": None, "full_tablet": False,
+                             "status": "no Fully (by choice)" if rec.get("no_fully") else "no Fully Kiosk",
+                             "schedulable": False, "levels": "", "no_fully": bool(rec.get("no_fully"))})
     edit = mgr.m.get("sched_edit") if mgr.m.get("sched_edit") in mgr.schedules else next(iter(mgr.schedules))
     sch = mgr.schedules[edit]
     now = dt_util.now()
@@ -402,15 +462,16 @@ def summary(mgr) -> dict:
         count[schedule_of(mgr, fd.id)] = count.get(schedule_of(mgr, fd.id), 0) + 1
     return {"devices": rows,
             "schedules": [{"name": s["name"], "devices": count.get(k, 0), "steps": len(s["steps"]),
-                           "new": k == mgr.sched_new} for k, s in mgr.schedules.items()],
+                           "new": k == mgr.sched_new, "full": "Set" if full_of(mgr, k) else "Tablet"}
+                          for k, s in mgr.schedules.items()],
+            "full_tablet": not full_of(mgr, edit),
             "editing": sch["name"],
             "steps": [{"n": i + 1, "label": step_label(s), "saver": s["saver"], "full": s["full"],
                        "today": _clock_label(step_time(hass, s, now.date()).strftime("%H:%M")),
                        "running": i == run} for i, s in enumerate(sch["steps"])],
-            "now": f"Step {run + 1} ({step_label(sch['steps'][run])}): {sch['steps'][run]['saver']} / "
-                   f"{sch['steps'][run]['full']}",
-            "next": (f"{_clock_label(nxt[0].strftime('%H:%M'))} → {sch['steps'][nxt[1]]['saver']} / "
-                     f"{sch['steps'][nxt[1]]['full']}") if nxt else "tomorrow",
+            "now": f"Step {run + 1} ({step_label(sch['steps'][run])}): {_lv(mgr, edit, sch['steps'][run])}",
+            "next": (f"{_clock_label(nxt[0].strftime('%H:%M'))} → {_lv(mgr, edit, sch['steps'][nxt[1]])}")
+                    if nxt else "tomorrow",
             "fully_set_up": FULLY_ON(mgr), "keep": mgr.sched_keep, "removable": edit != STANDARD}
 
 

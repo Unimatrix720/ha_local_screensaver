@@ -1,7 +1,7 @@
-# Screensaver dashboard: simple pages + Advanced + Management          Dashboard v7.4
-# For: HA Local Screensaver 0.8.1 (fixed entity IDs: works on every install, named or not)
-#   v7.4: Device schedule on Devices; Keep levels in step; one Schedule name box; Remove uses the picked
-#         schedule; Dashboard tile admins only; in-use warnings; status says who; Paired Devices last.
+# Screensaver dashboard: simple pages + Advanced + Management          Dashboard v7.5
+# For: HA Local Screensaver 0.8.2 (fixed entity IDs: works on every install, named or not)
+#   v7.5: Device Upkeep, Uses Fully Kiosk, the picked device's Fully Kiosk controls, Refresh now, Full
+#         Brightness Mode (Tablet).
 #   v7.0: for 0.8.0: entity IDs start with ha_screensaver_; Screensavers and Devices pages (split); Device
 #         Schedules page; check-in per device; tablet -> device wording; Assigned Screensaver.
 #   v6.1: for 0.7.1: admins see and do everything (the built-in dashboard adds the admin conditions).
@@ -6318,7 +6318,7 @@ views:
       grid_options:
         columns: full
       content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
-        -%}{%- for k, v in a.items() if k in [''button.ha_screensaver_management_reload_device'',''button.ha_screensaver_management_remove_device'',''number.ha_screensaver_management_device_check_in_alert_after'',''number.ha_screensaver_management_new_device_check_in_alert_after'',''select.ha_screensaver_management_access_mode'',''select.ha_screensaver_management_device'',''select.ha_screensaver_management_device_assigned_screensaver'',''select.ha_screensaver_management_device_schedule'',''select.ha_screensaver_management_schedule_for_new_devices'',''switch.ha_screensaver_management_device_check_in_alerts'',''switch.ha_screensaver_management_new_device_check_in_alerts'']
+        -%}{%- for k, v in a.items() if k in [''button.ha_screensaver_management_device_load_start_url'',''button.ha_screensaver_management_device_restart_app'',''button.ha_screensaver_management_refresh_now'',''button.ha_screensaver_management_remove_device'',''number.ha_screensaver_management_device_check_in_alert_after'',''number.ha_screensaver_management_device_refresh_every'',''number.ha_screensaver_management_device_screensaver_timer'',''number.ha_screensaver_management_new_device_check_in_alert_after'',''number.ha_screensaver_management_new_device_refresh_every'',''select.ha_screensaver_management_access_mode'',''select.ha_screensaver_management_device'',''select.ha_screensaver_management_device_assigned_screensaver'',''select.ha_screensaver_management_device_schedule'',''select.ha_screensaver_management_schedule_for_new_devices'',''switch.ha_screensaver_management_device_check_in_alerts'',''switch.ha_screensaver_management_device_kiosk_mode'',''switch.ha_screensaver_management_device_motion_detection'',''switch.ha_screensaver_management_device_page_refresh'',''switch.ha_screensaver_management_device_screensaver'',''switch.ha_screensaver_management_device_uses_fully_kiosk'',''switch.ha_screensaver_management_include_non_fully_devices'',''switch.ha_screensaver_management_new_device_check_in_alerts'',''switch.ha_screensaver_management_new_device_page_refresh'',''switch.ha_screensaver_management_refresh_after_ha_restart'']
         -%}{%- if ns.r is none or v.at > ns.r.at -%}{%- set ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set
         s = (now() - as_datetime(ns.r.at)).total_seconds() | int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60
         else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by != user -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what
@@ -6347,14 +6347,15 @@ views:
         or [] %}{% set gone = ((now() - as_datetime(r.last_seen)).total_seconds() / 60) | int if r.last_seen else 0 %}{% set
         ns.rows = ns.rows + [dict(r, over=(gone - (r.alert_after | int(30))))] %}{% endfor %}{% set rows = ns.rows | sort(attribute=''name'')
         | sort(attribute=''late'', reverse=true) %}{% if rows %}| Device | Address | Assigned Screensaver | Last check-in
-        | Check-in | Alert after | Schedule |
+        | Check-in | Alert after | Schedule | Refresh |
 
-        |:--|:--|:--|:--|:--|--:|:--|
+        |:--|:--|:--|:--|:--|--:|:--|:--|
 
         {% for r in rows %}| {{ r.name }} | {{ r.address or ''—'' }} | {{ r.screensaver }} | {% if r.showing %}now{% elif
         r.last_seen %}{{ relative_time(as_datetime(r.last_seen)) }} ago{% else %}never{% endif %} | {% if not r.checkin %}🔕
         Off{% elif r.late %}⚠️ **Late {% if r.over >= 120 %}{{ (r.over / 60) | round(0) | int }} h{% else %}{{ [r.over, 1]
-        | max }} min{% endif %}**{% else %}✅ OK{% endif %} | {{ r.alert_after }} min | {{ r.schedule }} |
+        | max }} min{% endif %}**{% else %}✅ OK{% endif %} | {{ r.alert_after }} min | {{ r.schedule }} | {{ r.refresh }}
+        |
 
         {% endfor %}{% else %}No paired devices yet. Pair them on **Access & Pairing**.{% endif %}'
       visibility:
@@ -6366,7 +6367,8 @@ views:
     - type: markdown
       text_only: true
       content: 'Late devices first, then A–Z. Late devices are also in Settings › Repairs. *Not schedulable*: no Fully Kiosk
-        Browser device matched (for example a PC in a browser).'
+        Browser device matched. *No Fully (by choice)*: **Uses Fully Kiosk** is off. **Refresh**: how often the start page
+        and screensaver reload while the screensaver is on, and when that last happened.'
       visibility:
       - condition: state
         entity: select.ha_screensaver_management_access_mode
@@ -6414,6 +6416,27 @@ views:
       grid_options:
         columns: full
     - type: tile
+      entity: switch.ha_screensaver_management_device_uses_fully_kiosk
+      name: Uses Fully Kiosk
+      icon: mdi:cellphone-cog
+      color: teal
+      hide_state: false
+      features_position: inline
+      features:
+      - type: toggle
+      grid_options:
+        columns: full
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: 'Off for a TV, PC or other screen that never runs Fully Kiosk: no Fully repair, no schedule, and its Fully
+        Kiosk controls are hidden.'
+      visibility:
+      - condition: state
+        entity: switch.ha_screensaver_management_device_uses_fully_kiosk
+        state: 'off'
+    - type: tile
       entity: select.ha_screensaver_management_device_schedule
       name: Schedule
       icon: mdi:brightness-auto
@@ -6423,11 +6446,18 @@ views:
       - type: select-options
       grid_options:
         columns: full
+      visibility:
+      - &id001
+        condition: state
+        entity: switch.ha_screensaver_management_device_uses_fully_kiosk
+        state: 'on'
     - type: markdown
       text_only: true
       grid_options:
         columns: full
       content: 'The same setting as on **Device Schedules**. *Not schedulable*: no Fully Kiosk Browser device matched to it.'
+      visibility:
+      - *id001
     - type: tile
       entity: switch.ha_screensaver_management_device_check_in_alerts
       name: Check-in alerts
@@ -6450,21 +6480,51 @@ views:
       grid_options:
         columns: full
     - type: tile
-      entity: button.ha_screensaver_management_reload_device
-      name: Reload this device
-      icon: mdi:reload
+      entity: switch.ha_screensaver_management_device_page_refresh
+      name: Page refresh
+      icon: mdi:web-refresh
+      color: blue
+      hide_state: false
+      features_position: inline
+      features:
+      - type: toggle
+      grid_options:
+        columns: full
+      visibility: &id002
+      - condition: or
+        conditions:
+        - *id001
+        - condition: state
+          entity: switch.ha_screensaver_management_include_non_fully_devices
+          state: 'on'
+    - type: tile
+      entity: number.ha_screensaver_management_device_refresh_every
+      name: Refresh every (hours of screensaver)
+      icon: mdi:timer-refresh-outline
+      color: blue
+      hide_state: false
+      features_position: bottom
+      features:
+      - type: numeric-input
+        style: buttons
+      grid_options:
+        columns: full
+      visibility: *id002
+    - type: tile
+      entity: button.ha_screensaver_management_refresh_now
+      name: Refresh now
+      icon: mdi:refresh
       color: blue
       hide_state: true
       tap_action:
         action: perform-action
         perform_action: button.press
-        target:
-          entity_id: button.ha_screensaver_management_reload_device
+        target: &id003
+          entity_id: button.ha_screensaver_management_refresh_now
       icon_tap_action:
         action: perform-action
         perform_action: button.press
-        target:
-          entity_id: button.ha_screensaver_management_reload_device
+        target: *id003
       grid_options:
         columns: 6
     - type: tile
@@ -6481,12 +6541,196 @@ views:
         navigation_path: management-schedules
       grid_options:
         columns: 6
+    - type: heading
+      heading: Fully Kiosk
+      icon: mdi:cellphone-cog
+      heading_style: title
+      visibility:
+      - *id001
+    - type: picture-entity
+      entity: image.ha_screensaver_management_device_screenshot
+      show_name: false
+      show_state: false
+      grid_options:
+        columns: full
+      visibility:
+      - *id001
+    - type: tile
+      entity: switch.ha_screensaver_management_device_screensaver
+      name: Screensaver
+      icon: mdi:sleep
+      color: teal
+      hide_state: false
+      features_position: inline
+      features:
+      - type: toggle
+      grid_options:
+        columns: full
+      visibility:
+      - *id001
+    - type: tile
+      entity: button.ha_screensaver_management_device_load_start_url
+      name: Load start URL
+      icon: mdi:home-import-outline
+      color: teal
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target: &id004
+          entity_id: button.ha_screensaver_management_device_load_start_url
+      icon_tap_action:
+        action: perform-action
+        perform_action: button.press
+        target: *id004
+      grid_options:
+        columns: 6
+      visibility:
+      - *id001
+    - type: tile
+      entity: button.ha_screensaver_management_device_restart_app
+      name: Restart app
+      icon: mdi:restart
+      color: teal
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target: &id005
+          entity_id: button.ha_screensaver_management_device_restart_app
+        confirmation: &id006
+          text: Restart Fully Kiosk on this device?
+      icon_tap_action:
+        action: perform-action
+        perform_action: button.press
+        target: *id005
+        confirmation: *id006
+      grid_options:
+        columns: 6
+      visibility:
+      - *id001
+    - type: tile
+      entity: binary_sensor.ha_screensaver_management_device_screen
+      name: Screen
+      icon: mdi:monitor
+      color: teal
+      grid_options:
+        columns: 6
+      visibility:
+      - *id001
+    - type: tile
+      entity: sensor.ha_screensaver_management_device_battery
+      name: Battery
+      color: teal
+      state_content:
+      - state
+      - charging
+      grid_options:
+        columns: 6
+      visibility:
+      - *id001
+    - type: tile
+      entity: number.ha_screensaver_management_device_screensaver_timer
+      name: Screensaver timer
+      icon: mdi:timer-outline
+      color: teal
+      hide_state: false
+      features_position: bottom
+      features:
+      - type: numeric-input
+        style: buttons
+      grid_options:
+        columns: full
+      visibility:
+      - *id001
+    - type: tile
+      entity: switch.ha_screensaver_management_device_motion_detection
+      name: Motion detection
+      icon: mdi:motion-sensor
+      color: teal
+      hide_state: false
+      features_position: inline
+      features:
+      - type: toggle
+      grid_options:
+        columns: full
+      visibility:
+      - *id001
+    - type: tile
+      entity: switch.ha_screensaver_management_device_kiosk_mode
+      name: Kiosk Mode (admins)
+      icon: mdi:lock-outline
+      color: red
+      hide_state: false
+      features_position: inline
+      features:
+      - type: toggle
+      grid_options:
+        columns: full
+      visibility:
+      - *id001
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '**Kiosk Mode** needs Fully Plus. Set a **Kiosk PIN** in Fully on the tablet first, or nobody can leave Kiosk
+        Mode there. The integration never turns it on by itself.'
+      visibility:
+      - *id001
+      - condition: state
+        entity: switch.ha_screensaver_management_device_kiosk_mode
+        state:
+        - 'on'
+        - 'off'
   - type: grid
     visibility:
     - condition: state
       entity: select.ha_screensaver_management_access_mode
       state: Pairing
     cards:
+    - type: heading
+      heading: Device Upkeep
+      icon: mdi:broom
+      heading_style: title
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: Refresh = Fully's **Load start URL** plus a reload of the screensaver page. Timed refreshes only happen while
+        the screensaver is on; a touch restarts the count, so nobody using a device is interrupted.
+    - type: tile
+      entity: switch.ha_screensaver_management_refresh_after_ha_restart
+      name: Refresh after HA restart
+      icon: mdi:restart
+      color: blue
+      hide_state: false
+      features_position: inline
+      features:
+      - type: toggle
+      grid_options:
+        columns: full
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: Every device, 1 minute after Home Assistant starts (devices that come online later get it when they do).
+    - type: tile
+      entity: switch.ha_screensaver_management_include_non_fully_devices
+      name: Include non-Fully devices
+      icon: mdi:television
+      color: blue
+      hide_state: false
+      features_position: inline
+      features:
+      - type: toggle
+      grid_options:
+        columns: full
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: 'TVs, PCs and other screens without Fully: their screensaver page reloads after a restart and on their own
+        **Refresh every**. Off: only with **Refresh now**.'
     - type: heading
       heading: New Devices
       heading_style: title
@@ -6523,6 +6767,29 @@ views:
       features_position: bottom
       features:
       - type: select-options
+      grid_options:
+        columns: full
+    - type: tile
+      entity: switch.ha_screensaver_management_new_device_page_refresh
+      name: Page refresh
+      icon: mdi:web-refresh
+      color: blue
+      hide_state: false
+      features_position: inline
+      features:
+      - type: toggle
+      grid_options:
+        columns: full
+    - type: tile
+      entity: number.ha_screensaver_management_new_device_refresh_every
+      name: Refresh every (hours of screensaver)
+      icon: mdi:timer-refresh-outline
+      color: blue
+      hide_state: false
+      features_position: bottom
+      features:
+      - type: numeric-input
+        style: buttons
       grid_options:
         columns: full
     - type: heading
@@ -6586,7 +6853,7 @@ views:
       grid_options:
         columns: full
       content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
-        -%}{%- for k, v in a.items() if k in [''button.ha_screensaver_management_add_schedule'',''button.ha_screensaver_management_add_step'',''button.ha_screensaver_management_assign'',''button.ha_screensaver_management_move_all'',''button.ha_screensaver_management_remove_schedule'',''button.ha_screensaver_management_remove_step'',''button.ha_screensaver_management_rename_schedule'',''button.ha_screensaver_management_send_levels_now'',''number.ha_screensaver_management_step_full_brightness'',''number.ha_screensaver_management_step_minutes_before_or_after'',''number.ha_screensaver_management_step_screensaver_brightness'',''select.ha_screensaver_management_assign_schedule'',''select.ha_screensaver_management_move_from_schedule'',''select.ha_screensaver_management_move_to_schedule'',''select.ha_screensaver_management_schedule'',''select.ha_screensaver_management_schedule_devices'',''select.ha_screensaver_management_schedule_for_new_devices'',''select.ha_screensaver_management_schedule_step'',''select.ha_screensaver_management_step_time'',''switch.ha_screensaver_management_keep_levels_in_step'',''switch.ha_screensaver_management_schedule_remove_confirm'',''text.ha_screensaver_management_schedule_name'',''time.ha_screensaver_management_step_clock_time'']
+        -%}{%- for k, v in a.items() if k in [''button.ha_screensaver_management_add_schedule'',''button.ha_screensaver_management_add_step'',''button.ha_screensaver_management_assign'',''button.ha_screensaver_management_move_all'',''button.ha_screensaver_management_remove_schedule'',''button.ha_screensaver_management_remove_step'',''button.ha_screensaver_management_rename_schedule'',''button.ha_screensaver_management_send_levels_now'',''number.ha_screensaver_management_step_full_brightness'',''number.ha_screensaver_management_step_minutes_before_or_after'',''number.ha_screensaver_management_step_screensaver_brightness'',''select.ha_screensaver_management_assign_schedule'',''select.ha_screensaver_management_full_brightness_mode'',''select.ha_screensaver_management_move_from_schedule'',''select.ha_screensaver_management_move_to_schedule'',''select.ha_screensaver_management_schedule'',''select.ha_screensaver_management_schedule_devices'',''select.ha_screensaver_management_schedule_for_new_devices'',''select.ha_screensaver_management_schedule_step'',''select.ha_screensaver_management_step_time'',''switch.ha_screensaver_management_keep_levels_in_step'',''switch.ha_screensaver_management_schedule_remove_confirm'',''text.ha_screensaver_management_schedule_name'',''time.ha_screensaver_management_step_clock_time'']
         -%}{%- if ns.r is none or v.at > ns.r.at -%}{%- set ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set
         s = (now() - as_datetime(ns.r.at)).total_seconds() | int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60
         else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by != user -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what
@@ -6604,7 +6871,11 @@ views:
     - type: markdown
       content: '**Schedules need Fully Kiosk Browser.** A device can only be put on a schedule if it runs Fully Kiosk and
         is set up in Home Assistant''s **Fully Kiosk Browser** integration. Other devices (for example a PC in a browser)
-        show *Not schedulable*.'
+        show *Not schedulable*.
+
+
+        **Full = Tablet:** the schedule leaves screen brightness to the tablet: its own setting, or **Adaptive brightness**
+        (turn that on in the tablet''s Settings › Display when setting it up). Fully''s Screen Brightness is cleared for you.'
       grid_options:
         columns: full
     - type: markdown
@@ -6712,10 +6983,11 @@ views:
 
         |:--|:--|--:|--:|:--|
 
-        {% for r in t %}| {{ r.name }} | {{ r.schedule if r.schedulable else ''Not schedulable'' }} | {{ r.saver if r.saver
-        is not none else ''—'' }} | {{ r.full if r.full is not none else ''—'' }}{{ '' ⏳'' if r.levels == ''sending'' }}{{
-        '' ⚠️ didn’t stick'' if r.levels == ''stuck'' }} | {{ {''showing'': ''🟢 showing'', ''in use'': ''in use'', ''unreachable'':
-        ''⚠️ unreachable'', ''no Fully Kiosk'': ''no Fully Kiosk''}.get(r.status, r.status) }} |
+        {% for r in t %}| {{ r.name }} | {{ r.schedule if r.schedulable else (''No Fully (by choice)'' if r.no_fully else
+        ''Not schedulable'') }} | {{ r.saver if r.saver is not none else ''—'' }} | {{ ''Tablet'' if r.full_tablet else (r.full
+        if r.full is not none else ''—'') }}{{ '' ⏳'' if r.levels == ''sending'' }}{{ '' ⚠️ didn’t stick'' if r.levels ==
+        ''stuck'' }} | {{ {''showing'': ''🟢 showing'', ''in use'': ''in use'', ''unreachable'': ''⚠️ unreachable'', ''no Fully
+        Kiosk'': ''no Fully Kiosk'', ''no Fully (by choice)'': ''—''}.get(r.status, r.status) }} |
 
         {% endfor %}{% else %}No Fully Kiosk devices yet.{% endif %}'
       grid_options:
@@ -6723,7 +6995,9 @@ views:
     - type: markdown
       text_only: true
       content: 'Saver / Full: the levels sent to the device (0–255). Devices showing the screensaver dim right away; devices
-        in use change when their screensaver starts. **None**: hands off, Fully keeps its own levels.
+        in use change when their screensaver starts. **Tablet**: the schedule doesn''t set screen brightness. **None**: hands
+        off, Fully keeps its own levels. When a step changes the screensaver level while it''s showing, the screensaver is
+        turned off once and Fully starts it again at the new level.
 
 
         **Keep levels in step:** levels are only sent again when a device''s don''t match (when it comes back online, and
@@ -6785,11 +7059,11 @@ views:
       icon: mdi:swap-horizontal
     - type: markdown
       content: '{% set s = state_attr(''sensor.ha_screensaver_management_device_schedules'', ''schedules'') or [] %}| Name
-        | Devices | Steps |
+        | Devices | Steps | Full |
 
-        |:--|--:|--:|
+        |:--|--:|--:|:--|
 
-        {% for r in s %}| {{ r.name }}{{ '' ★'' if r.new }} | {{ r.devices }} | {{ r.steps }} |
+        {% for r in s %}| {{ r.name }}{{ '' ★'' if r.new }} | {{ r.devices }} | {{ r.steps }} | {{ r.full }} |
 
         {% endfor %}
 
@@ -6848,8 +7122,8 @@ views:
 
         |:--|:--|:--|--:|--:|
 
-        {% for r in s %}| {{ ''▶ '' if r.running }}{{ r.n }} | {{ r.label }} | {{ r.today }} | {{ r.saver }} | {{ r.full }}
-        |
+        {% for r in s %}| {{ ''▶ '' if r.running }}{{ r.n }} | {{ r.label }} | {{ r.today }} | {{ r.saver }} | {{ ''Tablet''
+        if state_attr(e, ''full_tablet'') else r.full }} |
 
         {% endfor %}
 
@@ -6873,7 +7147,7 @@ views:
       grid_options:
         columns: full
       content: '{%- set a = state_attr(''sensor.ha_screensaver_management_status'', ''activity'') or {} -%}{%- set ns = namespace(r=none)
-        -%}{%- for k, v in a.items() if k in [''button.ha_screensaver_management_add_schedule'',''button.ha_screensaver_management_add_step'',''button.ha_screensaver_management_assign'',''button.ha_screensaver_management_move_all'',''button.ha_screensaver_management_remove_schedule'',''button.ha_screensaver_management_remove_step'',''button.ha_screensaver_management_rename_schedule'',''button.ha_screensaver_management_send_levels_now'',''number.ha_screensaver_management_step_full_brightness'',''number.ha_screensaver_management_step_minutes_before_or_after'',''number.ha_screensaver_management_step_screensaver_brightness'',''select.ha_screensaver_management_assign_schedule'',''select.ha_screensaver_management_move_from_schedule'',''select.ha_screensaver_management_move_to_schedule'',''select.ha_screensaver_management_schedule'',''select.ha_screensaver_management_schedule_devices'',''select.ha_screensaver_management_schedule_for_new_devices'',''select.ha_screensaver_management_schedule_step'',''select.ha_screensaver_management_step_time'',''switch.ha_screensaver_management_keep_levels_in_step'',''switch.ha_screensaver_management_schedule_remove_confirm'',''text.ha_screensaver_management_schedule_name'',''time.ha_screensaver_management_step_clock_time'']
+        -%}{%- for k, v in a.items() if k in [''button.ha_screensaver_management_add_schedule'',''button.ha_screensaver_management_add_step'',''button.ha_screensaver_management_assign'',''button.ha_screensaver_management_move_all'',''button.ha_screensaver_management_remove_schedule'',''button.ha_screensaver_management_remove_step'',''button.ha_screensaver_management_rename_schedule'',''button.ha_screensaver_management_send_levels_now'',''number.ha_screensaver_management_step_full_brightness'',''number.ha_screensaver_management_step_minutes_before_or_after'',''number.ha_screensaver_management_step_screensaver_brightness'',''select.ha_screensaver_management_assign_schedule'',''select.ha_screensaver_management_full_brightness_mode'',''select.ha_screensaver_management_move_from_schedule'',''select.ha_screensaver_management_move_to_schedule'',''select.ha_screensaver_management_schedule'',''select.ha_screensaver_management_schedule_devices'',''select.ha_screensaver_management_schedule_for_new_devices'',''select.ha_screensaver_management_schedule_step'',''select.ha_screensaver_management_step_time'',''switch.ha_screensaver_management_keep_levels_in_step'',''switch.ha_screensaver_management_schedule_remove_confirm'',''text.ha_screensaver_management_schedule_name'',''time.ha_screensaver_management_step_clock_time'']
         -%}{%- if ns.r is none or v.at > ns.r.at -%}{%- set ns.r = v -%}{%- endif -%}{%- endfor -%}{%- if ns.r -%}{%- set
         s = (now() - as_datetime(ns.r.at)).total_seconds() | int -%}{%- if s < 300 -%}{%- set ago = ''just now'' if s < 60
         else (s // 60) ~ '' min ago'' -%}{%- if ns.r.by != user -%}⚠️ **{{ ns.r.by }} is editing here** (changed *{{ ns.r.what
@@ -6943,8 +7217,8 @@ views:
         columns: 6
     - type: markdown
       text_only: true
-      content: Type a name, then **Create** for a new schedule (one step, 12:00 PM · 20 / 150, picked above ready to edit),
-        or **Rename** to rename the schedule picked above.
+      content: Type a name, then **Create** for a new schedule (Full Brightness Mode Tablet, one step at 12:00 PM, picked
+        above ready to edit), or **Rename** to rename the schedule picked above.
     - type: markdown
       text_only: true
       grid_options:
@@ -6998,8 +7272,8 @@ views:
 
         |:--|:--|:--|--:|--:|
 
-        {% for r in s %}| {{ ''▶ '' if r.running }}{{ r.n }} | {{ r.label }} | {{ r.today }} | {{ r.saver }} | {{ r.full }}
-        |
+        {% for r in s %}| {{ ''▶ '' if r.running }}{{ r.n }} | {{ r.label }} | {{ r.today }} | {{ r.saver }} | {{ ''Tablet''
+        if state_attr(e, ''full_tablet'') else r.full }} |
 
         {% endfor %}
 
@@ -7127,6 +7401,22 @@ views:
       grid_options:
         columns: 12
     - type: tile
+      entity: select.ha_screensaver_management_full_brightness_mode
+      name: Full Brightness Mode
+      icon: mdi:brightness-7
+      hide_state: true
+      features_position: bottom
+      features:
+      - type: select-options
+      grid_options:
+        columns: full
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: full
+      content: '**Tablet**: steps only set the screensaver level; screen brightness is the tablet''s own (or Adaptive brightness).
+        **Set by schedule**: each step sets both. For the whole schedule.'
+    - type: tile
       entity: number.ha_screensaver_management_step_full_brightness
       name: Full brightness
       icon: mdi:brightness-7
@@ -7139,6 +7429,10 @@ views:
         style: buttons
       grid_options:
         columns: 12
+      visibility:
+      - condition: state
+        entity: select.ha_screensaver_management_full_brightness_mode
+        state: Set by schedule
     - type: markdown
       text_only: true
       content: Clock time is used for *At a time* steps; minutes before / after for Sunrise and Sunset. Steps sort themselves

@@ -27,7 +27,7 @@ from .const import (ACCESS_OPEN, ACCESS_PAIRING, ALARM_ICON_AUTO, ALARM_ICONS, A
                     OPT_ALARM_PANEL, OPT_CALENDARS, OPT_DASHBOARD_PAIRING, OPT_PHOTO_LIBRARY, OPT_PHOTO_SIZE,
                     OPT_SCREENSAVERS, PHOTO_SIZES, VERSION)
 from .entity import ScreensaverEntity
-from . import activity
+from . import activity, upkeep
 from .manager import clean_folder, slugify, tablet_key
 
 M = MANAGE_KEY
@@ -71,7 +71,9 @@ def _set_options(mgr, **changes) -> None:
 
 def entities(mgr, platform: str) -> list:
     """The Screensaver Management and Dashboard Management entities for one platform (and Device Schedules')."""
-    return _entities(mgr, platform) + sched_entities.entities(mgr, platform) + _checkin_entities(mgr, platform)
+    from . import upkeep_entities  # noqa: PLC0415
+    return (_entities(mgr, platform) + sched_entities.entities(mgr, platform) + _checkin_entities(mgr, platform)
+            + upkeep_entities.entities(mgr, platform))
 
 
 def _checkin_target(mgr) -> str | None:
@@ -93,8 +95,6 @@ def _checkin_entities(mgr, platform: str) -> list:
                 CheckinMinutes(mgr, M, "new_checkin_after", "New device check-in alert after")]
     if platform == "select":
         return [CheckinScreen(mgr, M, "checkin_screen", "Check-in screensaver")]
-    if platform == "button":
-        return [MButton(mgr, M, "device_reload", "Reload device", "mdi:reload")]
     return []
 
 
@@ -800,12 +800,6 @@ class MButton(ScreensaverEntity, ButtonEntity):
             await add_online(mgr, accounts.is_admin(mgr, self._context))
         elif f == "online_remove":
             await remove_online(mgr, accounts.is_admin(mgr, self._context))
-        elif f == "device_reload":
-            tid = _picked_tablet(mgr)
-            if not tid:
-                _fail(mgr, "devices", "There are no paired devices.")
-            mgr.bump(tablet_key(tid), "reload")
-            _done(mgr, "devices", f"Reloading Device {mgr.tablets[tid].get('name', tid)}.")
         elif f in ("page_reload", "photo_next"):
             key, label = picked_reload(mgr)
             mgr.bump(key, "reload" if f == "page_reload" else "next")
@@ -998,17 +992,28 @@ class ListSensor(ScreensaverEntity, SensorEntity):
                 st = mgr.status.get(tablet_key(tid), {})
                 vk = tablet_key(tid)
                 fid = mgr.fully.get(tid, {}).get("id")
+                no_fully = bool(mgr.tablets[tid].get("no_fully"))
                 sid = schedules.schedule_of(mgr, fid) if fid else None
                 rows.append({"name": name, "screensaver": mgr.screen_label(mgr.screen_for_tablet(tid)),
                              "address": mgr.tablet_address(tid), "showing": bool(st.get("showing")),
                              "last_seen": st["last_seen"].isoformat() if st.get("last_seen") else None,
                              # 0.8.0: check-in and schedule
                              "checkin": mgr.checkin_on(vk), "alert_after": mgr.offline_minutes(vk),
-                             "late": vk in mgr.late(), "fully": bool(fid),
-                             "schedule": (mgr.schedules[sid]["name"] if sid in mgr.schedules else "None")
-                             if fid else "Not schedulable"})
+                             "late": vk in mgr.late(), "fully": bool(fid) and not no_fully,
+                             "no_fully": no_fully,
+                             "schedule": "No Fully (by choice)" if no_fully else
+                             ((mgr.schedules[sid]["name"] if sid in mgr.schedules else "None")
+                              if fid else "Not schedulable"),
+                             # 0.8.2 Device Upkeep
+                             "refresh": upkeep.label(mgr, vk, bool(fid) and not no_fully)})
+            ptid = _picked_tablet(mgr)
             return {"tablets": rows, "late": len([r for r in rows if r["late"]]),
-                    "picked": mgr.tablets.get(_picked_tablet(mgr), {}).get("name")}
+                    "picked": mgr.tablets.get(ptid, {}).get("name"),
+                    # 0.8.2: what the Devices page shows for the picked device
+                    "picked_fully": bool(upkeep.picked_fd(mgr)),
+                    "picked_no_fully": bool(mgr.tablets.get(ptid, {}).get("no_fully")),
+                    "picked_matched": bool(ptid and mgr.fully.get(ptid, {}).get("id")),
+                    "upkeep": dict(mgr.upkeep)}
         if f == "screensavers":
             count = {}
             for rec in mgr.tablets.values():

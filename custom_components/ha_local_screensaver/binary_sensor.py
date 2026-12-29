@@ -16,6 +16,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     mgr = entry.runtime_data
     ents: list[BinarySensorEntity] = [Showing(mgr, key, "showing", "Page showing") for key in viewer_keys(mgr)]
     ents += [Paired(mgr, key, "paired", "Paired") for key in tablet_keys(mgr)]
+    from . import manage  # noqa: PLC0415
+    ents += manage.entities(mgr, "binary_sensor")
     add(ents)
 
 

@@ -104,9 +104,9 @@ async def test_080_device_schedules(hass, media):
     with patch.object(schedules, "_write", fake_write), patch.object(schedules.dt_util, "now", return_value=noon):
         await schedules.async_apply(mgr)
         await hass.async_block_till_done()
-        # both devices go on Standard (new devices); at 12:30 the Sunrise step runs (20 / 150)
+        # both devices go on Standard (new devices); at 12:30 the Sunrise step runs (20; 0.8.2: Full = Tablet)
         assert mgr.sched_assign == {d1.id: "standard", d2.id: "standard"}
-        assert sorted(wrote) == [("Gallery Fully", (20, 150)), ("Lobby Fully", (20, 150))]
+        assert sorted(wrote) == [("Gallery Fully", (20, None)), ("Lobby Fully", (20, None))]
         wrote.clear()
         await schedules.async_apply(mgr)
         assert wrote == []                                                         # nothing changed: nothing sent
@@ -191,8 +191,7 @@ async def test_080_write_calls_fully(hass):
         await schedules._write(hass, fd, (12, 100), (20, 150))
     assert calls == [("number", "set_value", {"entity_id": "number.f1_saver", "value": 12}),
                      ("number", "set_value", {"entity_id": "number.f1_screen", "value": 100}),
-                     ("switch", "turn_off", {"entity_id": "switch.f1_saver"}),
-                     ("switch", "turn_on", {"entity_id": "switch.f1_saver"})]
+                     ("switch", "turn_off", {"entity_id": "switch.f1_saver"})]      # 0.8.2: off only
     calls.clear()
     hass.states.async_set("switch.f1_saver", "off")                                 # in use: not interrupted
     with patch.object(ServiceRegistry, "async_call", fake):

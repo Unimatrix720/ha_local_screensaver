@@ -17,7 +17,7 @@ from homeassistant.exceptions import HomeAssistantError
 from .const import ACCESS_PAIRING, TABLET_PREFIX
 from .entity import ScreensaverEntity
 from .manager import slugify, tablet_key
-from .schedules import (AT_TIME, M, MAX_STEPS, NONE, STANDARD, SUNRISE, SUNSET, FullyDevice, async_apply,
+from .schedules import (AT_TIME, M, MAX_STEPS, NONE, SET, STANDARD, SUNRISE, SUNSET, TABLET, FullyDevice, async_apply,
                         device_label, device_screensaver, fully_devices, schedule_of, sort_steps, step_label,
                         summary)
 
@@ -111,7 +111,7 @@ class SchedPick(_Sel):
 
 def _targets(mgr) -> dict[str, list[str]]:
     """Device picker for Assign: each Fully device, and (Pairing mode) every device assigned a screensaver."""
-    devs = fully_devices(mgr.hass)
+    devs = fully_devices(mgr.hass, mgr)
     out = {device_label(mgr, fd): [fd.id] for fd in devs}
     if mgr.access == ACCESS_PAIRING:
         groups: dict[str, list[str]] = {}
@@ -261,11 +261,12 @@ async def press(mgr, f: str) -> None:
         sid = slugify(name) or "schedule"
         while sid in mgr.schedules:
             sid += "_2"
-        mgr.schedules[sid] = {"name": name, "steps": [{"at": "time", "offset": 0, "time": "12:00", "saver": 20,
-                                                       "full": 150}]}
+        mgr.schedules[sid] = {"name": name, "full_mode": TABLET,          # 0.8.2: the tablet's own brightness
+                              "steps": [{"at": "time", "offset": 0, "time": "12:00", "saver": 20, "full": 150}]}
         m.update(sched_name="", sched_edit=sid, sched_step=0, sched_remove_confirm=False)
         _changed(mgr)
-        _done(mgr, f"{name} created with one step: 12:00 PM · 20 / 150. It's picked, ready to edit.")
+        _done(mgr, f"{name} created with one step at 12:00 PM (screensaver 20; full brightness: the tablet's own). "
+                   "It's picked, ready to edit.")
     elif f == "sched_rename":
         sid, name = _edit_id(mgr), (m.get("sched_name") or "").strip()
         if not name:
@@ -355,7 +356,7 @@ class SchedSensor(ScreensaverEntity, SensorEntity):
 
     @property
     def native_value(self) -> str:
-        n = len([d for d in fully_devices(self.mgr.hass) if schedule_of(self.mgr, d.id) in self.mgr.schedules])
+        n = len([d for d in fully_devices(self.mgr.hass, self.mgr) if schedule_of(self.mgr, d.id) in self.mgr.schedules])
         s = len(self.mgr.schedules)
         return f"{s} schedule{'s' if s != 1 else ''} · {n} device{'s' if n != 1 else ''}"
 
@@ -400,7 +401,7 @@ def _picked_fully(mgr) -> str | None:
     from .manage import _picked_tablet  # noqa: PLC0415
     tid = _picked_tablet(mgr)
     fid = mgr.fully.get(tid, {}).get("id") if tid else None
-    return fid if fid and any(fd.id == fid for fd in fully_devices(mgr.hass)) else None
+    return fid if fid and any(fd.id == fid for fd in fully_devices(mgr.hass, mgr)) else None
 
 
 class DeviceSchedule(_Sel):
@@ -433,6 +434,33 @@ class DeviceSchedule(_Sel):
         done_note(self.mgr, "devices", f"{self.mgr.tablets.get(tid, {}).get('name', 'The device')} is on {option}.")
 
 
+FULL_MODES = {TABLET: "Tablet", SET: "Set by schedule"}
+
+
+class FullMode(_Sel):
+    """Full brightness mode (0.8.2) of the schedule picked at the top: Tablet leaves screen brightness to the
+    tablet (its own setting or Adaptive brightness; Fully's Screen Brightness is cleared), Set by schedule sets it
+    at each step."""
+    _attr_icon = "mdi:brightness-7"
+
+    def _opts(self) -> list[str]:
+        return list(FULL_MODES.values())
+
+    @property
+    def current_option(self) -> str:
+        return FULL_MODES[self.mgr.schedules[_edit_id(self.mgr)].get("full_mode", SET)]
+
+    def _pick(self, option: str) -> None:
+        mode = next((k for k, v in FULL_MODES.items() if v == option), None)
+        sid = _edit_id(self.mgr)
+        if not mode or self.mgr.schedules[sid].get("full_mode") == mode:
+            return
+        self.mgr.schedules[sid]["full_mode"] = mode
+        _changed(self.mgr, sid)
+        _done(self.mgr, f"{self.mgr.schedules[sid]['name']}: full brightness " + (
+            "is left to each tablet." if mode == TABLET else "is set by the schedule's steps."))
+
+
 def entities(mgr, platform: str) -> list:
     if platform == "select":
         return [SchedPick(mgr, M, "sched_edit", "Schedule"),
@@ -443,7 +471,8 @@ def entities(mgr, platform: str) -> list:
                 DevicePick(mgr, M, "sched_device", "Schedule devices"),
                 StepPick(mgr, M, "sched_step", "Schedule step"),
                 StepAt(mgr, M, "sched_at", "Step time"),
-                DeviceSchedule(mgr, M, "device_schedule", "Device schedule")]
+                DeviceSchedule(mgr, M, "device_schedule", "Device schedule"),
+                FullMode(mgr, M, "sched_full_mode", "Full brightness mode")]
     if platform == "number":
         return [StepNumber(mgr, M, "sched_saver", "Step screensaver brightness", 0, 255, 1, "mdi:brightness-4"),
                 StepNumber(mgr, M, "sched_full", "Step full brightness", 0, 255, 1, "mdi:brightness-7"),
@@ -471,7 +500,7 @@ def entities(mgr, platform: str) -> list:
 def _fully_of(mgr, key: str) -> FullyDevice | None:
     tid = key[len(TABLET_PREFIX):]
     fid = mgr.fully.get(tid, {}).get("id")
-    return next((fd for fd in fully_devices(mgr.hass) if fd.id == fid), None) if fid else None
+    return next((fd for fd in fully_devices(mgr.hass, mgr) if fd.id == fid), None) if fid else None
 
 
 FULLY_BUTTONS = (("fully_restart", "Restart Fully", "mdi:restart", "button", "press", "restartApp"),

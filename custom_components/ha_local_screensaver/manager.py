@@ -38,7 +38,7 @@ from homeassistant.helpers.event import async_call_later, async_track_time_chang
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from . import accounts, layout, schedules, transfer
+from . import accounts, layout, schedules, transfer, upkeep
 from .const import DASH_KEY, DASH_OFF, DASH_SWITCHES, MANAGE_KEY
 from .const import (
     ACCESS_OPEN,
@@ -302,7 +302,8 @@ class ScreensaverManager:
         self.account_status: dict = {}
         self.ids_080 = False
         self.want_ids: dict = {}
-        schedules.load(self, {})         # 0.8.0: unique ID -> its entity ID in the ha_screensaver_ scheme
+        schedules.load(self, {})
+        upkeep.load(self, {})            # 0.8.2 Device Upkeep         # 0.8.0: unique ID -> its entity ID in the ha_screensaver_ scheme
         self.admin_ids: set = set()      # 0.7.1: kept current by accounts.async_refresh
         self.user_names: dict = {}       # 0.8.1: user id -> name (who is editing), kept current the same way
         self.activity: dict = {}         # 0.8.1: entity id -> last change by a person (activity.py)
@@ -402,6 +403,7 @@ class ScreensaverManager:
                 self.dash[new] = bool(data["dash"].get("screens", True))
         self.online = {k: dict(v) for k, v in data.get("online", {}).items() if isinstance(v, dict)}
         schedules.load(self, data)                      # 0.8.0 Device Schedules
+        upkeep.load(self, data)                         # 0.8.2 Device Upkeep
         self.ids_080 = data.get("ids", 0) < 80          # 0.8.0: entity IDs move to the ha_screensaver_ scheme once
         self.accounts = {k: {"id": str(v["id"])} for k, v in data.get("accounts", {}).items()
                          if isinstance(v, dict) and v.get("id")}
@@ -446,6 +448,7 @@ class ScreensaverManager:
             self.hass.async_create_task(self.async_check_weather())
             self.hass.async_create_task(accounts.async_check_kiosk(self))
             schedules.start(self)
+            upkeep.start(self, restarted=False)          # an integration reload: no after-restart refresh
         else:
             self._unsubs.append(self.hass.bus.async_listen_once(
                 EVENT_HOMEASSISTANT_STARTED, lambda _e: self.hass.async_create_task(self.async_check_weather())))
@@ -453,6 +456,8 @@ class ScreensaverManager:
                 EVENT_HOMEASSISTANT_STARTED, lambda _e: self.hass.async_create_task(accounts.async_check_kiosk(self))))
             self._unsubs.append(self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED,
                                                                 lambda _e: schedules.start(self)))
+            self._unsubs.append(self.hass.bus.async_listen_once(
+                EVENT_HOMEASSISTANT_STARTED, lambda _e: upkeep.start(self, restarted=True)))
         self._save()
         # Tablets can be served from the cache right away (even if the NAS isn't up yet), then the folders are
         # read once in the background, with a few retries if the photo folder isn't reachable yet.
@@ -1064,7 +1069,7 @@ class ScreensaverManager:
                 "starter_copied": self.starter_copied, "starter_templates": self.starter_templates,
                 "samples": self.samples, "preview_cards": self.preview_cards,
                 "dash": self.dash, "online": self.online, "trash": self.trash, "accounts": self.accounts,
-                "ids": 0 if self.ids_080 else 80, **schedules.save_data(self)}
+                "ids": 0 if self.ids_080 else 80, **schedules.save_data(self), **upkeep.save_data(self)}
 
     def _migrate_alarm_setting(self) -> str | None:
         """0.3.0 kept an 'alarm_entity' per device. 0.3.1 has one panel in Configure plus a Show alarm switch.
@@ -1301,6 +1306,7 @@ class ScreensaverManager:
                 vk = tablet_key(tid)                        # 0.8.0: a new device starts with the New Devices check-in
                 self.checkin[vk] = self.new_checkin_on()
                 self.offline[vk] = self.new_checkin_minutes()
+                upkeep.new_device(self, vk)                 # 0.8.2: and the New Devices page refresh
                 self._save()
                 self._save_pairing()
                 self._drop_expired()

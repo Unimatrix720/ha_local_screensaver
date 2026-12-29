@@ -23,6 +23,7 @@ async def test_081_keep_levels_in_step(hass, media):
     entry = await _setup(hass, {"calendars": [], "screensavers": {}})
     mgr = entry.runtime_data
     assert st(hass, f"switch.{M}_keep_levels_in_step").state == "on"                 # on by default
+    mgr.schedules["standard"]["full_mode"] = "set"                                  # these tests set both levels
     _fully(hass)
     wrote = []
     clock = [dt_util.utcnow()]
@@ -89,6 +90,7 @@ async def test_081_keep_levels_in_step(hass, media):
 async def test_081_back_online(hass, media):
     entry = await _setup(hass, {"calendars": [], "screensavers": {}})
     mgr = entry.runtime_data
+    mgr.schedules["standard"]["full_mode"] = "set"
     dev = _fully(hass)
     from homeassistant.helpers import device_registry as dr
     fentry = hass.config_entries.async_get_entry(next(iter(dr.async_get(hass).async_get(dev.id).config_entries)))

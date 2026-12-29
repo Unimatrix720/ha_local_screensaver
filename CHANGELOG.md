@@ -2,6 +2,14 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.8.2
+- **Device Upkeep** (Devices page): a refresh is Fully's Load start URL plus a reload of the screensaver page. Timed: after each *Refresh every* hours of screensaver time (2 to start with; a touch restarts the count, so it never interrupts anyone), per device with New Devices defaults. **Refresh after HA restart** (on): every device 1 minute after Home Assistant starts, and devices that come online in the next 10 minutes when they do. **Include non-Fully devices** (off): TVs and PCs get their screensaver page reloaded too. **Refresh now** replaces Reload this device. A **Refresh** column in the Devices table shows the setting and the last time.
+- **Uses Fully Kiosk** per device: off for a TV, PC or other screen that never runs Fully: no Fully repair, no schedule ("No Fully (by choice)"), Fully controls hidden.
+- **Fully Kiosk controls** for the picked device on the Devices page: Screenshot, Screensaver, Load start URL, Restart app, Screen (status), Battery (and charging), Screensaver timer, Motion detection, and **Kiosk Mode** for admins only (Fully Plus; off unless an admin turns it on).
+- **Full Brightness Mode** per schedule: **Tablet** (default for Standard and new schedules) sends only the screensaver level and clears Fully's Screen Brightness, so the tablet's own or Adaptive brightness is used; **Set by schedule** works as before. An unchanged Standard switches to Tablet on upgrade. Tables show "Tablet" in the Full column.
+- A showing screensaver whose level changes is turned **off once**; Fully starts it again at the new level (no more off-and-on that could race Fully's delay).
+- Dashboard v7.5.
+
 ## 0.8.1
 - **Keep levels in step** (Device Schedules, on to start with): levels are only sent again when a device's don't match the step, checked 30 seconds after a device comes back online and every 5 minutes for all devices (it reads what Home Assistant already has, so it costs next to nothing). After any send a device shows ⏳ for 2 minutes while Fully answers, then it's checked; a mismatch is sent once more, and after a second miss it shows ⚠️ *didn't stick* until the next step or **Send levels now** (no endless retries). Devices on None are never touched. Turn it off to send only at each step.
 - **Edit Schedule:** one **Schedule** pick list. **Remove** removes the schedule picked at the top (the separate Schedule to remove list is gone; picking another schedule turns the confirm switch off). **Create** and **Rename** share one **Schedule name** box (`text.ha_screensaver_management_schedule_name`; New schedule name and Rename schedule to are removed).
