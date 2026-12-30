@@ -176,7 +176,7 @@ Messages fade from one to the next (Message fade): the background crossfades and
 - **Background style**: **Radial** (default), **Top to bottom**, **Diagonal** or **Solid**. With color 2 off, the gradients shade color 1 from lighter to darker (Radial is the soft light in the middle); with color 2 on, they go from color 1 to color 2 (Radial: color 1 in the middle, color 2 at the edges). Solid uses color 1 only.
 - **Message font 1 title** and **Message font 2 content**: Standard (the device's own font) or one of 10 fonts that come with the integration: Great Vibes, Dancing Script, Playfair Display, Tinos (Times look), Lora, Montserrat, Inter, Comic Neue (Comic Sans look), Bebas Neue, Caveat. The content font can be **Same as title** (default), e.g. a Great Vibes title over easy-to-read Lora. Nothing to install on the device; it fetches the fonts in use from HA and keeps them. The fonts are also used in the message card.
 - **Message size** (Small, Medium, Large, Extra large) and **Message align** (Center, Left, Right). A long message shrinks to fit.
-- **Message image 1 header** and **Message image 2 footer**: images from **`/media/Screensaver Images`** (made at setup; `images_share` on the Default's Photo share sensor), shown above and below the message, each with its own size. Resized and cached like logos. **154 starter images** come with the integration (see below). The header can also be **Screensaver logo**: each screensaver's own logo (its Logo source), in its own colors, so one template works at every venue.
+- **Message image 1 header** and **Message image 2 footer**: images from **`/media/Screensaver Images`** (made at setup; `images_share` on the Default's Photo share sensor), shown above and below the message, each with its own size. Resized and cached like logos. **580 starter images** come with the integration (see below). The header can also be **Screensaver logo**: each screensaver's own logo (its Logo source), in its own colors, so one template works at every venue.
 - **Message image 1 header color** and **Message image 2 footer color** (color wheels, default **gold** `#d9b76a`): one-color images, like all the starter images, are drawn in that color. Turn the color off for a full-color logo or photo: it then shows in its own colors. (Images picked before 0.5.0 keep their own colors.)
 - **Background when no message** (next to Background): what the board shows with no active message: **Photos** (default: the slideshow comes back until the next message or calendar event), **Color** (the color background with the header and footer; the header twice as big in the middle), or **Default message** (**Message default 1 title** and **Message default 2 content**). One style for both: the colors, Background style and fonts you set are used while messages show and when there's no message.
 - On a light background color, the clock over the photo takes the message color, without its dark shadow.
@@ -204,11 +204,13 @@ A non-admin manager can't open Configure, so the **Message Templates** device ha
 - **Template discard changes** goes back to the template's saved look. **Background colors swap** trades Color 1 and Color 2.
 - On the Template preview link page, **Upload header** / **Upload footer** save a picture into Screensaver Images and pick it in the template being edited.
 - **Template save** keeps the changes (a new template when Template is New). **Template save as new** makes a copy under a new Template name. Nothing changes on any screen until a save.
-- There is **no delete** on the dashboard: templates are removed only in Configure.
+- **Rename template** (0.8.4): renames the template being edited to the name in **New template name**, right away (not with Save). Screensavers that use it keep it. Calendar events pick templates by name, so **Template status** `note` says which `template:` lines to update.
+- **Find header image** / **Find footer image**, **Header preview** / **Footer preview**: see Find and previews, below.
+- Templates are removed on **Management › Message Templates** (Manager and admins) or in Configure, not here.
 
 ## Starter headers and footers
 
-The integration comes with **154 images** (original art; all one-color except the two `(color)` versions) that are copied into `/media/Screensaver Images` at setup. A file that's already there is never overwritten, and one you delete isn't copied again. Each file name starts with its category, so the Message image 1 header / 2 footer pick lists group themselves:
+The integration comes with **580 images** (original art; one-color, plus the `(color)` versions) that are copied into `/media/Screensaver Images` at setup. A file that's already there is never overwritten, and one you delete isn't copied again. Each file name starts with its category, so the Message image 1 header / 2 footer pick lists group themselves:
 
 | Category | Images |
 |---|---|
@@ -217,6 +219,8 @@ The integration comes with **154 images** (original art; all one-color except th
 | Event (18) | Wedding, Anniversary, Bridal bouquet, Birthday, Party, Graduation, Baby shower, Trophy, Award, Microphone, Lightbulb, Music notes, Dinner, Pennants, Memorial, Tiara |
 | Sports (21) | Football, Basketball, Soccer (2 each), Baseball, Volleyball, Hockey, Golf, Tennis, Pickleball, Bowling, Swimming, Running, Cycling, Skiing, Cheer, Medal, Balls |
 | Animal (12), Western (7), Geek (9), Fantasy (8), Hero (5), Outdoors (5), School (5), Farm (7), Music (9), Season (5) | Horses, dogs, cats, cowboy, gamepad, castle, generic superhero, mountains, school bus, barn, guitars, seasons and more |
+
+**0.8.4 added 426** (each set has a header and a footer, one-color and `(color)`): **Spring / Summer / Fall / Winter**; **Wildlife** (elk, deer, moose, bear, buffalo, mountain lion, bighorn sheep, wolf, fox, eagle and bald eagle poses, turkey, duck, pheasant, trout: full bodies and heads); **Ocean** (shark, hammerhead, sea turtle, humpback whale, dolphin, seahorse, jellyfish, manta ray, octopus, squid, lobster, starfish); **Outdoors** (camping, hunting, fishing, off-road, hiking, trail riding, red rock, cabin); **Vacation** (beach palms, island, resort, travel); more **Holiday** (Valentine's Day, Patriotic, Pioneer Day, Labor Day, Cinco de Mayo, Earth Day, Kwanzaa, Mardi Gras); **Food**; **Home** (welcome home, family, cleaning day, garbage day); **Weather** and **Notice** (rain, storm, wind, power outage, heat and cold warnings); **Venue** (welcome, Wi-Fi, meeting, now open, safety notice); **Kids** (dinosaurs, toys, space, summer camp); and plain silhouettes of the animals. Type part of a name in **Find header image** to get to them quickly.
 
 Every category except Border has a slim **"<Category> - Footer"** that goes with its headers. The pick lists show the names without `.svg`. Two are in full color: **Holiday - 4th of July bunting (color)** and **Border - Stars (color)** (turn the image's color off to see their own colors).
 
@@ -247,6 +251,11 @@ Build a template for a client and send it to them as a file or a code.
 
 [![Template preview page with Files, Upload and Catalog](docs/screens/preview_page.jpg)](docs/screens/preview_page.jpg)
 
+## Find and previews (0.8.4)
+
+- **Find header image**, **Find footer image** (Screensaver Editor and Message Templates) and **Find logo** (Screensaver Editor): type part of a name (*elk*, *winter*) and that one pick list only shows the pictures whose names have it. None and the picture picked now always stay. The box's `matches` / `total` attributes give the count. Each box narrows only its own list, and clears itself after 10 minutes (everyone on the dashboard shares it). Find logo is shown on the dashboard only when there are more than 10 logos.
+- **Header preview**, **Footer preview** (both) and **Logo preview** (Screensaver Editor): image entities that draw the picked picture the way the screens do. One-color pictures in their Message image color (footer color off = the header's color; both off = their own colors), on Background color 1. The logo with its Logo style (card, shadow or glow). Header = Screensaver logo shows the logo. A missing or unreadable file says so. They follow the editor's unsaved changes.
+
 ## Screensaver Editor (dashboard)
 
 The Screensaver Editor's and Message Templates' entity IDs are the same on every install (`select.ha_screensaver_editor_…`, `select.ha_screensaver_templates_…`), whatever the install name, so one dashboard works everywhere. Renaming them by hand doesn't stick: they go back at the next start.
@@ -259,6 +268,7 @@ One device for a dashboard that edits **any** screensaver, so a dashboard doesn'
 - **Discard changes** goes back to what's saved. **Reset to default** makes the screensaver follow the Default for everything (its message stays; not on the Default).
 - **Status**: Saved or Unsaved changes. Attributes: `screensaver`, `unsaved` (what isn't saved), `own` (settings the screensaver has as its own), `follows_default` (how many follow the Default), `note` (e.g. unsaved changes thrown away when you picked another screensaver).
 - **Preview on**: a screensaver whose devices show the unsaved changes for 2 minutes, then go back by themselves.
+- **Rename screensaver** (0.8.4): renames the screensaver being edited to the name in **New screensaver name** (not the Default; save or discard unsaved changes first). Its devices keep it. Removing is on **Management › Screensavers**.
 - **Preview link**: open it on a computer on the home network. It shows the screensaver with your unsaved changes (photos, calendar, weather and all) and follows the editor live. At the bottom center: **Files: Export / Import** and **📚 Catalog** (upload and pick pictures; see Preview & Files, below).
 - **Photo next** and **Page reload** act on the picked screensaver's devices right away (on the Default: every device).
 - **New screensaver name** + **Add screensaver** (follows the Default) or **Save as new screensaver** (a copy of what's in the editor, unsaved changes included). The integration reloads for a few seconds and the editor opens the new one. Removing a screensaver stays in Configure.
@@ -575,18 +585,23 @@ Change it under **Configure → Access**.
 | Preview on | Screensaver Editor | A screensaver whose devices show the unsaved changes for 2 minutes (then Off) |
 | Preview link | Screensaver Editor | A link (also in `url`) that shows the screensaver with the unsaved changes, live, with Export / Import, Upload and the Catalog |
 | New screensaver name / New screensaver start / Create screensaver | Screensaver Editor | Name, Start fresh or Copy of the screensaver being edited, then make it (the editor opens it). Add screensaver and Save as new screensaver do the same in one step |
+| Rename screensaver | Screensaver Editor | The screensaver being edited gets the name in New screensaver name (0.8.4) |
+| Find header image / Find footer image, Header preview / Footer preview | Screensaver Editor, Message Templates | Narrow one pick list by name (clears after 10 minutes); the picked picture as the screens draw it (0.8.4) |
+| Find logo, Logo preview | Screensaver Editor | The same for Logo source (Find logo is unavailable with 10 logos or fewer) |
 | Sample 1–3 title / content / template | Screensaver Editor | Messages the previews rotate through instead of the real ones |
 | Background colors swap | Screensaver Editor, Message Templates | Color 1 and Color 2 trade places (waits for Save) |
 | Pairing waiting / code / device name / screensaver, Pair device, Pairing clear requests | Screensaver Editor | Pair devices from a dashboard (Pairing mode, with Pair from the dashboard on in Configure → Access) |
-| Template status | Message Templates | Saved, Unsaved changes or Not saved yet. Attributes `template`, `unsaved`, `created`, `new_name`, `new_name_error` |
+| Template status | Message Templates | Saved, Unsaved changes or Not saved yet. Attributes `template`, `unsaved`, `created`, `new_name`, `new_name_error`, `note` (the last rename), `used_by` |
+| Rename template | Message Templates | The template being edited gets the name in New template name, right away (0.8.4) |
 | New template name / New template start / Create template | Message Templates | Name, Start fresh or Copy of the template being edited, then make it (the editor opens it) |
 | Template discard changes | Message Templates | Back to the template's saved look |
 | Template for all screens | Message Templates | The Default's Message template (changes right away), with an ID that's the same on every install |
 | Preview cards | Message Templates | Shows a sample calendar card and the Room Controls button on the Template preview page, in the template's Card look |
-| Sidebar dashboard, Calendars, Alarm, Photos, Screensavers, Devices, Device Schedules, Device access and pairing, Remove screensaver, Remove device | Dashboard Management | Show the built-in sidebar dashboard, and each part of its Management tab (IDs like `switch.ha_screensaver_dashboard_remove_device`) |
+| Sidebar dashboard, Calendars, Alarm, Photos, Screensavers, Devices, Device Schedules, Device access and pairing, Remove screensaver, Remove device | Dashboard Management | Show the built-in sidebar dashboard, and each part of its Management tab (IDs like `switch.ha_screensaver_dashboard_remove_device`; Screensavers also shows Message Templates) |
 | Calendar add / remove, Add room from calendar, Alarm panel / mode / mode icon, Photo library, Photo size, Access mode, Screens, Page reload, Photo next | Screensaver Management | The install's settings from Configure, for the Management tab (IDs like `select.ha_screensaver_management_access_mode`) |
 | Pairing code / device name / screensaver, Pair device, Pairing request, Pairing deny / clear requests, Device, Device screensaver, Device unpair | Screensaver Management | Pairing and paired devices from the dashboard |
 | Rename screensaver, Rename to, Remove screensaver, Remove confirm | Screensaver Management | Rename or remove a screensaver; Remove only works while Remove confirm is on (off again after a minute) |
+| Template, Template rename to, Rename template, Template remove confirm, Remove template, Message templates (sensor) | Screensaver Management | Management › Message Templates (0.8.4): rename or remove a template (Remove: Manager and admins, with the confirm switch); the sensor lists every template and what uses it |
 | Schedule, Schedule name, Schedule step, Step time, Step clock time, Step minutes before or after, Step screensaver / full brightness, Assign schedule, Schedule devices, Schedule for new devices, Move from / to schedule, Device schedule, Keep levels in step, Device schedules (sensor) and the Add / Rename / Remove schedule, Add / Remove step, Assign, Move all, Send levels now buttons | Screensaver Management | Device Schedules (IDs like `select.ha_screensaver_management_schedule`); the sensor's attributes are the tables on the dashboard |
 | Device uses Fully Kiosk, Device page refresh, Device refresh every, Refresh now, New device page refresh, New device refresh every, Refresh after HA restart, Include non-Fully devices, and the picked device's Device screenshot / screensaver / load start URL / restart app / screen / battery / screensaver timer / motion detection / kiosk mode | Screensaver Management | Device Upkeep and the Devices page's Fully Kiosk controls (0.8.2); Full brightness mode is with the schedule entities |
 | Calendars, Photo folders, Photo cache, Pairing requests, Devices, Screensavers, Dashboard, Status | Screensaver Management | Counts and lists for the Management tab; Status is the last change made there, with the page it belongs to and who made it (and, not recorded, who changed what in the last 5 minutes, for the in-use warnings) |

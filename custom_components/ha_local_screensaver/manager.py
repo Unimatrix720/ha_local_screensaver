@@ -283,7 +283,8 @@ class ScreensaverManager:
         # Screensaver Editor (0.5.6): the screensaver it edits and the changes not saved yet (only what differs)
         self.ed_key = DEFAULT_KEY
         self.ed_edits: dict = {}
-        self.ed_note = ""                            # e.g. unsaved changes thrown away by picking another screensaver
+        # ed_note (a property): e.g. unsaved changes thrown away by picking another screensaver; kept in hass.data so
+        # 0.8.4's "Renamed X to Y" survives the reloads a rename makes
         self.ed_token = secrets.token_urlsafe(12)    # Screensaver preview link (changes when HA restarts)
         self.ed_show: dict | None = None             # {"key", "until"}: that screensaver's tablets show the editor's draft
         self._ed_show_unsub: Callable[[], None] | None = None
@@ -321,8 +322,18 @@ class ScreensaverManager:
         self.ed_new_copy = False                     # New screensaver start: Copy (True) or Start fresh
         self.created = hass.data.get(DOMAIN, {}).pop("created", "")   # name of the screensaver just made here
         self.ed_new_name = ""                        # New screensaver name (Add screensaver / Save as new screensaver)
+        self.t_note = ""                             # 0.8.4: Message Templates: the last rename
+        self.find: dict[tuple[str, str], str] = {}   # 0.8.4: Find header / footer image, Find logo: (key, field) -> text
         # Sample messages for the editor's previews: [{"text", "sub", "template"}] (0.5.7)
         self.samples: list[dict] = [{"text": "", "sub": "", "template": ""} for _ in range(SAMPLE_COUNT)]
+
+    @property
+    def ed_note(self) -> str:
+        return self.hass.data.get(DOMAIN, {}).get("ed_note", "")
+
+    @ed_note.setter
+    def ed_note(self, value: str) -> None:
+        self.hass.data.setdefault(DOMAIN, {})["ed_note"] = value
 
     # ---------------- setup ----------------
     @property
@@ -1720,7 +1731,32 @@ class ScreensaverManager:
         except ValueError as err:
             new_name, new_error = "", str(err)
         return {"state": state, "template": self.draft.get("name") or "New template", "unsaved": unsaved,
-                "created": self.t_created or None, "new_name": new_name or None, "new_name_error": new_error or None}
+                "created": self.t_created or None, "new_name": new_name or None, "new_name_error": new_error or None,
+                "note": self.t_note or None, "used_by": self.template_users(tid) if tid in self.templates else []}
+
+    def template_users(self, tid: str) -> list[str]:
+        """0.8.4: the screensavers that show this template (their own pick, or following the Default's)."""
+        return [self.screen_label(k) for k in self.screen_keys() if self.get(k, "message_template") == tid]
+
+    @callback
+    def rename_template(self, tid: str | None, name: str) -> tuple[str, str]:
+        """0.8.4 Rename template: right away, not with Save. Screensavers keep it (they use its ID); calendar events
+        pick templates by name, so the note says to update their template: lines. Returns (old, new)."""
+        if tid not in self.templates:
+            raise ValueError("Pick a saved template first (a new one is made with Create).")
+        name = self.check_template_name(name, tid)
+        old = self.templates[tid]["name"]
+        if name == old:
+            raise ValueError(f"It's already named {old}.")
+        self.templates[tid]["name"] = name
+        if self.draft.get("id") == tid:
+            self.draft["name"] = name
+        self.t_new_name, self.t_created = "", ""
+        self.t_note = (f"Renamed {old} to {name}. Calendar events with “template: {old}” need updating to "
+                       f"“template: {name}”.")
+        self._save()
+        self._notify_all()
+        return old, name
 
     @callback
     def create_template(self) -> str:
@@ -1748,7 +1784,7 @@ class ScreensaverManager:
 
     @callback
     def pick_draft(self, option: str) -> None:
-        self.t_created = ""
+        self.t_created = self.t_note = ""
         self.new_draft(None if option == NEW_TEMPLATE else self.template_id(option))
         self._refresh_images()
 
@@ -2056,6 +2092,43 @@ class ScreensaverManager:
         if slug in self.screensavers:
             raise ValueError(f"There is already a screensaver named {self.screensavers[slug]}.")
         return name, slug
+
+    def check_rename(self, slug: str, name: str) -> str:
+        """0.8.4: the clean new name for a screensaver, or a ValueError (the Default keeps its name)."""
+        if slug not in self.screensavers:
+            raise ValueError("The Default keeps its name: pick a screensaver to rename.")
+        name = re.sub(r"\s+", " ", name or "").strip()[:NEW_NAME_MAX]
+        if not slugify(name) or slugify(name) == DEFAULT_KEY:
+            raise ValueError("Type the new name (letters or numbers) first.")
+        clash = next((n for k, n in self.screensavers.items() if k != slug and
+                      (n.lower() == name.lower() or k == slugify(name))), None)
+        if clash:
+            raise ValueError(f"There is already a screensaver named {clash}.")
+        if name == self.screensavers[slug]:
+            raise ValueError(f"It's already named {name}.")
+        return name
+
+    @callback
+    def rename_screensaver(self, slug: str, name: str) -> tuple[str, str]:
+        """0.8.4: rename a screensaver (Screensaver Editor or Management). Its devices keep it: they point at its ID,
+        not its name. Applied without a reload (the device gets the new name). Returns (old, new)."""
+        name = self.check_rename(slug, name)
+        old = self.screensavers[slug]
+        opts = dict(self.entry.options)
+        opts[OPT_SCREENSAVERS] = {**self.screensavers, slug: name}
+        self.hass.config_entries.async_update_entry(self.entry, options=opts)
+        return old, name
+
+    @callback
+    def editor_rename(self) -> str:
+        """0.8.4 Rename (Screensaver Editor): the screensaver being edited gets the name in the Name box."""
+        if self.ed_edits:
+            raise ValueError("Save or discard the unsaved changes first, then rename.")
+        old, name = self.rename_screensaver(self.ed_key, self.ed_new_name)
+        self.ed_new_name = ""
+        self.ed_note = f"Renamed {old} to {name}. Its devices keep it."
+        self._notify(EDITOR_KEY)
+        return name
 
     @callback
     def add_screensaver(self, copy: bool) -> str:  # noqa: C901
@@ -2798,8 +2871,12 @@ class ScreensaverManager:
             if root:
                 self.folders = await self.hass.async_add_executor_job(self._scan_folders, root)
                 self.mounts = await self.hass.async_add_executor_job(self._read_mounts, root)
-                self.logo_files = await self.hass.async_add_executor_job(self._scan_logos, root)
-                self.image_files = await self.hass.async_add_executor_job(self._scan_logos, root, IMAGES_FOLDER)
+                # 0.8.4: an upload that lands while the folders are read stays in the list
+                before_logos, before_images = set(self.logo_files), set(self.image_files)
+                logos = await self.hass.async_add_executor_job(self._scan_logos, root)
+                self.logo_files = sorted({*logos, *(set(self.logo_files) - before_logos)}, key=str.lower)
+                images = await self.hass.async_add_executor_job(self._scan_logos, root, IMAGES_FOLDER)
+                self.image_files = sorted({*images, *(set(self.image_files) - before_images)}, key=str.lower)
             full = folders is None
             todo = self.folders_in_use() if full else folders
             for delay in (0, *(STARTUP_RETRIES if retries else ())):

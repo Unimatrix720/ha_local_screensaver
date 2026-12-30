@@ -28,7 +28,7 @@ from .const import (ACCESS_OPEN, ACCESS_PAIRING, ALARM_ICON_AUTO, ALARM_ICONS, A
                     OPT_SCREENSAVERS, PHOTO_SIZES, VERSION)
 from .entity import ScreensaverEntity
 from . import activity, upkeep
-from .manager import clean_folder, slugify, tablet_key
+from .manager import clean_folder, tablet_key
 
 M = MANAGE_KEY
 PICK_ADD = "Pick to add"
@@ -72,8 +72,9 @@ def _set_options(mgr, **changes) -> None:
 def entities(mgr, platform: str) -> list:
     """The Screensaver Management and Dashboard Management entities for one platform (and Device Schedules')."""
     from . import upkeep_entities  # noqa: PLC0415
+    from . import browse  # noqa: PLC0415
     return (_entities(mgr, platform) + sched_entities.entities(mgr, platform) + _checkin_entities(mgr, platform)
-            + upkeep_entities.entities(mgr, platform))
+            + upkeep_entities.entities(mgr, platform) + browse.entities(mgr, platform))
 
 
 def _checkin_target(mgr) -> str | None:
@@ -870,17 +871,14 @@ class MButton(ScreensaverEntity, ButtonEntity):
         slug = picked_screen(mgr, "rename")
         if not slug:
             _fail(mgr, "screens", "There are no screensavers to rename (the Default keeps its name).")
-        name = re.sub(r"\s+", " ", mgr.m.get("rename_to", "")).strip()[:NEW_NAME_MAX]
-        if not slugify(name) or slugify(name) == DEFAULT_KEY:
-            _fail(mgr, "screens", "Type the new name (letters or numbers) in Rename to first.")
-        clash = next((n for k, n in mgr.screensavers.items() if k != slug and
-                      (n.lower() == name.lower() or k == slugify(name))), None)
-        if clash:
-            _fail(mgr, "screens", f"There is already a screensaver named {clash}.")
+        try:
+            name = mgr.check_rename(slug, mgr.m.get("rename_to", ""))
+        except ValueError as err:
+            _fail(mgr, "screens", str(err))
         old = mgr.screensavers[slug]
         mgr.m["rename_to"] = ""
-        _done(mgr, "screens", f"Renamed {old} to {name}.")
-        _set_options(mgr, **{OPT_SCREENSAVERS: {**mgr.screensavers, slug: name}})
+        _done(mgr, "screens", f"Renamed {old} to {name}. Its devices keep it.")
+        mgr.rename_screensaver(slug, name)
 
     def _remove(self) -> None:
         mgr = self.mgr

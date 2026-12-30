@@ -110,7 +110,8 @@ class ResetButton(ScreensaverEntity, ButtonEntity):
 
 class SaveTemplateButton(ScreensaverEntity, ButtonEntity):
     """Template save: keeps the changes (a new template if Template is New). Template save as new: a copy under the
-    Template name (give it a new name first). There is no delete here: templates are removed in Configure."""
+    Template name (give it a new name first). There is no delete here: templates are removed on Management ›
+    Message Templates or in Configure."""
 
     def __init__(self, mgr, key, field, name, as_new: bool) -> None:
         super().__init__(mgr, key, field, name)
@@ -168,6 +169,7 @@ EDITOR_BUTTONS = [("editor_save", "Save", "mdi:content-save"),
                   ("editor_add", "Add screensaver", "mdi:tablet-dashboard"),
                   ("editor_save_as_new", "Save as new screensaver", "mdi:content-save-plus"),
                   ("editor_create", "Create screensaver", "mdi:tablet-dashboard"),
+                  ("editor_rename", "Rename screensaver", "mdi:rename"),
                   ("editor_photo_next", "Photo next", "mdi:skip-next"),
                   ("editor_page_reload", "Page reload", "mdi:refresh")]
 
@@ -183,7 +185,7 @@ class EditorButton(ScreensaverEntity, ButtonEntity):
 
     @property
     def available(self) -> bool:
-        if self.field == "editor_reset":
+        if self.field in ("editor_reset", "editor_rename"):
             return self.mgr.ed_key != DEFAULT_KEY
         if self.field in ("pair_tablet", "pair_clear"):
             return self.mgr.dashboard_pairing
@@ -203,6 +205,11 @@ class EditorButton(ScreensaverEntity, ButtonEntity):
             try:
                 mgr.add_screensaver(copy=self.field == "editor_save_as_new" or (
                     self.field == "editor_create" and mgr.ed_new_copy))
+            except ValueError as err:
+                raise ServiceValidationError(str(err)) from err
+        elif self.field == "editor_rename":            # 0.8.4: the Name box's Rename
+            try:
+                mgr.editor_rename()
             except ValueError as err:
                 raise ServiceValidationError(str(err)) from err
         elif self.field == "pair_tablet":

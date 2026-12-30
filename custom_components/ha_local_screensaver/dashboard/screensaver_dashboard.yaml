@@ -1,5 +1,7 @@
-# Screensaver dashboard: simple pages + Advanced + Management          Dashboard v7.6
-# For: HA Local Screensaver 0.8.3 (fixed entity IDs: works on every install, named or not)
+# Screensaver dashboard: simple pages + Advanced + Management          Dashboard v7.7
+# For: HA Local Screensaver 0.8.4 (fixed entity IDs: works on every install, named or not)
+#   v7.7: Name box (Create / Rename) on Screensavers and Message Templates; Find boxes and previews on
+#         Header & footer and Logo; Management › Message Templates (rename, remove).
 #   v7.6: Full Brightness Mode and Full brightness for admins only, with the Samsung Adaptive
 #         brightness warning.
 #   v7.0: for 0.8.0: entity IDs start with ha_screensaver_; Screensavers and Devices pages (split); Device
@@ -124,6 +126,61 @@ views:
       - entity: text.ha_screensaver_templates_template_name
         name: Template name (tap to type)
         icon: mdi:rename-outline
+      visibility:
+      - condition: state
+        entity: sensor.ha_screensaver_templates_template_status
+        state: Not saved yet
+    - type: heading
+      heading: Name
+      heading_style: title
+      icon: mdi:rename-outline
+    - type: entities
+      show_header_toggle: false
+      state_color: false
+      entities:
+      - entity: text.ha_screensaver_templates_new_template_name
+        name: Name (tap to type)
+        icon: mdi:rename-outline
+    - type: tile
+      entity: button.ha_screensaver_templates_create_template
+      name: Create
+      icon: mdi:plus
+      color: green
+      hide_state: true
+      tap_action: &id001
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.ha_screensaver_templates_create_template
+      icon_tap_action: *id001
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: button.ha_screensaver_templates_rename_template
+      name: Rename
+      icon: mdi:rename
+      color: blue
+      hide_state: true
+      tap_action: &id002
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.ha_screensaver_templates_rename_template
+      icon_tap_action: *id002
+      grid_options:
+        columns: 6
+    - type: markdown
+      content: '{% set st = ''sensor.ha_screensaver_templates_template_status'' %}{% set nt = state_attr(st, ''note'') %}{%
+        set e = state_attr(st, ''new_name_error'') %}{% set u = state_attr(st, ''used_by'') or [] %}{% if nt %}✅ {{ nt }}
+
+
+        {% endif %}{% if e %}⚠️ {{ e }}
+
+
+        {% endif %}Type a name, then **Create** for a new template (picked above, ready to edit), or **Rename** to rename
+        **{{ state_attr(st, ''template'') }}** right away{% if u %} (used by {{ u | join('', '') }}: they keep it){% endif
+        %}. Calendar events pick templates by name: after a rename, update their `template:` line. Remove templates on **Management
+        › Message Templates**.'
     - type: markdown
       content: '### <a href="{{ state_attr(''sensor.ha_screensaver_templates_template_preview_link'', ''url'') }}" target="_blank">👁
         Open Preview &amp; Files</a>
@@ -377,6 +434,53 @@ views:
       - type: select-options
       grid_options:
         columns: full
+    - type: heading
+      heading: Name
+      heading_style: title
+      icon: mdi:rename-outline
+    - type: entities
+      show_header_toggle: false
+      state_color: false
+      entities:
+      - entity: text.ha_screensaver_editor_new_screensaver_name
+        name: Name (tap to type)
+        icon: mdi:rename-outline
+    - type: tile
+      entity: button.ha_screensaver_editor_create_screensaver
+      name: Create
+      icon: mdi:plus
+      color: green
+      hide_state: true
+      tap_action: &id003
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.ha_screensaver_editor_create_screensaver
+      icon_tap_action: *id003
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: button.ha_screensaver_editor_rename_screensaver
+      name: Rename
+      icon: mdi:rename
+      color: blue
+      hide_state: true
+      tap_action: &id004
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.ha_screensaver_editor_rename_screensaver
+      icon_tap_action: *id004
+      grid_options:
+        columns: 6
+    - type: markdown
+      content: '{% set st = ''sensor.ha_screensaver_editor_status'' %}{% set e = state_attr(st, ''new_name_error'') %}{% if
+        e %}⚠️ {{ e }}
+
+
+        {% endif %}Type a name, then **Create** for a new screensaver (picked above, ready to set up), or **Rename** to rename
+        **{{ state_attr(st, ''screensaver'') }}** (the Default keeps its name). Its devices keep it. Remove screensavers on
+        **Management › Screensavers**.'
     - type: markdown
       content: '### <a href="{{ state_attr(''sensor.ha_screensaver_editor_preview_link'', ''url'') }}" target="_blank">👁 Open
         Preview &amp; Files</a>
@@ -768,6 +872,24 @@ views:
         entity: switch.ha_screensaver_dashboard_screensavers
         state: 'on'
     - type: tile
+      entity: sensor.ha_screensaver_management_message_templates
+      name: Message Templates
+      icon: mdi:palette-swatch-variant
+      color: pink
+      vertical: true
+      hide_state: false
+      tap_action: &id005
+        action: navigate
+        navigation_path: management-templates
+      icon_tap_action: *id005
+      grid_options:
+        columns: 6
+        rows: 2
+      visibility:
+      - condition: state
+        entity: switch.ha_screensaver_dashboard_screensavers
+        state: 'on'
+    - type: tile
       entity: sensor.ha_screensaver_management_devices
       name: Devices
       icon: mdi:tablet-cellphone
@@ -1133,11 +1255,26 @@ views:
     - type: markdown
       text_only: true
       content: The **header** sits above the title, the **footer** under the message. 🎨 Tap a color square to color the picture.
-        Turn the color **off** to show a logo in its own colors (footer off = same color as the header).
+        Turn the color **off** to show a logo in its own colors (footer off = same color as the header). The **previews**
+        show the picture the way the screens draw it, on Background color 1.
     - type: heading
       heading: Header (above the title)
       heading_style: title
       icon: mdi:arrow-collapse-up
+    - type: entities
+      show_header_toggle: false
+      state_color: false
+      entities:
+      - entity: text.ha_screensaver_templates_find_header_image
+        name: Find header image (tap to type)
+        icon: mdi:magnify
+    - type: markdown
+      content: '{% set a = states.text.ha_screensaver_templates_find_header_image.attributes %}{% if a.searching %}🔍 **{{
+        a.matches }} match{{ '''' if a.matches == 1 else ''es'' }}** for “{{ states(''text.ha_screensaver_templates_find_header_image'')
+        }}” (of {{ a.total }}). The one picked now always stays in the list. Empty the box to see them all; it clears itself
+        after 10 minutes.{% else %}Type part of a name (*elk*, *winter*) to narrow the list below ({{ a.total }} to pick from).{%
+        endif %}'
+      text_only: true
     - type: tile
       entity: select.ha_screensaver_templates_message_image_1_header
       name: Header picture
@@ -1152,6 +1289,16 @@ views:
       content: 📚 <a href="{{ state_attr('sensor.ha_screensaver_templates_template_preview_link', 'url') }}&catalog=headers"
         target="_blank">Open catalog</a> to browse every header picture, or 📤 <a href="{{ state_attr('sensor.ha_screensaver_templates_template_preview_link',
         'url') }}" target="_blank">Preview &amp; Files</a> → **📚 Catalog** to upload your own.
+    - type: picture-entity
+      entity: image.ha_screensaver_templates_header_preview
+      show_name: false
+      show_state: false
+      tap_action:
+        action: none
+      hold_action:
+        action: none
+      grid_options:
+        columns: full
     - type: heading
       heading: Header Color & Size
       heading_style: title
@@ -1187,6 +1334,20 @@ views:
       heading: Footer (under the message)
       heading_style: title
       icon: mdi:arrow-collapse-down
+    - type: entities
+      show_header_toggle: false
+      state_color: false
+      entities:
+      - entity: text.ha_screensaver_templates_find_footer_image
+        name: Find footer image (tap to type)
+        icon: mdi:magnify
+    - type: markdown
+      content: '{% set a = states.text.ha_screensaver_templates_find_footer_image.attributes %}{% if a.searching %}🔍 **{{
+        a.matches }} match{{ '''' if a.matches == 1 else ''es'' }}** for “{{ states(''text.ha_screensaver_templates_find_footer_image'')
+        }}” (of {{ a.total }}). The one picked now always stays in the list. Empty the box to see them all; it clears itself
+        after 10 minutes.{% else %}Type part of a name (*elk*, *winter*) to narrow the list below ({{ a.total }} to pick from).{%
+        endif %}'
+      text_only: true
     - type: tile
       entity: select.ha_screensaver_templates_message_image_2_footer
       name: Footer picture
@@ -1201,6 +1362,16 @@ views:
       content: 📚 <a href="{{ state_attr('sensor.ha_screensaver_templates_template_preview_link', 'url') }}&catalog=headers"
         target="_blank">Open catalog</a> to browse every footer picture, or 📤 <a href="{{ state_attr('sensor.ha_screensaver_templates_template_preview_link',
         'url') }}" target="_blank">Preview &amp; Files</a> → **📚 Catalog** to upload your own.
+    - type: picture-entity
+      entity: image.ha_screensaver_templates_footer_preview
+      show_name: false
+      show_state: false
+      tap_action:
+        action: none
+      hold_action:
+        action: none
+      grid_options:
+        columns: full
     - type: heading
       heading: Footer Color & Size
       heading_style: title
@@ -2702,11 +2873,26 @@ views:
     - type: markdown
       text_only: true
       content: The **header** sits above the title, the **footer** under the message. 🎨 Tap a color square to color the picture;
-        turn the color **off** to show a logo in its own colors.
+        turn the color **off** to show a logo in its own colors. The **previews** show the picture the way the screens draw
+        it, on Background color 1.
     - type: heading
       heading: Header (above the title)
       heading_style: title
       icon: mdi:arrow-collapse-up
+    - type: entities
+      show_header_toggle: false
+      state_color: false
+      entities:
+      - entity: text.ha_screensaver_editor_find_header_image
+        name: Find header image (tap to type)
+        icon: mdi:magnify
+    - type: markdown
+      content: '{% set a = states.text.ha_screensaver_editor_find_header_image.attributes %}{% if a.searching %}🔍 **{{ a.matches
+        }} match{{ '''' if a.matches == 1 else ''es'' }}** for “{{ states(''text.ha_screensaver_editor_find_header_image'')
+        }}” (of {{ a.total }}). The one picked now always stays in the list. Empty the box to see them all; it clears itself
+        after 10 minutes.{% else %}Type part of a name (*elk*, *winter*) to narrow the list below ({{ a.total }} to pick from).{%
+        endif %}'
+      text_only: true
     - type: tile
       entity: select.ha_screensaver_editor_message_image_1_header
       name: Header picture
@@ -2721,6 +2907,16 @@ views:
       content: 📚 <a href="{{ state_attr('sensor.ha_screensaver_editor_preview_link', 'url') }}&catalog=headers" target="_blank">Open
         catalog</a> to browse every header picture, or 📤 <a href="{{ state_attr('sensor.ha_screensaver_editor_preview_link',
         'url') }}" target="_blank">Preview &amp; Files</a> → **📚 Catalog** to upload your own.
+    - type: picture-entity
+      entity: image.ha_screensaver_editor_header_preview
+      show_name: false
+      show_state: false
+      tap_action:
+        action: none
+      hold_action:
+        action: none
+      grid_options:
+        columns: full
     - type: heading
       heading: Header Color & Size
       heading_style: title
@@ -2758,6 +2954,20 @@ views:
       heading: Footer (under the message)
       heading_style: title
       icon: mdi:arrow-collapse-down
+    - type: entities
+      show_header_toggle: false
+      state_color: false
+      entities:
+      - entity: text.ha_screensaver_editor_find_footer_image
+        name: Find footer image (tap to type)
+        icon: mdi:magnify
+    - type: markdown
+      content: '{% set a = states.text.ha_screensaver_editor_find_footer_image.attributes %}{% if a.searching %}🔍 **{{ a.matches
+        }} match{{ '''' if a.matches == 1 else ''es'' }}** for “{{ states(''text.ha_screensaver_editor_find_footer_image'')
+        }}” (of {{ a.total }}). The one picked now always stays in the list. Empty the box to see them all; it clears itself
+        after 10 minutes.{% else %}Type part of a name (*elk*, *winter*) to narrow the list below ({{ a.total }} to pick from).{%
+        endif %}'
+      text_only: true
     - type: tile
       entity: select.ha_screensaver_editor_message_image_2_footer
       name: Footer picture
@@ -2772,6 +2982,16 @@ views:
       content: 📚 <a href="{{ state_attr('sensor.ha_screensaver_editor_preview_link', 'url') }}&catalog=headers" target="_blank">Open
         catalog</a> to browse every footer picture, or 📤 <a href="{{ state_attr('sensor.ha_screensaver_editor_preview_link',
         'url') }}" target="_blank">Preview &amp; Files</a> → **📚 Catalog** to upload your own.
+    - type: picture-entity
+      entity: image.ha_screensaver_editor_footer_preview
+      show_name: false
+      show_state: false
+      tap_action:
+        action: none
+      hold_action:
+        action: none
+      grid_options:
+        columns: full
     - type: heading
       heading: Footer Color & Size
       heading_style: title
@@ -3161,6 +3381,25 @@ views:
       heading: Logo Picture
       heading_style: title
       icon: mdi:image-outline
+    - type: entities
+      show_header_toggle: false
+      state_color: false
+      entities:
+      - entity: text.ha_screensaver_editor_find_logo
+        name: Find logo (tap to type)
+        icon: mdi:magnify
+      visibility: &id006
+      - condition: state
+        entity: text.ha_screensaver_editor_find_logo
+        state_not: unavailable
+    - type: markdown
+      content: '{% set a = states.text.ha_screensaver_editor_find_logo.attributes %}{% if a.searching %}🔍 **{{ a.matches }}
+        match{{ '''' if a.matches == 1 else ''es'' }}** for “{{ states(''text.ha_screensaver_editor_find_logo'') }}” (of {{
+        a.total }}). The one picked now always stays in the list. Empty the box to see them all; it clears itself after 10
+        minutes.{% else %}Type part of a name (*elk*, *winter*) to narrow the list below ({{ a.total }} to pick from).{% endif
+        %}'
+      text_only: true
+      visibility: *id006
     - type: tile
       entity: select.ha_screensaver_editor_logo_source
       name: Logo picture
@@ -3175,6 +3414,16 @@ views:
       content: 📚 <a href="{{ state_attr('sensor.ha_screensaver_editor_preview_link', 'url') }}&catalog=logos" target="_blank">Open
         catalog</a> to browse and pick a logo, or 📤 <a href="{{ state_attr('sensor.ha_screensaver_editor_preview_link', 'url')
         }}" target="_blank">Preview &amp; Files</a> → **📚 Catalog** › Logos to upload your own.
+    - type: picture-entity
+      entity: image.ha_screensaver_editor_logo_preview
+      show_name: false
+      show_state: false
+      tap_action:
+        action: none
+      hold_action:
+        action: none
+      grid_options:
+        columns: full
     - type: heading
       heading: Logo Style & Size
       heading_style: title
@@ -6447,7 +6696,7 @@ views:
       grid_options:
         columns: full
       visibility:
-      - &id001
+      - &id007
         condition: state
         entity: switch.ha_screensaver_management_device_uses_fully_kiosk
         state: 'on'
@@ -6457,7 +6706,7 @@ views:
         columns: full
       content: 'The same setting as on **Device Schedules**. *Not schedulable*: no Fully Kiosk Browser device matched to it.'
       visibility:
-      - *id001
+      - *id007
     - type: tile
       entity: switch.ha_screensaver_management_device_check_in_alerts
       name: Check-in alerts
@@ -6490,10 +6739,10 @@ views:
       - type: toggle
       grid_options:
         columns: full
-      visibility: &id002
+      visibility: &id008
       - condition: or
         conditions:
-        - *id001
+        - *id007
         - condition: state
           entity: switch.ha_screensaver_management_include_non_fully_devices
           state: 'on'
@@ -6509,7 +6758,7 @@ views:
         style: buttons
       grid_options:
         columns: full
-      visibility: *id002
+      visibility: *id008
     - type: tile
       entity: button.ha_screensaver_management_refresh_now
       name: Refresh now
@@ -6519,12 +6768,12 @@ views:
       tap_action:
         action: perform-action
         perform_action: button.press
-        target: &id003
+        target: &id009
           entity_id: button.ha_screensaver_management_refresh_now
       icon_tap_action:
         action: perform-action
         perform_action: button.press
-        target: *id003
+        target: *id009
       grid_options:
         columns: 6
     - type: tile
@@ -6546,7 +6795,7 @@ views:
       icon: mdi:cellphone-cog
       heading_style: title
       visibility:
-      - *id001
+      - *id007
     - type: picture-entity
       entity: image.ha_screensaver_management_device_screenshot
       show_name: false
@@ -6554,7 +6803,7 @@ views:
       grid_options:
         columns: full
       visibility:
-      - *id001
+      - *id007
     - type: tile
       entity: switch.ha_screensaver_management_device_screensaver
       name: Screensaver
@@ -6567,7 +6816,7 @@ views:
       grid_options:
         columns: full
       visibility:
-      - *id001
+      - *id007
     - type: tile
       entity: button.ha_screensaver_management_device_load_start_url
       name: Load start URL
@@ -6577,16 +6826,16 @@ views:
       tap_action:
         action: perform-action
         perform_action: button.press
-        target: &id004
+        target: &id010
           entity_id: button.ha_screensaver_management_device_load_start_url
       icon_tap_action:
         action: perform-action
         perform_action: button.press
-        target: *id004
+        target: *id010
       grid_options:
         columns: 6
       visibility:
-      - *id001
+      - *id007
     - type: tile
       entity: button.ha_screensaver_management_device_restart_app
       name: Restart app
@@ -6596,19 +6845,19 @@ views:
       tap_action:
         action: perform-action
         perform_action: button.press
-        target: &id005
+        target: &id011
           entity_id: button.ha_screensaver_management_device_restart_app
-        confirmation: &id006
+        confirmation: &id012
           text: Restart Fully Kiosk on this device?
       icon_tap_action:
         action: perform-action
         perform_action: button.press
-        target: *id005
-        confirmation: *id006
+        target: *id011
+        confirmation: *id012
       grid_options:
         columns: 6
       visibility:
-      - *id001
+      - *id007
     - type: tile
       entity: binary_sensor.ha_screensaver_management_device_screen
       name: Screen
@@ -6617,7 +6866,7 @@ views:
       grid_options:
         columns: 6
       visibility:
-      - *id001
+      - *id007
     - type: tile
       entity: sensor.ha_screensaver_management_device_battery
       name: Battery
@@ -6628,7 +6877,7 @@ views:
       grid_options:
         columns: 6
       visibility:
-      - *id001
+      - *id007
     - type: tile
       entity: number.ha_screensaver_management_device_screensaver_timer
       name: Screensaver timer
@@ -6642,7 +6891,7 @@ views:
       grid_options:
         columns: full
       visibility:
-      - *id001
+      - *id007
     - type: tile
       entity: switch.ha_screensaver_management_device_motion_detection
       name: Motion detection
@@ -6655,7 +6904,7 @@ views:
       grid_options:
         columns: full
       visibility:
-      - *id001
+      - *id007
     - type: tile
       entity: switch.ha_screensaver_management_device_kiosk_mode
       name: Kiosk Mode (admins)
@@ -6668,7 +6917,7 @@ views:
       grid_options:
         columns: full
       visibility:
-      - *id001
+      - *id007
     - type: markdown
       text_only: true
       grid_options:
@@ -6676,7 +6925,7 @@ views:
       content: '**Kiosk Mode** needs Fully Plus. Set a **Kiosk PIN** in Fully on the tablet first, or nobody can leave Kiosk
         Mode there. The integration never turns it on by itself.'
       visibility:
-      - *id001
+      - *id007
       - condition: state
         entity: switch.ha_screensaver_management_device_kiosk_mode
         state:
@@ -7631,3 +7880,119 @@ views:
     - type: markdown
       text_only: true
       content: The switch turns off by itself after a minute.
+- title: Message Templates
+  path: management-templates
+  icon: mdi:palette-swatch-variant
+  type: sections
+  subview: true
+  max_columns: 4
+  sections:
+  - type: grid
+    cards:
+    - type: heading
+      heading: Message Templates
+      heading_style: title
+      icon: mdi:palette-swatch-variant
+    - type: markdown
+      content: '{% set s = states(''sensor.ha_screensaver_management_status'') %}{% set at = state_attr(''sensor.ha_screensaver_management_status'',
+        ''at'') %}{% set age = (now() - as_datetime(at)).total_seconds() if at else 9999 %}{% if state_attr(''sensor.ha_screensaver_management_status'',
+        ''page'') == ''templates'' and age < 300 %}ℹ️ {{ (state_attr(''sensor.ha_screensaver_management_status'', ''by'')
+        ~ '': '') if state_attr(''sensor.ha_screensaver_management_status'', ''by'') }}{{ s }}{% else %}Changes here apply
+        right away. Back (←) to Management.{% endif %}'
+    - type: markdown
+      content: '{% set t = state_attr(''sensor.ha_screensaver_management_message_templates'', ''templates'') or [] %}| Template
+        | Used by |
+
+        |:--|:--|
+
+        {% for r in t %}| {{ r.name }} | {{ r.used_by | join('', '') if r.used_by else ''—'' }} |
+
+        {% endfor %}'
+    - type: markdown
+      content: Change how each one looks on the **Message Templates** tab.
+      text_only: true
+  - type: grid
+    cards:
+    - type: heading
+      heading: Rename
+      heading_style: title
+      icon: mdi:rename
+    - type: tile
+      entity: select.ha_screensaver_management_template
+      name: Template
+      icon: mdi:palette-swatch-variant
+      hide_state: true
+      features_position: bottom
+      features:
+      - type: select-options
+      grid_options:
+        columns: full
+    - type: markdown
+      content: '{% set a = states.sensor.ha_screensaver_management_message_templates.attributes %}{% if a.picked %}**{{ a.picked
+        }}** is used by {{ a.picked_used_by | join('', '') if a.picked_used_by else ''no screensavers'' }}. Calendar events
+        pick it by name: check their `template: {{ a.picked }}` lines after a rename or remove.{% else %}There are no templates
+        yet: make one on the **Message Templates** tab.{% endif %}'
+      text_only: true
+    - type: entities
+      show_header_toggle: false
+      state_color: false
+      entities:
+      - entity: text.ha_screensaver_management_template_rename_to
+        name: New name (tap to type)
+        icon: mdi:rename
+    - type: tile
+      entity: button.ha_screensaver_management_rename_template
+      name: Rename
+      icon: mdi:rename
+      color: blue
+      hide_state: true
+      tap_action: &id013
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.ha_screensaver_management_rename_template
+      icon_tap_action: *id013
+      grid_options:
+        columns: full
+  - type: grid
+    cards:
+    - type: heading
+      heading: Remove
+      heading_style: title
+      icon: mdi:delete
+    - type: markdown
+      content: '{% set a = states.sensor.ha_screensaver_management_message_templates.attributes %}{% if a.picked %}### ⚠️
+        Remove {{ a.picked }} ⚠️
+
+        {% set u = a.picked_used_by %}{% if u %}Used by **{{ u | length }} screensaver{{ '''' if u | length == 1 else ''s''
+        }}** ({{ u | join('', '') }}): {{ ''it goes'' if u | length == 1 else ''they go'' }} back to {{ ''its'' if u | length
+        == 1 else ''their'' }} own look. {% else %}No screensavers use it. {% endif %}Calendar events with `template: {{ a.picked
+        }}` show the screensaver''s own look. A starter template stays removed after updates. The switch turns off by itself
+        after a minute.{% endif %}'
+    - type: tile
+      entity: switch.ha_screensaver_management_template_remove_confirm
+      name: I understand, remove it
+      icon: mdi:alert
+      features_position: inline
+      features:
+      - type: toggle
+      grid_options:
+        columns: full
+    - type: tile
+      entity: button.ha_screensaver_management_remove_template
+      name: Remove template
+      icon: mdi:delete
+      color: red
+      hide_state: true
+      tap_action: &id014
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.ha_screensaver_management_remove_template
+        confirmation:
+          text: Remove this template for good?
+      icon_tap_action: *id014
+      grid_options:
+        columns: full
+  header: {}
+  cards: []

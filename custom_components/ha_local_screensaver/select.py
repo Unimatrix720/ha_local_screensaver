@@ -167,7 +167,8 @@ class LogoSelect(ScreensaverEntity, SelectEntity):
         cur = self.mgr.get(self.key, "logo_file")
         if cur and cur not in opts:
             opts.append(cur)                      # removed from the folder: still shown, logo hidden
-        return opts
+        from .browse import narrow  # noqa: PLC0415
+        return narrow(self.mgr, self.key, "logo_file", opts, [NO_CALENDAR, cur or NO_CALENDAR])  # 0.8.4 Find logo
 
     @property
     def current_option(self) -> str | None:
@@ -209,7 +210,9 @@ class ImageSelect(ScreensaverEntity, SelectEntity):
 
     @property
     def options(self) -> list[str]:
-        return [NO_CALENDAR] + list(self._labels())
+        from .browse import narrow  # noqa: PLC0415
+        opts = [NO_CALENDAR] + list(self._labels())
+        return narrow(self.mgr, self.key, self.field, opts, [NO_CALENDAR, self.current_option])   # 0.8.4 Find
 
     @property
     def current_option(self) -> str | None:

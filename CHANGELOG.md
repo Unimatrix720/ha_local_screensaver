@@ -2,6 +2,15 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.8.4
+- **426 new starter images** (580 in all): headers and footers in one color and "(color)" for Spring, Summer, Fall and Winter; Wildlife (elk, deer, moose, bear, buffalo, mountain lion, bighorn sheep, wolf, fox, eagles, turkey, duck, pheasant, trout: full bodies and heads); Ocean (sharks, sea turtle, whale, dolphin, seahorse, jellyfish, manta ray, octopus, squid, lobster, starfish); Outdoors (camping, hunting, fishing, off-road, hiking, trail riding, red rock, cabin); Vacation; more Holidays; Food; Home; Weather and Notice; Venue; Kids; plus plain silhouettes. Copied once like the others: a deleted one stays deleted, your own pictures aren't touched.
+- **Find boxes:** **Find header image** and **Find footer image** on the Screensaver Editor and Message Templates, and **Find logo** on the Screensaver Editor (shown on the dashboard only with more than 10 logos). Type part of a name and that one pick list only shows matches (the current pick and None always stay); a note shows how many match. Each box clears itself after 10 minutes.
+- **Previews:** **Header preview**, **Footer preview** (both pages) and **Logo preview** (Screensaver Editor) image entities draw the picked picture the way the screens do: one-color pictures in their Message image color (footer color off = the header's), on Background color 1; the logo with its Logo style. A missing file says so.
+- **Rename** next to Create: one **Name** box on the Screensaver Editor (`button.ha_screensaver_editor_rename_screensaver`) and Message Templates (`button.ha_screensaver_templates_rename_template`). A template rename happens right away (not with Save). Devices and screensavers keep what they use (it's linked by ID). Calendar events pick templates by name, so the rename says which `template:` lines to update.
+- **Management › Message Templates** (Manager and admins): every template and what uses it, Rename, and **Remove** with the ⚠️ warning and the confirm switch. Removing puts its screensavers back on their own look; a removed starter template stays removed. Remove stays in Configure too. Device Schedules keep their own Remove.
+- Fix: a logo or picture uploaded while a photo rescan was reading the folders could drop out of the pick list until the next rescan.
+- Dashboard v7.7.
+
 ## 0.8.3
 - **Every schedule switches to Full Brightness Mode Tablet** on upgrade (once), so the integration no longer sets screen brightness anywhere unless an admin chooses to.
 - **Full Brightness Mode and step Full brightness are admins only** (on the dashboard and when changed any other way by a non-admin). On Samsung tablets, setting screen brightness turns Adaptive brightness off and going back to Tablet doesn't turn it back on; the picker now warns about this, and going back to Tablet lists the tablets that need Adaptive brightness turned on again by hand.

@@ -1307,7 +1307,7 @@ async def test_diagnostics_have_no_secrets(hass, media, hass_client_no_auth):
     text = str(diag)
     rec = entry.runtime_data.tablets["lobby_door"]
     assert rec["hash"] not in text and rec["cookie"] not in text
-    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.8.3"
+    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.8.4"
 
 
 # ---------------------------------------------------------------- 0.4.6 ----------------------------------------------------------------
@@ -1446,7 +1446,7 @@ async def test_message_board(hass, media, hass_client_no_auth):
     assert "Holiday - Christmas trees" in sel.attributes["options"]          # 0.5.0 starter images, by category
     await _call(hass, "button", "press", "button.ha_screensaver_default_photo_rescan"); await _rescanned(hass, entry)
     opts = st(hass, "select.ha_screensaver_screensaver_lobby_message_image_1_header").attributes["options"]
-    assert "crest" in opts and "flourish" in opts and len(opts) == 158 and opts[:2] == ["None", "Screensaver logo"]
+    assert "crest" in opts and "flourish" in opts and len(opts) == 584 and opts[:2] == ["None", "Screensaver logo"]
     await _call(hass, "select", "select_option", "select.ha_screensaver_screensaver_lobby_message_image_1_header", option="crest")
     await _call(hass, "select", "select_option", "select.ha_screensaver_screensaver_lobby_message_image_2_footer", option="flourish")
     assert mgr.get("lobby", "header_file") == "crest.jpg"
@@ -1778,9 +1778,12 @@ async def test_starter_images_and_header_colors(hass, media, hass_storage):
     entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}})
     mgr = entry.runtime_data
     files = sorted(p.name for p in images.iterdir())
-    assert len(files) == 154 and all(" - " in f for f in files)
+    assert len(files) == 580 and all(" - " in f for f in files)
     assert {f.split(" - ")[0] for f in files} == {"Animal", "Border", "Event", "Fantasy", "Farm", "Geek", "Hero",
-                                                 "Holiday", "Music", "Outdoors", "School", "Season", "Sports", "Western"}
+                                                 "Holiday", "Music", "Outdoors", "School", "Season", "Sports", "Western",
+                                                 # 0.8.4
+                                                 "Fall", "Food", "Home", "Kids", "Notice", "Ocean", "Spring", "Summer",
+                                                 "Vacation", "Venue", "Weather", "Wildlife", "Winter"}
     assert (images / "Border - Flourish.svg").read_text() == "<svg xmlns='http://www.w3.org/2000/svg'/>"
     assert "currentColor" in (images / "Holiday - Christmas trees.svg").read_text()
     assert mgr.default["header_color"] == "" and mgr.get("lobby", "footer_color") == ""
