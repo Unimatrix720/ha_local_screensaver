@@ -264,8 +264,10 @@ Each screensaver's (and the Default's) own **Message image 1 header** and **Mess
 
 An admin-only page in Home Assistant's sidebar (**Screensaver Studio**, `/screensaver-studio`) that edits a screensaver on the screensaver itself. Pick a screensaver at the top. The real screensaver is drawn in a frame sized like its devices (each screensaver page reports its screen size when it checks in), or Tablet / TV / Portrait / Phone / **Custom**.
 
-- **Click** the clock, a card, the message or the photo: its settings open on the right (own / follows the Default; ↺ follows the Default again, on Save).
-- **Card layout** (left): drag cards between Card 1–5 and the bottom corners, or to *Not on the screen*. In the frame, drag a card onto another to swap them.
+- **Click** anything on the screen (clock, cards, message, corners, the background), or use the settings buttons on the left (Screen, Message, Clock, Weather, Calendar, Logo, Room Controls, Alarm, Cards). **Screen** is the general settings: Background (Photos / Message board / Color) and only the settings for that pick. **Message** has What it says, As a card over photos, and How it looks (template first).
+- Badges: tap **changed** to undo a change; **↺ Default** follows the Default again; **Reset all to Default** for the whole screensaver (on Save).
+- **Card layout** (left): drag cards between Card 1–5 and the bottom corners, or to *Not on the screen*. In the frame: drag a card onto another to swap them, corner items onto each other or onto an empty bottom corner, the clock onto a card (or back onto the photo), or a card onto the other half to move the cards to that side.
+- The **Color** background has its own Color 1 / 2 / style (0.9.1), which templates never change.
 - **Message look** with a message template: a change asks whether to change the template (it lists the screensavers using it) or make it this screensaver's own look. **Save this look as a new template…**
 - **Save** / **Discard** / **Show on a screen** (its devices show your draft for 2 minutes). The message text shows right away, as on the dashboard.
 - Each person's changes are their own until Save, so several people can edit different screensavers at once. A screensaver someone else has open is read-only, with **Take over** (a lock lets go after 3 minutes without the page open).

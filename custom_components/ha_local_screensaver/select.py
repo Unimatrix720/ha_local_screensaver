@@ -27,6 +27,7 @@ FIXED = [
     ("photo_order", "Photo order", PHOTO_ORDER, "mdi:sort-alphabetical-ascending"),
     ("logo_backing", "Logo style", LOGO_BACKING, "mdi:image-filter-black-white"),
     ("board_style", "Background style", BOARD_STYLE, "mdi:gradient-horizontal"),
+    ("color_bg_style", "Color background style", BOARD_STYLE, "mdi:gradient-vertical"),   # 0.9.1
     ("message_font", "Message font 1 title", list(MESSAGE_FONTS), "mdi:format-font"),
     ("message_content_font", "Message font 2 content", [SAME_AS_TITLE] + list(MESSAGE_FONTS), "mdi:format-font"),
     ("message_size", "Message size", MESSAGE_SIZE, "mdi:format-size"),

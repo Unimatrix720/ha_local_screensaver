@@ -138,7 +138,7 @@ async def test_084_dashboard_entities_exist(hass, media):
     import re
     await _setup(hass, {"calendars": [], "screensavers": {"kitchen": "Kitchen"}, "access": "pairing"})
     y = open(os.path.join(os.path.dirname(browse.__file__), "dashboard", "screensaver_dashboard.yaml")).read()
-    assert "Dashboard v7.8" in y.splitlines()[0]
+    assert "Dashboard v7.9" in y.splitlines()[0]
     ids = set(re.findall(r"\b(?:select|text|button|switch|sensor|image|number|light|time|datetime|binary_sensor)"
                          r"\.ha_screensaver_[a-z0-9_]+", y))
     assert sorted(i for i in ids if hass.states.get(i) is None) == []

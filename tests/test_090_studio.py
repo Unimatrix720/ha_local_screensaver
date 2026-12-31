@@ -30,7 +30,7 @@ async def test_090_sessions_are_separate_and_saved(hass, media):
     a = await api(hass, A, cmd="open", key="lobby")
     b = await api(hass, B, cmd="open", key="hall")
     assert a["can_edit"] and b["can_edit"] and a["token"] != b["token"]
-    groups = {g["id"]: {f["field"]: f for f in g["fields"]} for g in a["groups"]}
+    groups = {p["id"]: {f["field"]: f for f in p["fields"] if "field" in f} for sec in a["sections"] for p in sec["parts"]}
     assert groups["clock"]["clock_size"]["type"] == "number" and "Wildlife - Elk header" in groups["look"]["header_file"]["options"]
     # each draft is its own: Lobby's clock size, Hall's card side
     a = await api(hass, A, cmd="set", token=a["token"], field="clock_size", value=19)
@@ -82,7 +82,7 @@ async def test_090_layout_reset_and_template_choice(hass, media):
     # reset to Default (on Save)
     mgr.set("lobby", "clock_size", 18)
     a = await api(hass, A, cmd="reset", token=tok, field="clock_size")
-    f = next(f for g in a["groups"] for f in g["fields"] if f["field"] == "clock_size")
+    f = next(f for sec in a["sections"] for p in sec["parts"] for f in p["fields"] if f.get("field") == "clock_size")
     assert f["reset"] and a["unsaved"] == 1
     await api(hass, A, cmd="save", token=tok)
     assert "clock_size" not in mgr.screens.get("lobby", {})
@@ -147,3 +147,65 @@ async def test_090_admin_only_command(hass, media, hass_ws_client, hass_admin_us
     await ws.send_json({"id": 3, "type": "ha_local_screensaver/studio", "cmd": "start"})
     r = await ws.receive_json()
     assert not r["success"] and r["error"]["code"] == "unauthorized"
+
+
+def _part(st, sid, pid):
+    sec = next(x for x in st["sections"] if x["id"] == sid)
+    return next(p for p in sec["parts"] if p["id"] == pid)
+
+
+async def test_091_sections_undo_reset_all(hass, media):
+    entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}})
+    mgr = entry.runtime_data
+    a = await api(hass, A, cmd="open", key="lobby")
+    tok = a["token"]
+    assert [x["id"] for x in a["sections"]][:2] == ["screen", "message"]
+    assert _part(a, "screen", "photos")["shown"] and not _part(a, "screen", "color")["shown"]
+    a = await api(hass, A, cmd="set", token=tok, field="background", value="Message board")
+    assert _part(a, "screen", "board")["shown"] and not _part(a, "screen", "photos")["shown"]
+    assert not _part(a, "message", "card")["shown"] and _part(a, "message", "look")["shown"]
+    board = [f.get("field") for f in _part(a, "screen", "board")["fields"]]
+    assert "board_default" not in board                                   # only with "Default message"
+    a = await api(hass, A, cmd="set", token=tok, field="board_empty", value="Default message")
+    assert "board_default" in [f.get("field") for f in _part(a, "screen", "board")["fields"]]
+    # tap "changed": undo
+    a = await api(hass, A, cmd="undo", token=tok, field="board_empty")
+    a = await api(hass, A, cmd="undo", token=tok, field="background")
+    assert a["unsaved"] == 0 and _part(a, "screen", "photos")["shown"]
+    # Reset all to Default (on Save)
+    mgr.set("lobby", "clock_size", 140)
+    mgr.set("lobby", "card_width", 40)
+    a = await api(hass, A, cmd="reset_all", token=tok)
+    assert a["unsaved"] == 2
+    await api(hass, A, cmd="save", token=tok)
+    assert "clock_size" not in mgr.screens["lobby"] and "card_width" not in mgr.screens["lobby"]
+    # the cards' own look isn't a template setting
+    tid = mgr.template_id("Event - Wedding")
+    mgr.set("lobby", "message_template", tid)
+    mgr.templates[tid]["card_look"] = "Dark"
+    a = await api(hass, A, cmd="set", token=tok, field="card_look", value="Light", target="plain")
+    await api(hass, A, cmd="save", token=tok)
+    assert mgr.screens["lobby"]["card_look"] == "Light"
+    assert mgr.templates[tid]["card_look"] == "Dark"
+
+
+async def test_091_color_background_own_colors(hass, media, hass_client_no_auth, hass_storage):
+    hass_storage["ha_local_screensaver.settings"] = {"version": 1, "minor_version": 1, "key": "ha_local_screensaver.settings",
+        "data": {"schema": 2, "layout": 6, "default": {"board_color": "#112233"}, "known_calendars": [], "ids": 0,
+                 "screens": {"lobby": {"background": "Color", "board_color": "#445566", "board_style": "Solid"},
+                             "hall": {"background": "Message board", "board_color": "#778899"}}}}
+    entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby", "hall": "Hall"}})
+    mgr = entry.runtime_data
+    assert mgr.get("lobby", "color_bg") == "#445566" and mgr.get("lobby", "color_bg_style") == "Solid"
+    assert "color_bg" not in mgr.screens["hall"]                       # not a Color background: nothing copied
+    client = await hass_client_no_auth()
+    r = await (await client.get("/api/ha_local_screensaver/config?screensaver=lobby")).json()
+    assert r["settings"]["board"]["color"] == "#445566" and r["settings"]["board"]["style"] == "solid"
+    # a template doesn't change the Color background
+    tid = mgr.template_id("Event - Wedding")
+    mgr.set("lobby", "message_template", tid)
+    r = await (await client.get("/api/ha_local_screensaver/config?screensaver=lobby")).json()
+    assert r["settings"]["board"]["color"] == "#445566"
+    assert st(hass, "light.ha_screensaver_editor_color_background_1") is not None
+    assert st(hass, "light.ha_screensaver_templates_color_background_1") is None
+    assert st(hass, "select.ha_screensaver_screensaver_lobby_color_background_style").state == "Solid"

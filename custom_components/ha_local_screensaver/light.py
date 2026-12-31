@@ -22,16 +22,20 @@ COLORS = [("board_color", "Background color 1", "mdi:palette"),
           ("message_color", "Message color 1 title", "mdi:format-color-text"),
           ("message_color2", "Message color 2 content", "mdi:format-color-text"),
           ("header_color", "Message image 1 header color", "mdi:format-color-fill"),
-          ("footer_color", "Message image 2 footer color", "mdi:format-color-fill")]
+          ("footer_color", "Message image 2 footer color", "mdi:format-color-fill"),
+          ("color_bg", "Color background 1", "mdi:palette"),
+          ("color_bg2", "Color background 2", "mdi:palette-outline")]
 # These can be turned off (the color used when turned on again first). Header/footer color off = the image's own
 # colors (full-color logos and photos); on = one-color images drawn in that color.
-CAN_TURN_OFF = {"board_color2": "#6b2d5c", "message_color2": "#d9e2ee", "header_color": TINT_GOLD,
+COLOR_BG = ("color_bg", "color_bg2")      # 0.9.1: the Color background's own (not in templates)
+CAN_TURN_OFF = {"color_bg2": "#6b2d5c", "board_color2": "#6b2d5c", "message_color2": "#d9e2ee", "header_color": TINT_GOLD,
                 "footer_color": TINT_GOLD}
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
     mgr = entry.runtime_data
-    add([ColorLight(mgr, key, f, n, i) for key in screen_keys(mgr) + [TEMPLATES_KEY, EDITOR_KEY] for f, n, i in COLORS])
+    add([ColorLight(mgr, key, f, n, i) for key in screen_keys(mgr) + [TEMPLATES_KEY, EDITOR_KEY] for f, n, i in COLORS
+         if key != TEMPLATES_KEY or f not in COLOR_BG])
 
 
 def _hex(rgb) -> str:

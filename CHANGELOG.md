@@ -2,6 +2,14 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.9.1
+- **Studio: click anything.** The clock, Alarm, Room Controls and a corner Logo now open their own settings (they used to open Photos & background, because those parts let touches through to the photo on a tablet).
+- **Studio: more dragging.** Corner items swap with each other; drag Logo, Alarm or Room Controls to an empty bottom-left or bottom-right area to put it there. Drag the clock onto a card to put it in the stack, or a clock in a card onto the photo for Over photo. Drop a card on the other half of the screen to move the cards to that side.
+- **Studio: new layout.** Settings buttons on the left for everything (Screen, Message, Clock, Weather, Calendar, Logo, Room Controls, Alarm, Cards), each showing where it is now. **Screen** comes first: Background (Photos / Message board / Color) and only the settings for that pick; the Default message only when "When there's no message" is Default message. **Message** has three parts: What it says, As a card over photos, and How it looks (the template first).
+- **Studio: undo and reset.** Tap **changed** to undo a change; **↺ Default** makes a setting follow the Default again; **Reset all to Default** for the whole screensaver (all on Save).
+- **The Color background has its own colors:** Color background 1, Color background 2 and Color background style, which message templates never change (the Message board's colors stay part of its template). Upgrading copies the colors each Color screensaver shows now, so nothing changes on screen. On the dashboard they're on Background & photos when Background is Color.
+- Dashboard v7.9.
+
 ## 0.9.0
 - **Screensaver Studio (beta, admins only):** a new **Screensaver Studio** page in Home Assistant's sidebar. It draws the real screensaver in a frame and lets you change it right there:
   - Click the clock, a card, the message or the photo, and its settings open on the right. Settings show whether they're the screensaver's **own** or follow the **Default**, with ↺ to follow the Default again.

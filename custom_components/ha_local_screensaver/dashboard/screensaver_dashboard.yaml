@@ -1,5 +1,6 @@
-# Screensaver dashboard: simple pages + Advanced + Management          Dashboard v7.8
-# For: HA Local Screensaver 0.8.5 (fixed entity IDs: works on every install, named or not)
+# Screensaver dashboard: simple pages + Advanced + Management          Dashboard v7.9
+# For: HA Local Screensaver 0.9.1 (fixed entity IDs: works on every install, named or not)
+#   v7.9: the Color background's own Color 1 / Color 2 / Style on Background & photos.
 #   v7.8: the picture previews are gone: open the Catalog and tap a picture to see it full size.
 #   v7.7: Name box (Create / Rename) on Screensavers and Message Templates; Find boxes and previews on
 #         Header & footer and Logo; Management › Message Templates (rename, remove).
@@ -2153,6 +2154,45 @@ views:
       - type: select-options
       grid_options:
         columns: full
+    - type: heading
+      heading: Color background
+      heading_style: subtitle
+      icon: mdi:palette
+      visibility: &id006
+      - condition: state
+        entity: select.ha_screensaver_editor_background
+        state: Color
+    - type: tile
+      entity: light.ha_screensaver_editor_color_background_1
+      name: Color 1
+      icon: mdi:palette
+      visibility: *id006
+      features_position: bottom
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: light.ha_screensaver_editor_color_background_2
+      name: Color 2
+      icon: mdi:palette-outline
+      visibility: *id006
+      features_position: bottom
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: select.ha_screensaver_editor_color_background_style
+      name: Style
+      icon: mdi:gradient-vertical
+      visibility: *id006
+      features_position: bottom
+      grid_options:
+        columns: full
+      features:
+      - type: select-options
+    - type: markdown
+      text_only: true
+      visibility: *id006
+      content: 'Only for the **Color** background: message templates never change these (the Message board''s colors are part
+        of its template).'
     - type: tile
       entity: select.ha_screensaver_editor_background_when_no_message
       name: When there's no message
@@ -3349,7 +3389,7 @@ views:
       - entity: text.ha_screensaver_editor_find_logo
         name: Find logo (tap to type)
         icon: mdi:magnify
-      visibility: &id006
+      visibility: &id007
       - condition: state
         entity: text.ha_screensaver_editor_find_logo
         state_not: unavailable
@@ -3360,7 +3400,7 @@ views:
         minutes.{% else %}Type part of a name (*elk*, *winter*) to narrow the list below ({{ a.total }} to pick from).{% endif
         %}'
       text_only: true
-      visibility: *id006
+      visibility: *id007
     - type: tile
       entity: select.ha_screensaver_editor_logo_source
       name: Logo picture
@@ -6647,7 +6687,7 @@ views:
       grid_options:
         columns: full
       visibility:
-      - &id007
+      - &id008
         condition: state
         entity: switch.ha_screensaver_management_device_uses_fully_kiosk
         state: 'on'
@@ -6657,7 +6697,7 @@ views:
         columns: full
       content: 'The same setting as on **Device Schedules**. *Not schedulable*: no Fully Kiosk Browser device matched to it.'
       visibility:
-      - *id007
+      - *id008
     - type: tile
       entity: switch.ha_screensaver_management_device_check_in_alerts
       name: Check-in alerts
@@ -6690,10 +6730,10 @@ views:
       - type: toggle
       grid_options:
         columns: full
-      visibility: &id008
+      visibility: &id009
       - condition: or
         conditions:
-        - *id007
+        - *id008
         - condition: state
           entity: switch.ha_screensaver_management_include_non_fully_devices
           state: 'on'
@@ -6709,7 +6749,7 @@ views:
         style: buttons
       grid_options:
         columns: full
-      visibility: *id008
+      visibility: *id009
     - type: tile
       entity: button.ha_screensaver_management_refresh_now
       name: Refresh now
@@ -6719,12 +6759,12 @@ views:
       tap_action:
         action: perform-action
         perform_action: button.press
-        target: &id009
+        target: &id010
           entity_id: button.ha_screensaver_management_refresh_now
       icon_tap_action:
         action: perform-action
         perform_action: button.press
-        target: *id009
+        target: *id010
       grid_options:
         columns: 6
     - type: tile
@@ -6746,7 +6786,7 @@ views:
       icon: mdi:cellphone-cog
       heading_style: title
       visibility:
-      - *id007
+      - *id008
     - type: picture-entity
       entity: image.ha_screensaver_management_device_screenshot
       show_name: false
@@ -6754,7 +6794,7 @@ views:
       grid_options:
         columns: full
       visibility:
-      - *id007
+      - *id008
     - type: tile
       entity: switch.ha_screensaver_management_device_screensaver
       name: Screensaver
@@ -6767,7 +6807,7 @@ views:
       grid_options:
         columns: full
       visibility:
-      - *id007
+      - *id008
     - type: tile
       entity: button.ha_screensaver_management_device_load_start_url
       name: Load start URL
@@ -6777,16 +6817,16 @@ views:
       tap_action:
         action: perform-action
         perform_action: button.press
-        target: &id010
+        target: &id011
           entity_id: button.ha_screensaver_management_device_load_start_url
       icon_tap_action:
         action: perform-action
         perform_action: button.press
-        target: *id010
+        target: *id011
       grid_options:
         columns: 6
       visibility:
-      - *id007
+      - *id008
     - type: tile
       entity: button.ha_screensaver_management_device_restart_app
       name: Restart app
@@ -6796,19 +6836,19 @@ views:
       tap_action:
         action: perform-action
         perform_action: button.press
-        target: &id011
+        target: &id012
           entity_id: button.ha_screensaver_management_device_restart_app
-        confirmation: &id012
+        confirmation: &id013
           text: Restart Fully Kiosk on this device?
       icon_tap_action:
         action: perform-action
         perform_action: button.press
-        target: *id011
-        confirmation: *id012
+        target: *id012
+        confirmation: *id013
       grid_options:
         columns: 6
       visibility:
-      - *id007
+      - *id008
     - type: tile
       entity: binary_sensor.ha_screensaver_management_device_screen
       name: Screen
@@ -6817,7 +6857,7 @@ views:
       grid_options:
         columns: 6
       visibility:
-      - *id007
+      - *id008
     - type: tile
       entity: sensor.ha_screensaver_management_device_battery
       name: Battery
@@ -6828,7 +6868,7 @@ views:
       grid_options:
         columns: 6
       visibility:
-      - *id007
+      - *id008
     - type: tile
       entity: number.ha_screensaver_management_device_screensaver_timer
       name: Screensaver timer
@@ -6842,7 +6882,7 @@ views:
       grid_options:
         columns: full
       visibility:
-      - *id007
+      - *id008
     - type: tile
       entity: switch.ha_screensaver_management_device_motion_detection
       name: Motion detection
@@ -6855,7 +6895,7 @@ views:
       grid_options:
         columns: full
       visibility:
-      - *id007
+      - *id008
     - type: tile
       entity: switch.ha_screensaver_management_device_kiosk_mode
       name: Kiosk Mode (admins)
@@ -6868,7 +6908,7 @@ views:
       grid_options:
         columns: full
       visibility:
-      - *id007
+      - *id008
     - type: markdown
       text_only: true
       grid_options:
@@ -6876,7 +6916,7 @@ views:
       content: '**Kiosk Mode** needs Fully Plus. Set a **Kiosk PIN** in Fully on the tablet first, or nobody can leave Kiosk
         Mode there. The integration never turns it on by itself.'
       visibility:
-      - *id007
+      - *id008
       - condition: state
         entity: switch.ha_screensaver_management_device_kiosk_mode
         state:
@@ -7897,12 +7937,12 @@ views:
       icon: mdi:rename
       color: blue
       hide_state: true
-      tap_action: &id013
+      tap_action: &id014
         action: perform-action
         perform_action: button.press
         target:
           entity_id: button.ha_screensaver_management_rename_template
-      icon_tap_action: *id013
+      icon_tap_action: *id014
       grid_options:
         columns: full
   - type: grid
@@ -7935,14 +7975,14 @@ views:
       icon: mdi:delete
       color: red
       hide_state: true
-      tap_action: &id014
+      tap_action: &id015
         action: perform-action
         perform_action: button.press
         target:
           entity_id: button.ha_screensaver_management_remove_template
         confirmation:
           text: Remove this template for good?
-      icon_tap_action: *id014
+      icon_tap_action: *id015
       grid_options:
         columns: full
   header: {}

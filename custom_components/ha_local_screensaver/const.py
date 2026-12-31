@@ -1,7 +1,7 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.9.0"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.9.1"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
 PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text", "time", "datetime", "light",
              "image"]
@@ -167,6 +167,8 @@ DEFAULT_SETTINGS = {
     "board_style": "Radial",   # Solid, Radial, Top to bottom, Diagonal
     "board_color": "#1f3350",  # Background color 1 (#hex)
     "board_color2": "",        # Background color 2 (#hex; "" = off: one color)
+    # 0.9.1: the Color background's own colors (templates never change these; the board's are part of its look)
+    "color_bg": "#1f3350", "color_bg2": "", "color_bg_style": "Radial",
     "board_empty": "Photos",   # Background when no message: Photos, Color (with header and footer), Default message
     "board_default": "",       # Message default title: shown when none
     "board_default_content": "",   # Message default content
@@ -203,6 +205,7 @@ SETTING_NAMES = {
     "board_color": "Background color 1",
     "board_color2": "Background color 2",
     "board_style": "Background style",
+    "color_bg": "Color background 1", "color_bg2": "Color background 2", "color_bg_style": "Color background style",
     "board_default": "Message default 1 title",
     "board_default_content": "Message default 2 content",
     "board_empty": "Background when no message",

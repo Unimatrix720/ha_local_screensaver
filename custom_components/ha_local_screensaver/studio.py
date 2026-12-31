@@ -39,28 +39,40 @@ LOCK_IDLE = 180              # a lock lets go after 3 minutes without a heartbea
 SESSION_IDLE = 4 * 3600      # sessions nobody has touched for 4 hours are dropped
 SHOW_SECONDS = 120           # Show on a screen: 2 minutes, like the editor's Preview on
 
-# The settings sidebar: groups of the editor's settings, in order
-GROUPS = [
-    ("clock", "Clock", ["clock_position", "clock_style", "clock_size", "clock_date", "clock_24h", "clock_weather"]),
-    ("weather", "Weather", ["weather_entity", "weather_card"]),
-    ("calendar", "Calendar", ["calendar_add", "calendar_remove", "calendar_style", "agenda_days"]),
-    ("message", "Message", ["message_text", "message_content", "message_ends", "message_calendar", "message_template",
-                            "message_card", "message_card_always", "message_rotate", "message_fade", "message_height"]),
-    ("look", "Message look", ["message_font", "message_content_font", "message_size", "message_align", "message_color",
-                              "message_color2", "header_file", "header_color", "header_size", "footer_file",
-                              "footer_color", "footer_size", "footer_position"]),
-    ("board", "Message board", ["background", "board_style", "board_color", "board_color2", "board_empty",
-                                "board_default", "board_default_content"]),
-    ("photos", "Photos", ["photo_folder", "photo_order", "photo_interval", "photo_edge_fade", "photo_corner_radius",
-                          "photo_sync"]),
-    ("cards", "Cards", ["card_side", "card_look", "card_width"]),
-    ("logo", "Logo", ["logo_source", "logo_size", "logo_backing"]),
-    ("controls", "Room controls", ["controls_text"]),
+# The settings sidebar (0.9.1): sections, each in parts; a part shows only when it applies ("when"), and "#" rows
+# are sub-headings. Screen holds the general settings (what the background is); Message is the message itself.
+MSG_BOARD, COLOR, PHOTOS = "Message board", "Color", "Photos"
+SECTIONS = [
+    ("screen", "Screen", [
+        ("background", None, ["background"], None),
+        ("photos", "Photos", ["photo_folder", "photo_order", "photo_interval", "photo_edge_fade", "photo_corner_radius",
+                              "photo_sync"], ("background", PHOTOS)),
+        ("color", "Color background", ["color_bg", "color_bg2", "color_bg_style"], ("background", COLOR)),
+        ("board", "Message board", ["board_empty", "#Default message", "board_default", "board_default_content"],
+         ("background", MSG_BOARD)),
+    ]),
+    ("message", "Message", [
+        ("says", "What it says", ["message_text", "message_content", "message_ends", "message_calendar",
+                                  "message_rotate", "message_fade"], None),
+        ("card", "As a card over photos", ["message_card", "message_card_always"], ("background!", MSG_BOARD)),
+        ("look", "How it looks", ["message_template", "#Text", "message_font", "message_content_font", "message_size",
+                                  "message_align", "message_color", "message_color2", "message_height", "#Pictures",
+                                  "header_file", "header_color", "header_size", "footer_file", "footer_color",
+                                  "footer_size", "footer_position", "#Board background", "board_color", "board_color2",
+                                  "board_style", "#Card look", "card_look"], ("look", None)),
+    ]),
+    ("clock", "Clock", [("clock", None, ["clock_position", "clock_style", "clock_size", "clock_date", "clock_24h",
+                                         "clock_weather"], None)]),
+    ("weather", "Weather", [("weather", None, ["weather_entity", "weather_card"], None)]),
+    ("calendar", "Calendar", [("calendar", None, ["calendar_add", "calendar_remove", "calendar_style", "agenda_days"],
+                               None)]),
+    ("logo", "Logo", [("logo", None, ["logo_source", "logo_size", "logo_backing"], None)]),
+    ("controls", "Room Controls", [("controls", None, ["controls_text"], None)]),
+    ("alarm", "Alarm", []),
+    ("cards", "Cards", [("cards", None, ["card_side", "card_look", "card_width"], None)]),
 ]
-# What clicking something on the screen opens
-ITEM_GROUPS = {"clock": ["clock"], "weather": ["weather"], "calendar": ["calendar", "cards"],
-               "message": ["message", "look", "board"], "board": ["board", "look", "message"], "logo": ["logo"],
-               "controls": ["controls"], "alarm": [], "photos": ["photos", "board"]}
+# hidden sub-settings: shown only when another setting has a value
+SHOW_ONLY = {"board_default": ("board_empty", "Default message"), "board_default_content": ("board_empty", "Default message")}
 SETTING_DOMAINS = ("select", "number", "switch", "text", "light", "datetime")
 CARD_SLOTS = [f"slot_card_{n}" for n in range(1, 6)]
 CORNER_SLOTS = {"left": [f"slot_left_{n}" for n in range(1, 4)], "right": [f"slot_right_{n}" for n in range(1, 4)]}
@@ -213,9 +225,7 @@ class Studio:
         elif dom == "text":
             d.update(value=e.native_value or "", max=e.native_max)
         elif dom == "light":
-            rgb = e.rgb_color
-            d.update(type="color", on=bool(e.is_on), value="#%02x%02x%02x" % tuple(rgb) if rgb else None,
-                     can_off=getattr(e, "can_off", None) is not False and f in _can_turn_off())
+            d.update(type="color", on=bool(e.is_on), value=e._shown(), can_off=f in _can_turn_off())
         elif dom == "datetime":
             v = e.native_value
             d["value"] = v.isoformat() if isinstance(v, datetime) else None
@@ -236,19 +246,52 @@ class Studio:
             if tid in mgr.templates:
                 tpl = {"id": tid, "name": mgr.templates[tid]["name"], "used_by": mgr.template_users(tid)}
             own = set(mgr.shown_overrides(s.key)) if s.key != DEFAULT_KEY else set()
-            groups = []
-            for gid, title, fields in GROUPS:
-                rows = [self._field(ents[f], s, own, tpl) for f in fields if f in ents]
-                if rows:
-                    groups.append({"id": gid, "title": title, "fields": rows})
+            sections = self._sections(ents, s, own, tpl)
             layout = self._layout(ents)
         holder = self.holder(s.key)
         return {"key": s.key, "name": mgr.screen_label(s.key), "is_default": s.key == DEFAULT_KEY,
                 "token": s.token, "can_edit": bool(holder and holder.token == s.token),
                 "locked_by": holder.user_name if holder and holder.token != s.token else None,
-                "unsaved": s.unsaved(), "note": s.note or None, "groups": groups, "layout": layout,
-                "template": tpl, "items": ITEM_GROUPS,
+                "unsaved": s.unsaved(), "note": s.note or None, "sections": sections, "layout": layout,
+                "template": tpl,
                 "showing": bool(self.showing(s.key) is s), "sizes": self.sizes(s.key), "version": VERSION}
+
+    def _sections(self, ents: dict, s: Session, own: set, tpl: dict | None) -> list[dict]:
+        mgr = self.mgr
+        val = {f: mgr.get(EDITOR_KEY, f) for f in ("background", "board_empty", "message_card")}
+        out = []
+        for sid, title, parts in SECTIONS:
+            plist = []
+            for pid, ptitle, fields, when in parts:
+                shown, why = True, None
+                if when and when[0] == "background":
+                    shown = val["background"] == when[1]
+                    why = f"Used when Background is {when[1]}"
+                elif when and when[0] == "background!":
+                    shown = val["background"] != when[1]
+                    why = f"Not used while Background is {when[1]} (the message fills the screen)"
+                elif when and when[0] == "look":
+                    shown = val["background"] == MSG_BOARD or val["message_card"] == "Rotate"
+                    why = "Used on the Message board, or by a message card set to Rotate"
+                rows = []
+                for f in fields:
+                    if f.startswith("#"):
+                        rows.append({"heading": f[1:]})
+                        continue
+                    if f not in ents:
+                        continue
+                    if f in SHOW_ONLY and mgr.get(EDITOR_KEY, SHOW_ONLY[f][0]) != SHOW_ONLY[f][1]:
+                        continue
+                    row = self._field(ents[f], s, own, tpl if sid == "message" else None)
+                    if sid == "cards" and f == "card_look":
+                        row["plain"] = True                  # the cards' own look, not the template's
+                    rows.append(row)
+                rows = [r for i, r in enumerate(rows) if "heading" not in r or (
+                    i + 1 < len(rows) and "heading" not in rows[i + 1])]   # no heading without settings under it
+                plist.append({"id": pid, "title": ptitle, "shown": shown, "why": None if shown else why,
+                              "fields": rows})
+            out.append({"id": sid, "title": title, "parts": plist})
+        return out
 
     def _layout(self, ents: dict) -> dict:
         def slot(f):
@@ -301,6 +344,8 @@ class Studio:
         mgr = self.mgr
         with self.use(s):
             tid = mgr.get(EDITOR_KEY, "message_template")
+            if target == "plain" or f not in LOOK_FIELDS:
+                tid = None                                   # not a template setting here (e.g. the cards' look)
             if f in LOOK_FIELDS and tid in mgr.templates and target == "own":
                 look = mgr.template_look(tid)
                 await self._apply(self.entities()["message_template"], NO_TEMPLATE)
@@ -335,6 +380,26 @@ class Studio:
                 default = mgr.effective(DEFAULT_KEY).get(f)
                 if mgr.effective(s.key).get(f) != default:
                     s.edits[f] = default                       # the frame shows the Default's value now
+
+    def undo(self, s: Session, f: str) -> None:
+        """Tap "changed": this setting goes back to what's saved."""
+        self._editable(s)
+        s.edits.pop(f, None)
+        s.resets.discard(f)
+        s.tpl_edits.pop(f, None)
+        if not s.tpl_edits:
+            s.tpl_id = None
+
+    def reset_all(self, s: Session) -> int:
+        """Reset all to Default (on Save): every setting this screensaver has as its own follows the Default."""
+        self._editable(s)
+        if s.key == DEFAULT_KEY:
+            raise ValueError("The Default has nothing to reset to.")
+        from .const import NO_RESET_BUTTON  # noqa: PLC0415
+        fields = [f for f in self.mgr.shown_overrides(s.key) if f not in NO_RESET_BUTTON]
+        for f in fields:
+            self.reset(s, f)
+        return len(fields)
 
     async def move(self, s: Session, item: str, to_slot: str) -> None:
         """Card layout: put an item in a slot (what was there goes where the item was, when it fits; None takes the
@@ -494,6 +559,10 @@ async def api(hass: HomeAssistant, user, msg: dict) -> dict:
         await st.set(s, msg["field"], msg.get("value"), msg.get("target"))
     elif cmd == "reset":
         st.reset(s, msg["field"])
+    elif cmd == "undo":
+        st.undo(s, msg["field"])
+    elif cmd == "reset_all":
+        st.reset_all(s)
     elif cmd == "move":
         await st.move(s, msg["item"], msg["slot"])
     elif cmd == "clock":

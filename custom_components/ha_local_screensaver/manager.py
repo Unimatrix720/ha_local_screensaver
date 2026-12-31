@@ -474,6 +474,8 @@ class ScreensaverManager:
                 self.offline[k] = OFFLINE_DEFAULT
         self.seen_once = set(data.get("seen_once", []))
         self.pickers_085 = bool(data.get("pickers_085"))     # 0.8.5: per-screensaver image pickers turned off once
+        if not data.get("colorbg_091"):
+            self._migrate_color_bg()
         self._sync_calendars()
         self._opts_seen = copy.deepcopy(dict(self.entry.options))   # what the entities were made for (0.6.2)
         await self._load_tablets()
@@ -1116,7 +1118,7 @@ class ScreensaverManager:
                 "starter_copied": self.starter_copied, "starter_templates": self.starter_templates,
                 "samples": self.samples, "preview_cards": self.preview_cards,
                 "dash": self.dash, "online": self.online, "trash": self.trash, "accounts": self.accounts,
-                "ids": 0 if self.ids_080 else 80, "pickers_085": True, **schedules.save_data(self), **upkeep.save_data(self)}
+                "ids": 0 if self.ids_080 else 80, "pickers_085": True, "colorbg_091": True, **schedules.save_data(self), **upkeep.save_data(self)}
 
     def _migrate_alarm_setting(self) -> str | None:
         """0.3.0 kept an 'alarm_entity' per device. 0.3.1 has one panel in Configure plus a Show alarm switch.
@@ -1771,6 +1773,14 @@ class ScreensaverManager:
             else MESSAGE_FONTS[s["message_content_font"]],
         }
 
+    def _solid_board(self, s: dict) -> dict:
+        """0.9.1: the Color background draws with its own colors and style, never a template's."""
+        b = self.page_board(s)
+        own = self.page_board({**s, "board_color": s.get("color_bg"), "board_color2": s.get("color_bg2"),
+                               "board_style": s.get("color_bg_style")})
+        b.update(style=own["style"], color=own["color"], color2=own["color2"])
+        return b
+
     # ---------------- Message templates ----------------
     def look(self, key: str, template: str | None = None) -> dict:
         """A screensaver's settings with its Message template's look on top (or another template's, by id)."""
@@ -2166,6 +2176,24 @@ class ScreensaverManager:
         return bool(token) and hmac.compare_digest(token, self.ed_token)
 
     # ---------------- 0.5.7: new screensavers from the editor, color swap, sample messages, uploads ----------------
+    def _migrate_color_bg(self) -> None:
+        """0.9.1, once: the Color background gets its own colors. Screensavers (and the Default) showing Color copy
+        the colors they show now (the board's, or their template's), so nothing changes on screen."""
+        pairs = (("color_bg", "board_color"), ("color_bg2", "board_color2"), ("color_bg_style", "board_style"))
+        if self.get(DEFAULT_KEY, "background") == SOLID_COLOR:
+            look = self.look(DEFAULT_KEY)
+            for new, old in pairs:
+                if look.get(old) != DEFAULT_SETTINGS[new]:
+                    self.default[new] = look.get(old)
+        dflt = {new: self.default.get(new, DEFAULT_SETTINGS[new]) for new, _o in pairs}
+        for key, own in self.screens.items():
+            if self.get(key, "background") != SOLID_COLOR:
+                continue
+            look = self.look(key)
+            for new, old in pairs:
+                if look.get(old) != dflt[new]:
+                    own[new] = look.get(old)
+
     def _migrate_diagonal(self) -> None:
         """Diagonal became Diagonal left to right (0.5.7 adds Diagonal right to left)."""
         for d in [self.default, *self.screens.values(), *self.templates.values()]:
@@ -2777,7 +2805,7 @@ class ScreensaverManager:
             "screen_label": "" if (self.ed_key if key == EDITOR_KEY else key) == DEFAULT_KEY else self.screen_label(key),
             "show_message": s["message_position"] != NOT_SHOWN and s.get("background") != MESSAGE_BOARD,
             "background": {MESSAGE_BOARD: "board", SOLID_COLOR: "solid"}.get(s.get("background"), "photos"),
-            "board": self.page_board(s),
+            "board": self._solid_board(s) if s.get("background") == SOLID_COLOR else self.page_board(s),
             "card_look": _card_look(self.effective(key).get("card_look")),   # its own: photos, no template
             "message_fade": max(0.0, min(3.0, float(s.get("message_fade", 0.8)))),
             "message_card": "rotate" if s.get("message_card") == "Rotate" else "list",
