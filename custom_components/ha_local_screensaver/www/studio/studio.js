@@ -14,6 +14,9 @@ const PRESETS = [
 const PAGE_IDS = [["clock", "clock"], ["weather", "weather"], ["agenda", "calendar"],
   ["msg", "message", "says"], ["bmsg", "message", "says"], ["bhdr", "message", "look"], ["bftr", "message", "look"],
   ["logo", "logo"], ["alarm", "alarm"], ["ctl", "controls"]];
+// 0.9.5 Templates tab: the parts of the board (CSS selectors in the frame) and the setting each opens
+const TPL_IDS = [["#bhdr", "header"], ["#bmsg .bt", "title"], ["#bmsg .bs", "content"], ["#bftr", "footer"],
+  ["#agenda", "card"], ["#ctl", "card"]];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 class ScreensaverStudio extends HTMLElement {
@@ -110,7 +113,8 @@ class ScreensaverStudio extends HTMLElement {
   refreshFrame() {
     const f = this.$("#frame");
     if (!f) return;
-    const src = `/ha_local_screensaver/?editor=${encodeURIComponent(this.st.token)}&studio=1`;
+    const src = this.st.kind === "template" ? `/ha_local_screensaver/?preview=${encodeURIComponent(this.st.token)}&studio=1`
+      : `/ha_local_screensaver/?editor=${encodeURIComponent(this.st.token)}&studio=1`;
     if (!f.dataset.src || f.dataset.src !== src) { f.dataset.src = src; f.src = src; return; }
     try { f.contentWindow.pollSettings && f.contentWindow.pollSettings(); } catch (e) { /* loading */ }
     clearTimeout(this.ft); this.ft = setTimeout(() => this.drawPick(), 700);
@@ -132,8 +136,8 @@ class ScreensaverStudio extends HTMLElement {
   boxes() {
     const d = this.pageDoc(); if (!d) return [];
     const out = [];
-    for (const [id, item, part] of PAGE_IDS) {
-      const el = d.getElementById(id);
+    for (const [id, item, part] of (this.st && this.st.kind === "template" ? TPL_IDS : PAGE_IDS)) {
+      const el = id.startsWith("#") ? d.querySelector(id) : d.getElementById(id);
       if (!el || el.classList.contains("hidden")) continue;
       const r = el.getBoundingClientRect();
       if (r.width < 4 || r.height < 4) continue;
@@ -146,7 +150,7 @@ class ScreensaverStudio extends HTMLElement {
   itemAt(x, y) {
     const hit = this.boxes().filter(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h)
       .sort((a, b) => a.w * a.h - b.w * b.h)[0];
-    return hit || { item: "screen", el: null, part: null };
+    return hit || { item: this.st && this.st.kind === "template" ? "background" : "screen", el: null, part: null };
   }
   rectOf(el) { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; }
   drawPick() {
@@ -155,7 +159,7 @@ class ScreensaverStudio extends HTMLElement {
     let el = this.selEl && this.selEl.isConnected ? this.selEl : null;
     if (!el && this.sel) el = this.findEl(this.sel);
     const d = this.pageDoc();
-    const r = el ? this.rectOf(el) : (this.sel === "screen" && d ? { x: 0, y: 0, w: d.documentElement.clientWidth, h: d.documentElement.clientHeight } : null);
+    const r = el ? this.rectOf(el) : ((this.sel === "screen" || (this.sel === "background" && this.st.kind === "template")) && d ? { x: 0, y: 0, w: d.documentElement.clientWidth, h: d.documentElement.clientHeight } : null);
     if (!r) return;
     const b = document.createElement("div");
     b.className = "pick" + (el ? "" : " whole");
@@ -167,7 +171,7 @@ class ScreensaverStudio extends HTMLElement {
   findEl(item) { const b = this.boxes().filter(x => x.item === item && !x.part).sort((a, c) => c.w * c.h - a.w * a.h)[0]; return b ? b.el : null; }
   itemName(i) { const s = this.st && this.st.sections.find(x => x.id === i); return s ? s.title : ITEMS[i] || i; }
   slotOf(item) {
-    const L = this.st.layout, lbl = ITEMS[item]; if (!lbl) return null;
+    const L = this.st.layout, lbl = ITEMS[item]; if (!lbl || !L) return null;
     if (item === "message" && (this.field_("background") || {}).value === "Message board") return null;   // full screen
     return [...L.cards, ...L.corners.left, ...L.corners.right].find(s => s.item === lbl) || null;
   }
@@ -266,11 +270,15 @@ class ScreensaverStudio extends HTMLElement {
       <header>
         <ha-menu-button></ha-menu-button>
         <h1>Screensaver Studio <span class="beta">beta</span></h1>
-        <nav><b data-view="edit">Screensavers</b><span title="Coming in a later build">Templates</span><span title="Coming in a later build">Devices</span><span title="Coming in a later build">Schedules</span><b data-view="catalog">Catalog</b></nav>
+        <nav><b data-view="edit">Screensavers</b><b data-view="templates">Templates</b><span title="Coming in a later build">Devices</span><span title="Coming in a later build">Schedules</span><b data-view="catalog">Catalog</b></nav>
         <span class="grow"></span>
-        <select id="pick" aria-label="Screensaver">${this.list.map(s => `<option value="${esc(s.key)}">${esc(s.name)}${s.editing ? " (🔒 " + esc(s.editing) + ")" : ""}</option>`).join("")}</select>
+        ${st.kind === "template" ? `<select id="tpick" aria-label="Template">${st.templates.map(t => `<option value="${esc(t.id)}">${esc(t.name)}${t.starter ? " 🔒" : ""}</option>`).join("")}${st.is_new ? `<option value="" selected>New template (not saved)</option>` : ""}</select>
+        <button id="tbrowse">▦ Browse</button><button id="tnew">+ New</button><span id="unsaved"></span>
+        <button id="show">Show on a screen</button><button id="discard">Discard</button><button id="saveas">Save as new…</button><button id="save" class="primary">Save</button>
+        <span class="more"><button id="tmore" aria-label="More">⋯</button><span id="tmenu" hidden><button id="trename">Rename…</button><button id="tdelete" class="danger">Delete…</button></span></span>`
+        : `<select id="pick" aria-label="Screensaver">${this.list.map(s => `<option value="${esc(s.key)}">${esc(s.name)}${s.editing ? " (🔒 " + esc(s.editing) + ")" : ""}</option>`).join("")}</select>
         <span id="unsaved"></span>
-        <button id="show">Show on a screen</button><button id="discard">Discard</button><button id="save" class="primary">Save</button>
+        <button id="show">Show on a screen</button><button id="discard">Discard</button><button id="save" class="primary">Save</button>`}
       </header>
       <div id="lock"></div>
       <div id="body">
@@ -278,39 +286,161 @@ class ScreensaverStudio extends HTMLElement {
         <main id="stage">
           <div id="sizes"></div>
           <div id="device"><iframe id="frame" title="Screensaver"></iframe><div id="overlay"></div></div>
-          <div class="hint">Click anything on the screen to change it · drag a card onto another to swap them · nothing changes on the screens until Save</div>
+          <div class="hint">${st.kind === "template" ? "Click the header, title, content, footer or background · nothing changes on the screens until Save" : "Click anything on the screen to change it · drag a card onto another to swap them · nothing changes on the screens until Save"}</div>
         </main>
         <aside id="right"></aside>
       </div>
       <div id="catpane" hidden></div>
       <div id="msg" hidden></div><div id="modal"></div>`;
       this.$("#frame").onload = () => { this.fit(); setTimeout(() => this.drawPick(), 900); };
-      this.$("#pick").onchange = e => this.load(e.target.value).catch(err => this.say(err.message));
-      this.$("#save").onclick = async () => { const r = await this.call({ cmd: "save" }); if (r && r.saved) this.say(r.saved.length ? `Saved: ${r.saved.join(", ")}.` : "Nothing to save."); };
+      if (st.kind === "template") this.wireTemplateBar();
+      else {
+        this.$("#pick").onchange = e => this.load(e.target.value).catch(err => this.say(err.message));
+        this.$("#save").onclick = async () => { const r = await this.call({ cmd: "save" }); if (r && r.saved) this.say(r.saved.length ? `Saved: ${r.saved.join(", ")}.` : "Nothing to save."); };
+        this.$("#show").onclick = async () => { const on = !this.st.showing; const r = await this.call({ cmd: "show", on }); if (r && on) this.say(`${this.st.name}'s screens show your changes for 2 minutes.`); };
+      }
       this.$("#discard").onclick = () => this.call({ cmd: "discard" });
-      this.$("#show").onclick = async () => { const on = !this.st.showing; const r = await this.call({ cmd: "show", on }); if (r && on) this.say(`${st.name}'s screens show your changes for 2 minutes.`); };
       const mb = this.$("ha-menu-button"); if (mb) { mb.hass = this._hass; mb.narrow = this._narrow; }
       this.wireOverlay();
-      this.$$("nav [data-view]").forEach(b => b.onclick = () => this.setView(b.dataset.view));
+      this.$$("nav [data-view]").forEach(b => b.onclick = () => this.setView(b.dataset.view));   // see setView
     }
-    this.$("#pick").value = st.key;
-    this.$("#unsaved").innerHTML = st.unsaved ? `<span class="dot">● ${st.unsaved} unsaved change${st.unsaved === 1 ? "" : "s"}</span>` : `<span class="ok">All saved</span>`;
+    if (this.$("#pick")) this.$("#pick").value = st.key;
+    if (this.$("#tpick")) this.$("#tpick").value = st.id || "";
+    this.$("#unsaved").innerHTML = st.is_new ? `<span class="dot">● Not saved yet</span>` : st.unsaved ? `<span class="dot">● ${st.unsaved} unsaved change${st.unsaved === 1 ? "" : "s"}</span>` : `<span class="ok">All saved</span>`;
     for (const id of ["save", "discard", "show"]) this.$("#" + id).disabled = !st.can_edit || (id !== "show" && !st.unsaved);
+    if (st.kind === "template") {
+      this.$("#save").disabled = !st.can_edit || st.starter || !st.unsaved;
+      this.$("#save").title = st.starter ? "Starter templates are protected: Save as new…" : "";
+      this.$("#show").disabled = !st.can_edit || !st.used_by.length;
+      this.$("#show").title = st.used_by.length ? `Show your draft on ${st.used_by.join(", ")} for 2 minutes` : "No screensaver uses this template yet";
+      this.$("#saveas").disabled = !st.can_edit;
+      this.$(".more").hidden = st.starter || st.is_new;
+    }
     this.$("#show").classList.toggle("on", !!st.showing); this.$("#show").textContent = st.showing ? "Showing on its screens" : "Show on a screen";
     this.$("#lock").innerHTML = st.locked_by ? `<div class="lockbar">🔒 <b>${esc(st.locked_by)}</b> is editing ${esc(st.name)}. You can look, but not change it.
-        <button id="take">Take over</button></div>` : st.note ? `<div class="lockbar note">${esc(st.note)}</div>` : "";
+        <button id="take">Take over</button></div>` : st.note ? `<div class="lockbar note">${esc(st.note)}</div>`
+      : st.starter ? `<div class="lockbar">🔒 <b>${esc(st.name)}</b> is a starter template: try changes, then <button id="saveas2">Save as new…</button> to keep them as your own.</div>` : "";
     const take = this.$("#take"); if (take) take.onclick = () => this.call({ cmd: "take_over" });
-    this.renderSizes(); this.renderLeft(); this.renderSide(); this.fit();
-    this.setView(this.view);
+    const sa2 = this.$("#saveas2"); if (sa2) sa2.onclick = () => this.tSaveAs();
+    this.renderSizes(); if (st.kind === "template") this.renderTplLeft(); else this.renderLeft(); this.renderSide(); this.fit();
+    this.showPane();
+  }
+  /* ---------------- 0.9.5 Templates tab ---------------- */
+  showPane() {
+    const body = this.$("#body"), pane = this.$("#catpane"); if (!body) return;
+    body.hidden = this.view === "catalog"; pane.hidden = this.view !== "catalog";
+    this.$$("nav [data-view]").forEach(b => b.classList.toggle("on", b.dataset.view === this.view));
+    if (this.view === "catalog") this.renderCatalog(); else this.fit();
+  }
+  async editTemplate(id) { await this.setView("templates", id); }
+  async openTemplate(id, copyOf) {
+    let tok = this.ttok || sessionStorage.getItem("hals_studio_ttoken") || undefined, st;
+    const m = { cmd: "topen", key: id || "", ...(copyOf ? { value: copyOf } : {}) };
+    try { st = await this._hass.callWS({ type: "ha_local_screensaver/studio", ...m, ...(tok ? { token: tok } : {}) }); }
+    catch (e) { if (e.code === "expired" || e.code === "invalid") st = await this._hass.callWS({ type: "ha_local_screensaver/studio", ...m }); else throw e; }
+    this.token = this.ttok = st.token; sessionStorage.setItem("hals_studio_ttoken", st.token);
+    if (st.id) sessionStorage.setItem("hals_studio_tid", st.id);
+    this.sel = null; this.size = this.size || null; this.apply(st, true);
+  }
+  wireTemplateBar() {
+    const st = () => this.st;
+    this.$("#tpick").onchange = e => { if (e.target.value) this.openTemplate(e.target.value).catch(err => this.say(err.message)); };
+    this.$("#tbrowse").onclick = () => this.choose("__browse");
+    this.$("#tnew").onclick = () => this.tNew();
+    this.$("#saveas").onclick = () => this.tSaveAs();
+    this.$("#save").onclick = async () => {
+      if (st().is_new) return this.tSaveAs();
+      const users = st().used_by;
+      const r = await this.call({ cmd: "save" });
+      if (r && r.saved) this.say(`Saved ${r.saved}.` + (users.length ? ` ${users.join(" and ")} show it now.` : ""));
+    };
+    this.$("#show").onclick = async () => { const on = !st().showing; const r = await this.call({ cmd: "show", on }); if (r && on && r.shown_on) this.say(`${r.shown_on.join(" and ")} show your draft for 2 minutes.`); };
+    this.$("#tmore").onclick = () => { const m = this.$("#tmenu"); m.hidden = !m.hidden; };
+    this.$("#trename").onclick = async () => {
+      this.$("#tmenu").hidden = true;
+      const name = prompt("New name for the template:", st().name); if (!name || name === st().name) return;
+      const r = await this.call({ cmd: "rename", name });
+      if (r && r.renamed) this.say(`Renamed ${r.renamed[0]} to ${r.renamed[1]}. Calendar events with “template: ${r.renamed[0]}” need updating.`);
+    };
+    this.$("#tdelete").onclick = () => { this.$("#tmenu").hidden = true; this.tDelete(); };
+  }
+  async tSaveAs() {
+    const st = this.st, name = prompt("Name for the new template:", st.is_new ? "" : `Copy of ${st.name}`); if (!name) return;
+    const r = await this.call({ cmd: "save", name, on: true });
+    if (r && r.saved) this.say(`Saved as ${r.saved}. Pick it for a screensaver in Message › How it looks.`);
+  }
+  tNew() {
+    const st = this.st, box = this.$("#modal");
+    box.innerHTML = `<div class="scrim"><div class="dlg" role="dialog" aria-modal="true"><h2>New template</h2>
+      <p>Start from:</p><button class="primary big" id="n_copy">A copy of ${esc(st.name)}<small>Its colors, fonts and pictures</small></button>
+      <button class="big" id="n_blank">The Default look<small>The Default screensaver's message look</small></button><button id="n_no">Cancel</button></div></div>`;
+    const done = async how => { box.innerHTML = ""; if (how) await this.openTemplate(null, how === "copy" ? st.id || undefined : undefined).catch(e => this.say(e.message)); };
+    this.$("#n_copy").onclick = () => done("copy"); this.$("#n_blank").onclick = () => done("blank"); this.$("#n_no").onclick = () => done(null);
+  }
+  tDelete() {
+    const st = this.st, box = this.$("#modal"), u = st.used_by;
+    box.innerHTML = `<div class="scrim"><div class="dlg" role="dialog" aria-modal="true"><h2>Delete ${esc(st.name)}?</h2>
+      <p>${u.length ? `<b>${esc(u.join(" and "))}</b> use${u.length === 1 ? "s" : ""} it. ${u.length === 1 ? "It keeps" : "They keep"} this look as ${u.length === 1 ? "its" : "their"} own, so nothing changes on ${u.length === 1 ? "its" : "their"} screens.` : "No screensaver uses it."}</p>
+      <p>Calendar events that pick it with “template: ${esc(st.name)}” will use their screensaver's look instead.</p>
+      <button class="dangerbtn" id="d_yes">Delete it</button><button id="d_no">Cancel</button></div></div>`;
+    this.$("#d_no").onclick = () => { box.innerHTML = ""; };
+    this.$("#d_yes").onclick = async () => {
+      box.innerHTML = "";
+      try {
+        const r = await this.ws({ cmd: "delete" });
+        this.say(`Deleted ${st.name}.` + (r.kept && r.kept.length ? ` ${r.kept.join(" and ")} kept its look.` : ""));
+        this.ttok = null; sessionStorage.removeItem("hals_studio_ttoken"); sessionStorage.removeItem("hals_studio_tid");
+        const t = await this._hass.callWS({ type: "ha_local_screensaver/studio", cmd: "tstart" });
+        await this.openTemplate(t.templates.length ? t.templates[0].id : null);
+      } catch (e) { this.say(e.message || String(e)); }
+    };
+  }
+  renderTplLeft() {
+    const st = this.st, f = n => this.field_(n) || {};
+    const label = v => (v && v !== "None" ? String(v) : "none");
+    const where = id => {
+      if (id === "background") { const s = f("board_style").value, two = f("board_color2").on; return `${s || ""} · ${two ? "2 colors" : "1 color"}`; }
+      if (id === "header") return label(f("header_file").value).replace(/^.* - /, "");
+      if (id === "title") return `${f("message_font").value || ""} · ${f("message_size").value || ""}`;
+      if (id === "content") return f("message_content_font").value || "";
+      if (id === "footer") { const fo = st.follow || {}; return (fo.footer_file ? "matches header" : label(f("footer_file").value).replace(/^.* - /, "")) + (fo.footer_color ? " · header color" : ""); }
+      if (id === "card") return f("card_look").value || "";
+      return "";
+    };
+    this.$("#left").innerHTML = `<h3>Settings</h3>
+      ${st.sections.map(s => `<button class="nb" data-sec="${s.id}"><span>${esc(s.title)}</span><small>${esc(where(s.id))}</small></button>`).join("")}
+      <h3 style="margin-top:18px">This template</h3>
+      <div class="info">${st.starter ? "🔒 Starter template<br><small>Save as new… to keep changes</small>" : st.is_new ? "New template<br><small>Save gives it a name</small>"
+        : st.used_by.length ? `Used by <b>${esc(st.used_by.join(", "))}</b><br><small>Save changes ${st.used_by.length === 1 ? "its screen" : "their screens"}</small>` : "Not used by a screensaver yet"}</div>
+      <h3 style="margin-top:18px">Try it with</h3>
+      <input id="ttext" maxlength="120" value="${esc(st.sample.text || "")}" placeholder="Title" aria-label="Sample title">
+      <input id="tsub" maxlength="255" value="${esc(st.sample.sub || "")}" placeholder="Content" aria-label="Sample content" style="margin-top:6px">
+      <h3 style="margin-top:14px">Sample cards</h3>
+      <div class="seg"><button data-cards="0" class="${st.cards ? "" : "on"}">Off</button><button data-cards="1" class="${st.cards ? "on" : ""}">On (Card look)</button></div>`;
+    this.$$("#left [data-sec]").forEach(b => b.onclick = () => this.select(b.dataset.sec, null, null));
+    const sample = () => this.call({ cmd: "sample", value: this.$("#ttext").value, sub: this.$("#tsub").value });
+    this.$("#ttext").onchange = sample; this.$("#tsub").onchange = sample;
+    this.$$("#left [data-cards]").forEach(b => b.onclick = () => this.call({ cmd: "cards", on: b.dataset.cards === "1" }));
+    this.renderLeftActive();
+  }
+  /* ---------------- tabs: Screensavers / Templates / Catalog (each keeps its own session) ---------------- */
+  async setView(v, tid) {
+    const wasTpl = this.st && this.st.kind === "template";
+    if (v === "templates") {
+      if (!wasTpl) { this.sst = this.st; this.stok = this.token; }
+      this.view = v;
+      const want = tid || (wasTpl ? null : (this.tst && this.tst.id) || sessionStorage.getItem("hals_studio_tid"));
+      if (wasTpl && !tid) { this.showPane(); return; }
+      try {
+        if (!want) { const t = await this._hass.callWS({ type: "ha_local_screensaver/studio", cmd: "tstart" }); await this.openTemplate(t.templates.length ? t.templates[0].id : null); }
+        else await this.openTemplate(want);
+      } catch (e) { this.say(e.message || String(e)); }
+      return;
+    }
+    if (wasTpl) { this.tst = this.st; this.ttok = this.token; this.st = this.sst; this.token = this.stok; this.view = v; this.sel = null; this.render(true); this.refreshFrame(); return; }
+    this.view = v; this.showPane();
   }
   /* ---------------- 0.9.2 Catalog tab: the catalog page in a frame, for the open screensaver ---------------- */
-  setView(v) {
-    this.view = v;
-    const body = this.$("#body"), pane = this.$("#catpane"); if (!body) return;
-    body.hidden = v === "catalog"; pane.hidden = v !== "catalog";
-    this.$$("nav [data-view]").forEach(b => b.classList.toggle("on", b.dataset.view === v));
-    if (v === "catalog") this.renderCatalog(); else this.fit();
-  }
   renderCatalog() {
     const st = this.st, pane = this.$("#catpane");
     const src = `/ha_local_screensaver/?editor=${encodeURIComponent(st.token)}&catalog=headers&studio=1`;
@@ -417,6 +547,11 @@ class ScreensaverStudio extends HTMLElement {
   renderSide() {
     const st = this.st, box = this.$("#right"); if (!box) return;
     const sec = this.sel && st.sections.find(s => s.id === this.sel);
+    if (!sec && st.kind === "template") {
+      box.innerHTML = `<div class="intro"><h2>${esc(st.name)}</h2><p>Click the header, title, content, footer or background on the screen, or pick a setting on the left.</p>
+        <p class="small">Type your own message under Try it with to see it in this template.</p></div>`;
+      return;
+    }
     if (!sec) {
       box.innerHTML = `<div class="intro"><h2>${esc(st.name)}</h2><p>Click anything on the screen, or pick a setting on the left. Start with <b>Screen</b>: what the background is.</p>
         ${st.is_default ? `<p class="small">This is the <b>Default</b>: every screensaver follows it for the settings it hasn't changed.</p>` : `<p class="small"><span class="b own">own</span> settings are this screensaver's; the rest follow the <span class="b fol">Default</span>. Tap <span class="b chg">changed</span> to undo a change.</p>`}</div>`;
@@ -429,9 +564,12 @@ class ScreensaverStudio extends HTMLElement {
     // 0.9.2: a field saves when you leave it (Tab): keep your place, what's open and the scroll while it redraws
     const ae = this.shadowRoot.activeElement, fid = ae && box.contains(ae) ? ae.id : null, scroll = box.scrollTop;
     box.innerHTML = `<div class="ihead"><h2>${esc(sec.title)}</h2>${slot ? `<span class="small">${esc(slot.label)}</span>` : ""}
-        ${!st.is_default && st.can_edit ? `<button class="mini" id="resetall" title="Every setting this screensaver has changed follows the Default again (on Save)">Reset all to Default</button>` : ""}
+        ${!st.is_default && st.can_edit && st.kind !== "template" ? `<button class="mini" id="resetall" title="Every setting this screensaver has changed follows the Default again (on Save)">Reset all to Default</button>` : ""}
         <button class="x" id="unsel" aria-label="Close">✕</button></div>
       ${sec.id === "screen" ? `<div class="small">General settings for ${esc(st.name)}</div>` : ""}
+      ${st.kind === "template" ? (st.starter ? `<p class="tplnote starter">Starter template: protected. Change anything, then <b>Save as new…</b> to keep it as your own.</p>`
+        : st.used_by.length ? `<p class="tplnote">Used by <b>${esc(st.used_by.join(" and "))}</b>: Save changes ${st.used_by.length === 1 ? "it" : "both"}.</p>` : "") : ""}
+      ${st.kind === "template" && sec.id === "card" ? `<p class="small">How cards (calendar, clock, Room Controls) look on this template's board, and a message card set to Rotate. Turn on Sample cards on the left to see them.</p>` : ""}
       ${sec.id === "alarm" ? `<p class="small">The alarm shows the panel picked in Configure, with its mode icons. Move it with Card layout or by dragging it.</p>` : ""}
       ${slot && st.can_edit && sec.id !== "clock" ? `<button class="linkbtn danger" id="takeoff">Take ${esc(sec.title)} off the screen</button>` : ""}
       ${sec.parts.map((p, i) => this.part(p, i, numbered, sec, want)).join("")}`;
@@ -479,7 +617,8 @@ class ScreensaverStudio extends HTMLElement {
     return `<div class="f" data-field="${f.field}"><div class="fl"><label for="f_${f.field}">Template</label>${badges}${reset}</div>
       <div class="pickrow"><input id="f_${f.field}" readonly value="${esc(name)}" title="${others.length ? "Also used by " + esc(others.join(", ")) : ""}"><button data-choose="message_template" ${ro ? "disabled" : ""}>Choose…</button></div>
       ${L.mode === "locked" && others.length ? `<div class="small">Also used by ${esc(others.join(", "))}</div>` : ""}
-      ${L.mode === "modified" && st.can_edit ? `<div class="btns"><button class="mini2" id="backtpl">↩ Back to the template</button></div>` : ""}</div>`;
+      ${L.mode === "modified" && st.can_edit ? `<div class="btns"><button class="mini2" id="backtpl">↩ Back to the template</button></div>` : ""}
+      ${st.template ? `<div class="btns"><button class="mini2" data-edittpl="${esc(st.template.id)}">✎ Edit this template in Templates</button></div>` : ""}</div>`;
   }
   short(name, sec) {
     const words = { clock: "Clock ", weather: "Weather ", calendar: "Calendar ", logo: "Logo ", cards: "Card ", controls: "Controls ", screen: "Photo " };
@@ -488,6 +627,9 @@ class ScreensaverStudio extends HTMLElement {
     if (p && n.startsWith(p) && n.length > p.length) n = n.slice(p.length);
     if (sec.id === "screen") n = n.replace(/^Color background /, "Color ").replace(/^Message default 1 /, "").replace(/^Message default 2 /, "").replace("Background when no message", "When there's no message");
     if (sec.id === "message") n = n.replace(/^Message /, "").replace(/^Background /, "").replace(/^image 1 header/, "Header").replace(/^image 2 footer/, "Footer").replace(/^text 1 /, "").replace(/^text 2 /, "").replace(/^font 1 title/, "Title font").replace(/^font 2 content/, "Content font").replace(/^color 1 title/, "Title color").replace(/^color 2 content/, "Content color");
+    if (this.st.kind === "template") n = n.replace(/^Message /, "").replace(/^font [12] (title|content)/, "Font").replace(/^color [12] (title|content)/, "Color")
+      .replace(/^image 1 header/, "Header").replace(/^image 2 footer/, "Footer").replace(/^Background color /, "Color ").replace(/^Background style/, "Style")
+      .replace(/^Header (color|size)/, "$1").replace(/^Footer (color|size|position)/, "$1").replace(/^Footer color same as header/, "Color same as header");
     return n.charAt(0).toUpperCase() + n.slice(1);
   }
   field(f, sec) {
@@ -495,9 +637,9 @@ class ScreensaverStudio extends HTMLElement {
     const badges = (f.changed ? `<button class="b chg" data-undo="${f.field}" title="Undo this change">${f.reset ? "back to Default · undo" : "changed · undo"}</button>` : "") +
       (f.template && !f.changed ? `<button class="b tpl" data-gotpl title="Open Message › How it looks">${esc(f.template)}</button>` : "") +
       (f.from_template && st.look && st.look.base ? `<button class="b tpl" data-gotpl title="Open Message › How it looks">from ${esc(st.look.base.name)}</button>` : "") +
-      (!st.is_default && !f.live && !f.template && !f.changed && !f.from_template ? (f.own ? `<span class="b own">own</span>` : `<span class="b fol">Default</span>`) : "") +
+      (st.kind !== "template" && !st.is_default && !f.live && !f.template && !f.changed && !f.from_template ? (f.own ? `<span class="b own">own</span>` : `<span class="b fol">Default</span>`) : "") +
       (f.live ? `<span class="b live">shows right away</span>` : "");
-    const reset = !st.is_default && f.own && !f.reset && !f.live && st.can_edit ? `<button class="rs" data-reset="${f.field}" title="Follow the Default again (on Save)">↺ Default</button>` : "";
+    const reset = st.kind !== "template" && !st.is_default && f.own && !f.reset && !f.live && st.can_edit ? `<button class="rs" data-reset="${f.field}" title="Follow the Default again (on Save)">↺ Default</button>` : "";
     let input = "";
     const dis = ro ? "disabled" : "";
     if (f.field === "message_font" || f.field === "message_content_font") {   // 0.9.3: the font, drawn in itself
@@ -554,6 +696,7 @@ class ScreensaverStudio extends HTMLElement {
     this.$$("#right [data-reset]").forEach(b => b.onclick = () => this.call({ cmd: "reset", field: b.dataset.reset }));
     this.$$("#right [data-choose]").forEach(b => b.onclick = () => this.choose(b.dataset.choose));
     this.$$("#right [data-gotpl]").forEach(b => b.onclick = () => this.select("message", null, "look"));
+    this.$$("#right [data-edittpl]").forEach(b => b.onclick = () => this.editTemplate(b.dataset.edittpl));
     this.$$("#right [data-undo]").forEach(b => b.onclick = () => this.call({ cmd: "undo", field: b.dataset.undo }));
   }
   async moveTo(item, slot) {
@@ -592,11 +735,11 @@ class ScreensaverStudio extends HTMLElement {
   }
   async choose(field) {
     const kind = { header_file: "header", footer_file: "footer", logo_source: "logo", message_template: "template",
-      message_font: "font", message_content_font: "font" }[field];
+      message_font: "font", message_content_font: "font", __browse: "template" }[field];
     if (!kind) return;
     let r;
     if (kind === "font") {                                  // 0.9.3: the fonts, each drawn in itself
-      const fd = this.field_(field) || { options: [] }, said = (this.field_("message_text") || {}).value;
+      const fd = this.field_(field) || { options: [] }, said = this.st.kind === "template" ? (this.st.sample || {}).text : (this.field_("message_text") || {}).value;
       r = { look: {}, current: fd.value, items: fd.options.map(n => ({ name: n })), sample: (said || "").trim() || "Welcome", bold: field === "message_font" };
     } else try { r = await this.ws({ cmd: "choices", value: kind }); } catch (e) { this.say(e.message || String(e)); return; }
     const color = kind === "header" ? r.look.header_color : kind === "footer" ? r.look.footer_color : "";
@@ -604,7 +747,8 @@ class ScreensaverStudio extends HTMLElement {
     if (kind === "font") {
       items = r.items.map(i => ({ value: i.name, name: i.name, cat: "", font: true }));
     } else if (kind === "template") {
-      items = [{ value: "None", name: "None", cat: "", none: "Its own look (no template)" }, ...r.items.map(t => ({ value: t.name, name: t.name, cat: t.category, t }))];
+      items = r.items.map(t => ({ value: t.name, name: t.name + (t.starter ? " 🔒" : ""), cat: t.category, t }));
+      if (field !== "__browse") items.unshift({ value: "None", name: "None", cat: "", none: "Its own look (no template)" });
     } else {
       items = kind === "header" ? [{ value: "", name: "None", cat: "", none: "No header" }, { value: "@logo", name: "Screensaver logo", cat: "", none: "The logo from Logo" }]
         : [{ value: kind === "logo" ? "None" : "", name: "None", cat: "", none: kind === "logo" ? "No logo" : "No footer" }];
@@ -616,7 +760,7 @@ class ScreensaverStudio extends HTMLElement {
     const mem = "hals_pick_" + kind;
     const pk = this.pk = { field, kind, items, cur, sel: cur, q: "", cat: sessionStorage.getItem(mem) || "All", color, look: r.look, sample: r.sample, bold: r.bold };
     if (pk.cat !== "All" && !cats.includes(pk.cat)) pk.cat = "All";
-    const what = { header: "the header", footer: "the footer", logo: "the logo", template: "a message template",
+    const what = field === "__browse" ? "a template to edit" : { header: "the header", footer: "the footer", logo: "the logo", template: "a message template",
       font: field === "message_font" ? "the title font" : "the content font" }[kind];
     const box = this.$("#modal");
     box.innerHTML = `<div class="scrim"><div class="pk" role="dialog" aria-modal="true" aria-label="Choose ${what}">
@@ -624,12 +768,13 @@ class ScreensaverStudio extends HTMLElement {
       ${kind === "font" ? "" : `<div class="pks"><input type="search" id="pkq" placeholder="Search ${items.length - 1} ${kind === "template" ? "templates" : kind === "logo" ? "logos" : "pictures"}" aria-label="Search"></div>`}
       ${cats.length > 1 ? `<div class="pkc">${["All", ...cats].map(c => `<button class="chip ${c === pk.cat ? "on" : ""}" data-cat="${esc(c)}">${esc(c)}</button>`).join("")}</div>` : ""}
       <div class="pkg ${kind === "template" ? "tpls" : kind === "font" ? "fonts" : ""}" id="pkg"></div>
-      <div class="pkf"><span id="pksel" class="small"></span><span class="grow"></span><button id="pkno">Cancel</button><button class="primary" id="pkuse">Use</button></div>
+      <div class="pkf"><span id="pksel" class="small"></span><span class="grow"></span><button id="pkno">Cancel</button><button class="primary" id="pkuse">${field === "__browse" ? "Open" : "Use"}</button></div>
     </div></div>`;
     const close = () => { box.innerHTML = ""; this.pk = null; document.removeEventListener("keydown", this.pkKey); if (this.io) { this.io.disconnect(); this.io = null; } };
     const use = async () => {
       const v = pk.sel; close();
       if (v === pk.cur) return;
+      if (pk.field === "__browse") { const it = pk.items.find(i => i.value === v); if (it && it.t) await this.openTemplate(it.t.id).catch(e => this.say(e.message)); return; }
       await this.call({ cmd: "set", field: pk.field, value: v });
     };
     this.pkKey = e => { if (e.key === "Escape") { if (this.$(".zv")) this.$(".zv").remove(); else close(); } };
@@ -666,7 +811,7 @@ class ScreensaverStudio extends HTMLElement {
     else pic = `<div class="art" style="background:${this.bgOf(pk.look)}">${this.art(pk.kind === "logo" ? "logo" : "image", i.file, pk.color)}</div>`;
     const sub = pk.kind === "template" && i.t ? `<small>${i.t.used_by.length ? "Used by " + esc(i.t.used_by.join(", ")) : i.cat === "Yours" ? "Not used" : "Starter"}</small>` : "";
     return `<div class="tile ${cur ? "cur" : ""}" data-n="${n}" tabindex="0" role="button" aria-label="${esc(i.name)}">${pic}
-      <div class="nm" title="${esc(i.name)}">${esc(i.name)}${sub}</div>${cur ? '<span class="inuse">in use</span>' : ""}${i.none || i.font ? "" : '<button class="zoom" aria-label="Full size">🔍</button>'}</div>`;
+      <div class="nm" title="${esc(i.name)}">${esc(i.name)}${sub}</div>${cur ? `<span class="inuse">${pk.field === "__browse" ? "open now" : "in use"}</span>` : ""}${i.none || i.font ? "" : '<button class="zoom" aria-label="Full size">🔍</button>'}</div>`;
   }
   tplPreview(t, big) {
     const b = t.board;
@@ -679,7 +824,7 @@ class ScreensaverStudio extends HTMLElement {
     const pk = this.pk; if (!pk) return;
     this.$$("#pkg [data-n]").forEach(el => el.classList.toggle("sel", pk.shown[+el.dataset.n].value === pk.sel && pk.sel !== pk.cur));
     const nm = v => { const i = pk.items.find(x => x.value === v); return i ? i.name : (v || "None"); };
-    this.$("#pksel").innerHTML = pk.sel !== pk.cur ? `Selected: <b>${esc(nm(pk.sel))}</b> · now: ${esc(nm(pk.cur))} · double-tap also uses it` : `In use now: <b>${esc(nm(pk.cur))}</b>`;
+    this.$("#pksel").innerHTML = pk.sel !== pk.cur ? `Selected: <b>${esc(nm(pk.sel))}</b> · now: ${esc(nm(pk.cur))} · double-tap also uses it` : `${pk.field === "__browse" ? "Open now" : "In use now"}: <b>${esc(nm(pk.cur))}</b>`;
     this.$("#pkuse").disabled = pk.sel === pk.cur;
   }
   zoom(n, use) {
@@ -828,6 +973,11 @@ summary .n { display: inline-grid; place-items: center; width: 20px; height: 20p
 button.b { cursor: pointer; border: 0; font: inherit; font-size: 10px; } .rs { font-size: 11px; padding: 1px 6px; border-radius: 6px; }
 .hov.bad { outline: 3px solid #e57373; background: rgba(229,115,115,.15); } .hov.bad span { background: #c62828; }
 .pick.whole { outline-offset: -4px; } .pick.whole span { top: 8px; left: 8px; }
+/* 0.9.5 */
+.more { position: relative; } #tmenu { position: absolute; right: 0; top: 40px; z-index: 30; display: flex; flex-direction: column; gap: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 6px; min-width: 140px; }
+#tmenu[hidden] { display: none; } #tmenu .danger, .dangerbtn { color: #ef9a9a; } .dangerbtn { background: #c62828; color: #fff; border-color: #c62828; }
+.info { font-size: 13px; line-height: 1.5; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: #161616; } .info small { color: var(--tx2); }
+#left input { width: 100%; box-sizing: border-box; } .tplnote.starter { color: #ffe2b0; background: #3a2a12; }
 /* 0.9.2 */
 #catpane { flex: 1; display: flex; flex-direction: column; min-height: 0; } #catpane[hidden], #body[hidden] { display: none; }
 .using { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 10px 14px 0; padding: 8px 12px; background: #0b2a3a; border: 1px solid #1e5a85; border-radius: 10px; }

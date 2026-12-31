@@ -2,6 +2,16 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.9.5
+- **Studio: Templates tab (beta).** Edit message templates the way you edit screensavers:
+  - The template is drawn on a Message board in the middle. Click the header, title, content, footer, background or a sample card to open its settings on the right; the settings buttons on the left (Background, Header, Title, Content, Footer, Card look) show what each is set to.
+  - **Try it with** your own message, and **Sample cards** on to see the Card look (calendar and Room Controls cards on the board).
+  - Top bar: pick a template, **▦ Browse** (previews, search, categories, who uses it), **+ New** (a copy of the open one, or the Default's look), **Show on a screen** (the screensavers that use it show your draft for 2 minutes), Discard, **Save as new…**, **Save** (says which screens change), and **⋯** Rename / Delete.
+  - **Starter templates are protected:** try changes, then Save as new… to keep them (no Save, Rename or Delete).
+  - **Delete** names the screensavers using the template: they keep its look as their own, so their screens don't change.
+  - Each person has their own draft and lock, like screensavers; the dashboard's Message Templates editor is untouched.
+- Screensavers tab: Message › How it looks has **✎ Edit this template in Templates**.
+
 ## 0.9.4
 Fixes from the 0.9.3 audit (see the audit notes): no new features.
 - **Studio: Change the template keeps every change.** Picking a value that matched the screensaver's own (e.g. Align Center when the template said Right) was dropped; it now goes to the template.

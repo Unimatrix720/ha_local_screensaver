@@ -29,7 +29,7 @@ from homeassistant.helpers.entity_platform import async_get_platforms
 from homeassistant.util import dt as dt_util
 
 from .const import (DEFAULT_KEY, DOMAIN, EDITOR_KEY, LIVE_FIELDS, LOGO_HEADER, LOOK_FIELDS, NO_TEMPLATE, TABLET_PREFIX,
-                    VERSION)
+                    TEMPLATES_KEY, VERSION)
 from .studio_ctx import STUDIO
 
 _LOGGER = logging.getLogger(__name__)
@@ -73,6 +73,18 @@ SECTIONS = [
     ("alarm", "Alarm", []),
     ("cards", "Cards", [("cards", None, ["card_side", "card_look", "card_width"], None)]),
 ]
+# 0.9.5 Templates tab: a template's settings, by the part of the board they change
+TPL_SECTIONS = [
+    ("background", "Background", [("background", None, ["board_color", "board_color2", "board_style"], None)]),
+    ("header", "Header", [("header", None, ["header_file", "header_color", "header_size"], None)]),
+    ("title", "Title", [("title", None, ["message_font", "message_size", "message_align", "message_color",
+                                         "message_height"], None)]),
+    ("content", "Content", [("content", None, ["message_content_font", "message_color2"], None)]),
+    ("footer", "Footer", [("footer", None, ["footer_file_follow", "footer_file", "footer_color_follow", "footer_color",
+                                            "footer_size", "footer_position"], None)]),
+    ("card", "Card look", [("card", None, ["card_look"], None)]),
+]
+SAMPLE = {"text": "Welcome, Lindgren family", "sub": "Dinner is served in the Cedar Room at 6"}
 # hidden sub-settings: shown only when another setting has a value
 SHOW_ONLY = {"board_default": ("board_empty", "Default message"), "board_default_content": ("board_empty", "Default message")}
 # 0.9.3: Card look is also the screensaver's own cards' look over photos: Modify / Back to the template leave it alone
@@ -95,6 +107,11 @@ class Session:
     tpl_edits: dict = field(default_factory=dict)
     note: str = ""
     tpl_mode: bool = False             # 0.9.2 Modify › Change the template: look changes go to the template
+    kind: str = "screensaver"          # 0.9.5: "template" = a Templates tab session (key "tpl:<id>")
+    tdraft: dict = field(default_factory=dict)   # 0.9.5: the template being edited: {"id", "name", look…}
+    sample: dict = field(default_factory=dict)   # 0.9.5: Try it with: {"text", "sub"}
+    cards: bool = False                # 0.9.5: show sample cards on the board
+    tbase: dict = field(default_factory=dict)    # 0.9.5: a new template's starting look (for changed / undo)
     seen: float = field(default_factory=time.monotonic)
 
     def unsaved(self) -> int:
@@ -194,25 +211,28 @@ class Studio:
         out = []
         for s in list(self.sessions.values()):
             with self.use(s):
-                out.append(self.mgr.look(EDITOR_KEY))
+                out.append(self.mgr.followed(self.mgr.effective(TEMPLATES_KEY)) if s.kind == "template"
+                           else self.mgr.look(EDITOR_KEY))
         return out
 
     def logos(self) -> list[str]:
         out = []
         for s in list(self.sessions.values()):
+            if s.kind == "template":
+                continue
             with self.use(s):
                 if p := self.mgr.get(EDITOR_KEY, "logo_file"):
                     out.append(p)
         return out
 
     # ---------------- the editor's entities ----------------
-    def entities(self) -> dict[str, object]:
+    def entities(self, key: str = EDITOR_KEY) -> dict[str, object]:
         out = {}
         for p in async_get_platforms(self.mgr.hass, DOMAIN):
             if p.domain not in SETTING_DOMAINS:
                 continue
             for e in p.entities.values():
-                if getattr(e, "key", None) == EDITOR_KEY and getattr(e, "mgr", None) is self.mgr:
+                if getattr(e, "key", None) == key and getattr(e, "mgr", None) is self.mgr:
                     out[e.field] = e
         return out
 
@@ -238,7 +258,7 @@ class Studio:
         if f in ("header_file", "footer_file", "logo_source", "message_template"):
             d["pick"] = True                       # 0.9.2: a name and Choose… (the catalog popup)
             d.pop("options", None)                 # 0.9.4: Choose… gets its own list (580 names each, every reply)
-            d["file"] = self.mgr.get(EDITOR_KEY, "logo_file" if f == "logo_source" else f) or ""
+            d["file"] = self.mgr.get(e.key, "logo_file" if f == "logo_source" else f) or ""
         d["own"] = f in own
         d["changed"] = f in s.edits or f in s.resets or f in s.tpl_edits
         base = getattr(self, "_from", None)
@@ -251,6 +271,8 @@ class Studio:
         return d
 
     def state(self, s: Session) -> dict:
+        if s.kind == "template":
+            return self.tstate(s)
         mgr = self.mgr
         ents = self.entities()
         with self.use(s):
@@ -568,25 +590,28 @@ class Studio:
     def choices(self, s: Session, kind: str) -> dict:
         """0.9.2 Choose…: what the catalog popup lists (pictures, logos or templates) and what's picked now."""
         mgr = self.mgr
+        key = TEMPLATES_KEY if s.kind == "template" else EDITOR_KEY
         with self.use(s):
-            look = mgr.look(EDITOR_KEY)
+            look = mgr.followed(mgr.effective(key)) if s.kind == "template" else mgr.look(EDITOR_KEY)
             board = mgr.page_board(look)
             colors = {k: board[k] for k in ("style", "color", "color2", "header_color", "footer_color")}
             if kind in ("header", "footer"):
                 return {"kind": kind, "current": look.get(f"{kind}_file") or "", "items": mgr.catalog_images(),
                         "look": colors, "logo": kind == "header"}
             if kind == "logo":
-                return {"kind": kind, "current": mgr.get(EDITOR_KEY, "logo_file") or "",
+                return {"kind": kind, "current": mgr.get(key, "logo_file") or "",
                         "items": [{"file": f, "name": f, "category": "Logos"} for f in mgr.logo_files], "look": colors}
             if kind == "template":
-                tid = mgr.get(EDITOR_KEY, "message_template")
+                tid = s.tdraft.get("id") if s.kind == "template" else mgr.get(EDITOR_KEY, "message_template")
                 items = []
+                starters = set(mgr.starter_templates)
                 for t_id, t in mgr.templates.items():
                     b = mgr.page_board(mgr.template_look(t_id))
                     tl = mgr.followed(mgr.template_look(t_id))
                     name = t["name"]
-                    cat = name.partition(" - ")[0] if " - " in name and name in set(mgr.starter_templates) else "Yours"
+                    cat = name.partition(" - ")[0] if " - " in name and name in starters else "Yours"
                     items.append({"id": t_id, "name": name, "category": cat, "used_by": mgr.template_users(t_id),
+                                  "starter": name in starters,
                                   "board": {k: b[k] for k in ("style", "color", "color2", "text_color", "content_color",
                                                                "header_color", "footer_color")},
                                   "header": tl.get("header_file") or "", "footer": tl.get("footer_file") or ""})
@@ -644,6 +669,191 @@ class Studio:
             h = self.holder(s.key)
             raise ValueError(f"locked:{h.user_name if h else 'someone'}")
         s.seen = time.monotonic()
+
+    # ---------------- 0.9.5 Templates tab ----------------
+    def starter(self, tid: str | None) -> bool:
+        t = self.mgr.templates.get(tid or "")
+        return bool(t) and t["name"] in set(self.mgr.starter_templates)
+
+    def _saved_look(self, tid: str | None, base: dict | None = None) -> dict:
+        """What a template is saved as (outside any session), or a new one's starting look."""
+        tok = STUDIO.set(None)
+        try:
+            if tid in self.mgr.templates:
+                return self.mgr.template_look(tid)
+            src = base or self.mgr.effective(DEFAULT_KEY)
+            return {f: src.get(f, None) for f in LOOK_FIELDS}
+        finally:
+            STUDIO.reset(tok)
+
+    def open_template(self, user, tid: str | None, token: str | None = None, copy_of: str | None = None) -> Session:
+        """A Templates tab session on template tid (None: a new one, from copy_of's look or the Default's)."""
+        self._tidy()
+        mgr = self.mgr
+        s = self.get(token)
+        if s and (s.user_id != user.id or s.kind != "template"):
+            s = None
+        key = f"tpl:{tid}" if tid in mgr.templates else f"tpl:new:{secrets.token_hex(4)}"
+        if s is None:
+            s = Session(secrets.token_urlsafe(18), key, user.id, user.name or "Someone", kind="template",
+                        sample=dict(SAMPLE))
+            self.sessions[s.token] = s
+        elif s.key != key or not s.tdraft:
+            if self.locks.get(s.key) == s.token:
+                self.locks.pop(s.key, None)
+            s.key = key
+            s.tdraft = {}
+        if not s.tdraft or s.tdraft.get("id") != (tid if tid in mgr.templates else None):
+            base = self._saved_look(copy_of) if copy_of in mgr.templates else None
+            look = self._saved_look(tid if tid in mgr.templates else None, base)
+            name = mgr.templates[tid]["name"] if tid in mgr.templates else ""
+            s.tdraft = {"id": tid if tid in mgr.templates else None, "name": name, **look}
+            s.tbase = dict(look)
+        s.seen = time.monotonic()
+        if key not in self.locks:
+            self.locks[key] = s.token
+        mgr._refresh_images()
+        return s
+
+    def tstate(self, s: Session) -> dict:
+        mgr = self.mgr
+        tid = s.tdraft.get("id")
+        saved = self._saved_look(tid) if tid in mgr.templates else getattr(s, "tbase", {})
+        ents = self.entities(TEMPLATES_KEY)
+        changed = [f for f in LOOK_FIELDS if s.tdraft.get(f) != saved.get(f)]
+        sections = []
+        with self.use(s):
+            for sid, title, parts in TPL_SECTIONS:
+                plist = []
+                for pid, ptitle, fields, _when in parts:
+                    rows = []
+                    for f in fields:
+                        if f not in ents:
+                            continue
+                        row = self._field(ents[f], s, set(), None)
+                        row.update(changed=f in changed, own=False, reset=False, live=False)
+                        rows.append(row)
+                    plist.append({"id": pid, "title": ptitle, "shown": True, "why": None, "fields": rows})
+                sections.append({"id": sid, "title": title, "parts": plist})
+            look = mgr.followed(mgr.effective(TEMPLATES_KEY))
+            follow = {"footer_file": bool(look.get("footer_file_follow")), "footer_color": bool(
+                look.get("footer_color_follow")), "partner": mgr.footer_partner(look.get("header_file"))}
+        holder = self.holder(s.key)
+        starters = set(mgr.starter_templates)
+        return {"kind": "template", "key": s.key, "token": s.token, "id": tid,
+                "name": s.tdraft.get("name") or "New template", "is_new": tid not in mgr.templates,
+                "starter": self.starter(tid), "used_by": mgr.template_users(tid) if tid in mgr.templates else [],
+                "can_edit": bool(holder and holder.token == s.token),
+                "locked_by": holder.user_name if holder and holder.token != s.token else None,
+                "unsaved": len(changed) if tid in mgr.templates else max(1, len(changed)), "note": s.note or None,
+                "sections": sections, "follow": follow, "fonts": _fonts(), "sample": s.sample, "cards": s.cards,
+                "templates": sorted(({"id": k, "name": t["name"], "starter": t["name"] in starters}
+                                     for k, t in mgr.templates.items()), key=lambda x: x["name"].lower()),
+                "showing": any(v[0] == s.token for v in self.shows.values()),
+                "sizes": [], "is_default": False, "version": VERSION}
+
+    async def tset(self, s: Session, f: str, value) -> None:
+        self._editable(s)
+        e = self.entities(TEMPLATES_KEY).get(f)
+        if e is None:
+            raise ValueError(f"Unknown setting {f}")
+        with self.use(s):
+            await self._apply(e, value)
+        if f in ("header_file", "footer_file"):
+            cf = f.replace("_file", "_color")
+            name = s.tdraft.get(f) or ""
+            ce = self.entities(TEMPLATES_KEY).get(cf)
+            if name and ce is not None and not (cf == "footer_color" and s.tdraft.get("footer_color_follow")):
+                own = name == LOGO_HEADER or "(color)" in name.lower() or not name.lower().endswith(".svg")
+                on = bool(s.tdraft.get(cf))
+                with self.use(s):
+                    if own and on:
+                        await self._apply(ce, None)
+                    elif not own and not on:
+                        await self._apply(ce, ce._last or ce._shown())
+
+    def tundo(self, s: Session, f: str) -> None:
+        self._editable(s)
+        tid = s.tdraft.get("id")
+        saved = self._saved_look(tid) if tid in self.mgr.templates else getattr(s, "tbase", {})
+        if f in saved:
+            s.tdraft[f] = saved[f]
+
+    def tdiscard(self, s: Session) -> None:
+        tid = s.tdraft.get("id")
+        look = self._saved_look(tid) if tid in self.mgr.templates else getattr(s, "tbase", {})
+        s.tdraft = {"id": s.tdraft.get("id"), "name": s.tdraft.get("name", ""), **look}
+        s.note = ""
+
+    def tsave(self, s: Session, name: str | None = None, as_new: bool = False) -> str:
+        """Save (or Save as new…, with a name). Starter templates are protected: only Save as new."""
+        self._editable(s)
+        mgr = self.mgr
+        tid = s.tdraft.get("id")
+        new = as_new or tid not in mgr.templates
+        if not new and self.starter(tid):
+            raise ValueError("Starter templates are protected: use Save as new… to keep your changes.")
+        look = {f: s.tdraft.get(f) for f in LOOK_FIELDS}
+        tok = STUDIO.set(None)
+        try:
+            nid = mgr.save_template(name if new else mgr.templates[tid]["name"], look, None if new else tid)
+        finally:
+            STUDIO.reset(tok)
+        if self.locks.get(s.key) == s.token:
+            self.locks.pop(s.key, None)
+        s.key = f"tpl:{nid}"
+        self.locks[s.key] = s.token
+        s.tdraft = {"id": nid, "name": mgr.templates[nid]["name"], **self._saved_look(nid)}
+        s.note = ""
+        return mgr.templates[nid]["name"]
+
+    def trename(self, s: Session, name: str) -> tuple[str, str]:
+        self._editable(s)
+        tid = s.tdraft.get("id")
+        if tid not in self.mgr.templates:
+            raise ValueError("Save the template first.")
+        if self.starter(tid):
+            raise ValueError("Starter templates are protected: use Save as new… for your own copy.")
+        tok = STUDIO.set(None)
+        try:
+            old, new = self.mgr.rename_template(tid, name)
+        finally:
+            STUDIO.reset(tok)
+        s.tdraft["name"] = new
+        return old, new
+
+    def tdelete(self, s: Session) -> list[str]:
+        self._editable(s)
+        tid = s.tdraft.get("id")
+        if tid not in self.mgr.templates:
+            raise ValueError("This template isn't saved.")
+        if self.starter(tid):
+            raise ValueError("Starter templates are protected.")
+        tok = STUDIO.set(None)
+        try:
+            kept = self.mgr.delete_template_keep_look(tid)
+        finally:
+            STUDIO.reset(tok)
+        for k in [k for k, v in self.shows.items() if v[0] == s.token]:
+            self.shows.pop(k, None)
+        return kept
+
+    def tshow(self, s: Session, on: bool) -> list[str]:
+        """Show on a screen: the screensavers that use this template show the draft for 2 minutes."""
+        mgr = self.mgr
+        tid = s.tdraft.get("id")
+        for k in [k for k, v in self.shows.items() if v[0] == s.token]:
+            self.shows.pop(k, None)
+        if not on:
+            return []
+        keys = [k for k in mgr.screen_keys() if tid in mgr.templates and mgr.get(k, "message_template") == tid]
+        if not keys:
+            raise ValueError("No screensaver uses this template yet, so there's no screen to show it on.")
+        until = time.monotonic() + SHOW_SECONDS
+        for k in keys:
+            self.shows[k] = (s.token, until)
+        mgr._refresh_images()
+        return [mgr.screen_label(k) for k in keys]
 
     # ---------------- screen sizes ----------------
     def sizes(self, key: str) -> list[dict]:
@@ -706,6 +916,14 @@ async def api(hass: HomeAssistant, user, msg: dict) -> dict:
         return {"screensavers": [{"key": k, "name": mgr.screen_label(k), "editing": (h.user_name if (
                     h := st.holder(k)) and h.user_id != user.id else None)} for k in mgr.screen_keys()],
                 "templates": mgr.template_names(), "version": VERSION}
+    if cmd == "tstart":
+        return {"templates": sorted(({"id": k, "name": t["name"], "starter": st.starter(k)}
+                                     for k, t in mgr.templates.items()), key=lambda x: x["name"].lower())}
+    if cmd == "topen":
+        tid = msg.get("key") or None
+        if tid and tid not in mgr.templates:
+            raise ValueError("That template is gone.")
+        return st.state(st.open_template(user, tid, msg.get("token"), msg.get("value")))
     if cmd == "open":
         key = msg.get("key") or DEFAULT_KEY
         if key not in mgr.screen_keys():
@@ -725,6 +943,8 @@ async def api(hass: HomeAssistant, user, msg: dict) -> dict:
             st.locks[s.key] = s.token
         return {"can_edit": st.can_edit(s), "locked_by": (h.user_name if (h := st.holder(s.key)) and h.token != s.token
                                                           else None), "note": s.note or None}
+    if s.kind == "template":
+        return await _tapi(st, s, cmd, msg)
     if cmd == "take_over":
         st.take_over(s)
     elif cmd == "set":
@@ -766,13 +986,55 @@ async def api(hass: HomeAssistant, user, msg: dict) -> dict:
     return st.state(s)
 
 
+async def _tapi(st: Studio, s: Session, cmd: str, msg: dict) -> dict:
+    """0.9.5: the Templates tab's commands."""
+    out: dict = {}
+    if cmd == "take_over":
+        st.take_over(s)
+    elif cmd == "set":
+        await st.tset(s, msg["field"], msg.get("value"))
+    elif cmd == "undo":
+        st.tundo(s, msg["field"])
+    elif cmd == "discard":
+        st.tdiscard(s)
+    elif cmd == "save":
+        out["saved"] = st.tsave(s, msg.get("name"), bool(msg.get("on")))
+    elif cmd == "rename":
+        out["renamed"] = list(st.trename(s, msg.get("name", "")))
+    elif cmd == "delete":
+        kept = st.tdelete(s)
+        st.close(s.token)
+        return {"deleted": True, "kept": kept}
+    elif cmd == "show":
+        out["shown_on"] = st.tshow(s, bool(msg.get("on")))
+    elif cmd == "sample":
+        s.sample = {"text": str(msg.get("value") or "")[:120], "sub": str(msg.get("sub") or "")[:255]}
+    elif cmd == "cards":
+        s.cards = bool(msg.get("on"))
+    elif cmd == "choices":
+        return st.choices(s, msg.get("value") or "")
+    elif cmd == "close":
+        st.close(s.token)
+        return {}
+    elif cmd not in ("state", "heartbeat"):
+        raise ValueError(f"Unknown command {cmd}")
+    if cmd == "heartbeat":
+        s.seen = time.monotonic()
+        if st.holder(s.key) is None:
+            st.locks[s.key] = s.token
+        return {"can_edit": st.can_edit(s), "locked_by": (h.user_name if (h := st.holder(s.key)) and
+                                                          h.token != s.token else None), "note": s.note or None}
+    return {**st.state(s), **out}
+
+
 @websocket_api.require_admin
 @websocket_api.websocket_command({vol.Required("type"): "ha_local_screensaver/studio", vol.Required("cmd"): str,
                                   vol.Optional("token"): str, vol.Optional("key"): str, vol.Optional("field"): str,
                                   vol.Optional("value"): vol.Any(None, str, int, float, bool),
                                   vol.Optional("target"): str, vol.Optional("item"): str, vol.Optional("slot"): str,
                                   vol.Optional("name"): str, vol.Optional("on"): bool, vol.Optional("viewer"): str,
-                                  vol.Optional("width"): vol.Any(None, int), vol.Optional("height"): vol.Any(None, int)})
+                                  vol.Optional("width"): vol.Any(None, int), vol.Optional("height"): vol.Any(None, int),
+                                  vol.Optional("sub"): str})
 @websocket_api.async_response
 async def ws_studio(hass: HomeAssistant, conn, msg: dict) -> None:
     try:

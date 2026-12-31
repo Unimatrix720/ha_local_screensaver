@@ -84,6 +84,9 @@ class _Base(HomeAssistantView):
         if mgr and mgr.studio and (s := mgr.studio.get(request.query.get("editor"))):
             STUDIO.set(s)
             return hass, mgr, (EDITOR_KEY, None), None
+        if mgr and mgr.studio and (s := mgr.studio.get(request.query.get("preview"))) and s.kind == "template":
+            STUDIO.set(s)                              # 0.9.5: the Templates tab's frame (its pictures and fonts)
+            return hass, mgr, (DEFAULT_KEY, None), None
         if not _local_only(hass, request):
             return None, None, None, web.Response(status=404)
         if mgr is None:
@@ -105,13 +108,13 @@ class _Base(HomeAssistantView):
                 return hass, mgr, (DEFAULT_KEY, None), None
             key = mgr.screen_for_tablet(tid)
             if mgr.studio and (s := mgr.studio.showing(key)):    # 0.9.0 Studio: Show on a screen
-                STUDIO.set(s)
-                return hass, mgr, (EDITOR_KEY, tablet_key(tid)), None
+                STUDIO.set(s)                                     # 0.9.5: a template's draft: its own screensaver
+                return hass, mgr, (key if s.kind == "template" else EDITOR_KEY, tablet_key(tid)), None
             return hass, mgr, (EDITOR_KEY if mgr.editor_showing(key) else key, tablet_key(tid)), None
         key = _screen_in_address(request, mgr)
         if mgr.studio and (s := mgr.studio.showing(key)):        # 0.9.0 Studio: Show on a screen
             STUDIO.set(s)
-            return hass, mgr, (EDITOR_KEY, key if key != DEFAULT_KEY else None), None
+            return hass, mgr, (key if s.kind == "template" else EDITOR_KEY, key if key != DEFAULT_KEY else None), None
         # Editor preview on: this screensaver's tablets show the editor's draft (and its photos, calendar...)
         return hass, mgr, (EDITOR_KEY if mgr.editor_showing(key) else key, key if key != DEFAULT_KEY else None), None
 
@@ -352,9 +355,19 @@ class PreviewView(_Base):
     name = "api:ha_local_screensaver:preview"
 
     async def get(self, request: web.Request) -> web.Response:
+        mgr = _manager(self.hass)
+        STUDIO.set(None)
+        s = mgr.studio.get(request.query.get("token")) if mgr and mgr.studio else None
+        if s and s.kind == "template":                # 0.9.5: the Studio's Templates tab (away from home too)
+            STUDIO.set(s)
+            board = mgr.page_board(mgr.effective(TEMPLATES_KEY))
+            board["empty"] = "default"
+            msg = {"text": s.sample.get("text") or s.tdraft.get("name") or "Your message title",
+                   "sub": s.sample.get("sub", "")}
+            return web.json_response({"version": VERSION, "name": s.tdraft.get("name", ""), "board": board,
+                                      "editor": False, "cards": s.cards, "messages": [msg]}, headers=NO_STORE)
         if not _local_only(self.hass, request):
             return web.Response(status=404)
-        mgr = _manager(self.hass)
         found = mgr.preview_for_token(request.query.get("token", "")) if mgr else None
         if not found:
             return web.json_response({"error": "expired"}, status=404, headers=NO_STORE)

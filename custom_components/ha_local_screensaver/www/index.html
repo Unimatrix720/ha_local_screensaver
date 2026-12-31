@@ -337,7 +337,7 @@
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.9.4";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.9.5";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const SCREEN = (P.get("screensaver") || P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
@@ -561,8 +561,10 @@ async function pollPreview() {
     S = Object.assign({}, PREVIEW_S, { board: d.board, message_font: d.board.font, content_font: d.board.cfont },
       cards ? PREVIEW_CARDS : {});                     // Preview cards: a sample calendar and the Room Controls button
     MESSAGES = d.messages || [];
-    status.set("pv", "Preview" + (d.name ? ": " + d.name : ""));
-    PreviewBar.show(d.editor);
+    if (!STUDIO) {                                   // 0.9.5: the Studio's Templates tab has its own bar
+      status.set("pv", "Preview" + (d.name ? ": " + d.name : ""));
+      PreviewBar.show(d.editor);
+    }
     applyLayout();
     if (cards && !was) safe(loadAgenda)();
   } catch (e) { status.set("pv", "Can't reach Home Assistant - retrying"); }

@@ -271,7 +271,7 @@ class ScreensaverManager:
         self._pair_issue_text: str | None = ""        # "" = not checked yet this run (clears a leftover repair)
         # Message templates (0.5.0): {id: {"name", look fields...}}, shared by the whole install
         self.templates: dict[str, dict] = {}
-        self.draft: dict = {}                        # the dashboard editor's unsaved template
+        self._draft: dict = {}                       # the dashboard editor's unsaved template (see draft)
         self.draft_token = secrets.token_urlsafe(12)  # Template preview link (changes when HA restarts)
         self.previews: dict[str, dict] = {}          # Configure test links: {token: {"look", "name", "until"}}
         self.preview_on: dict | None = None          # {"key": screensaver, "until": utc}: its tablets show the draft
@@ -342,6 +342,20 @@ class ScreensaverManager:
             s.note = value
             return
         self.hass.data.setdefault(DOMAIN, {})["ed_note"] = value
+
+    # 0.9.5: inside a Studio template session, the Message Templates draft is the session's own
+    @property
+    def draft(self) -> dict:
+        s = STUDIO.get()
+        return s.tdraft if s and s.kind == "template" else self._draft
+
+    @draft.setter
+    def draft(self, value: dict) -> None:
+        s = STUDIO.get()
+        if s and s.kind == "template":
+            s.tdraft = value
+        else:
+            self._draft = value
 
     # 0.9.0: inside a Screensaver Studio session, the editor's screensaver and draft are the session's own
     @property
@@ -938,7 +952,7 @@ class ScreensaverManager:
 
     @callback
     def _notify(self, key: str) -> None:
-        if key == EDITOR_KEY and STUDIO.get():
+        if key in (EDITOR_KEY, TEMPLATES_KEY) and STUDIO.get():
             return              # a Studio session's draft: the dashboard's editor entities don't show it
         for cb in list(self._listeners.get(key, [])):
             cb()
@@ -1830,6 +1844,8 @@ class ScreensaverManager:
         out = {f: t.get(f, DEFAULT_SETTINGS[f]) for f in LOOK_FIELDS}
         if (s := STUDIO.get()) and s.tpl_edits and s.tpl_id == tid:
             out.update(s.tpl_edits)            # a Studio session changing this template (until its Save)
+        if s and s.kind == "template" and tid and s.tdraft.get("id") == tid:
+            out.update({f: s.tdraft[f] for f in LOOK_FIELDS if f in s.tdraft})   # 0.9.5: Show on a screen
         return out
 
     def template_names(self) -> list[str]:
@@ -1952,6 +1968,25 @@ class ScreensaverManager:
         tid = self.save_template(self.draft.get("name", ""), self.draft, None if as_new else self.draft.get("id"))
         self.new_draft(tid)
         return tid
+
+    @callback
+    def delete_template_keep_look(self, tid: str) -> list[str]:
+        """0.9.5 Studio Delete: the screensavers (and the Default) that picked this template keep its look as their
+        own, so their screens don't change; then the template goes. Returns the names that kept it."""
+        if tid not in self.templates:
+            raise ValueError("That template is already gone.")
+        look = self.template_look(tid)
+        kept = []
+        for key in self.screen_keys():
+            own = self.default if key == DEFAULT_KEY else self.screens.get(key, {})
+            if own.get("message_template") != tid:
+                continue
+            for f, v in look.items():
+                if f != "card_look":            # also its cards' look over photos: left alone (as Modify does)
+                    self.set(key, f, v)
+            kept.append(self.screen_label(key))
+        self.remove_template(tid)
+        return kept
 
     @callback
     def remove_template(self, tid: str) -> None:
