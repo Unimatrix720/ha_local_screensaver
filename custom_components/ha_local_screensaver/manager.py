@@ -119,6 +119,7 @@ from .const import (
     WIZARD_PREVIEW_SECONDS,
     LOGO_HEADER,
     STARTER_TEMPLATES,
+    OPT_EDIT_STARTERS,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -278,6 +279,8 @@ class ScreensaverManager:
         self._preview_unsub: Callable[[], None] | None = None
         self.starter_copied: list[str] = []          # starter images copied once (a deleted one stays deleted)
         self.starter_templates: list[str] = []       # starter templates added once (by name)
+        self.starter_looks: dict[str, dict] = {}     # 0.9.8: each starter template's look as it ships now
+        self.starter_base: dict[str, dict] = {}      # 0.9.8: the shipped look each starter last matched (unedited = same)
         self.starter_image_names: set[str] = set()   # the starter images that come with the integration
         self.exports: dict[str, dict] = {}           # Configure export download links: {token: {"data", "until"}}
         self.rename_ids_051 = False
@@ -454,6 +457,7 @@ class ScreensaverManager:
         self.templates = {k: v for k, v in data.get("templates", {}).items() if isinstance(v, dict) and v.get("name")}
         self.starter_copied = list(data.get("starter_copied", []))
         self.starter_templates = list(data.get("starter_templates", []))
+        self.starter_base = {k: v for k, v in data.get("starter_base", {}).items() if isinstance(v, dict)}
         self.preview_cards = bool(data.get("preview_cards", False))
         self.dash.update({k: bool(v) for k, v in data.get("dash", {}).items() if k in self.dash})
         for new in ("devices", "device_schedules"):        # 0.8.0: split from Screensavers and tablets
@@ -575,7 +579,8 @@ class ScreensaverManager:
                 _LOGGER.warning("Could not read the starter templates: %s", err)
                 return []
         done = set(self.starter_templates)
-        for t in await self.hass.async_add_executor_job(read):
+        shipped = await self.hass.async_add_executor_job(read)
+        for t in shipped:
             name = t.get("name")
             if (tid := self.template_id(name)) and name in done:
                 # settings added in a later version (0.5.2: Card look, Message height): fill in what's missing
@@ -590,6 +595,22 @@ class ScreensaverManager:
             self.templates[uuid.uuid4().hex[:8]] = {"name": name, **{
                 f: t.get(f, DEFAULT_SETTINGS[f]) for f in LOOK_FIELDS}}
         self.starter_templates = sorted(done)
+        # 0.9.8: starters can be changed (Configure option). One not changed since it last matched what shipped takes
+        # a newer shipped look by itself; a changed one keeps yours (Reset to original takes the new one).
+        self.starter_looks = {t["name"]: {f: t.get(f, DEFAULT_SETTINGS[f]) for f in LOOK_FIELDS}
+                              for t in shipped if t.get("name")}
+        for name, ship in self.starter_looks.items():
+            tid = self.template_id(name)
+            if not tid:
+                continue
+            cur = {f: self.templates[tid].get(f, DEFAULT_SETTINGS[f]) for f in LOOK_FIELDS}
+            base = self.starter_base.get(name)
+            if base is None:                                # first time: matching what ships = not changed; {} = changed
+                base = ship if cur == ship else {}         # (a different look we can't trace: never replaced)
+            if base and cur == base and base != ship:
+                self.templates[tid].update(ship)
+                base = ship
+            self.starter_base[name] = base
 
     def _migrate_header_colors(self, stored_default: set[str]) -> None:
         """0.5.0 draws header/footer images in the Message header/footer color (gold). Images picked before keep
@@ -1138,6 +1159,7 @@ class ScreensaverManager:
                 "checkin": self.checkin,
                 "seen_once": sorted(self.seen_once), "templates": self.templates,
                 "starter_copied": self.starter_copied, "starter_templates": self.starter_templates,
+                "starter_base": self.starter_base,
                 "samples": self.samples, "preview_cards": self.preview_cards,
                 "dash": self.dash, "online": self.online, "trash": self.trash, "accounts": self.accounts,
                 "ids": 0 if self.ids_080 else 80, "pickers_085": True, "colorbg_091": True,
@@ -1201,7 +1223,8 @@ class ScreensaverManager:
             a, b = old.get(k), new.get(k)
             if a == b:
                 continue
-            if k in (OPT_CALENDARS, OPT_ALARM_ICONS, OPT_PHOTO_LIBRARY, OPT_PHOTO_SIZE, OPT_DASHBOARD_PAIRING):
+            if k in (OPT_CALENDARS, OPT_ALARM_ICONS, OPT_PHOTO_LIBRARY, OPT_PHOTO_SIZE, OPT_DASHBOARD_PAIRING,
+                     OPT_EDIT_STARTERS):
                 continue
             if k == OPT_ALARM_PANEL and a and b:            # one panel to another (none <-> panel adds settings)
                 continue
@@ -1951,6 +1974,25 @@ class ScreensaverManager:
             raise ValueError(f"There is already a template named “{name}”.")
         return name
 
+    @property
+    def edit_starters(self) -> bool:
+        """0.9.8 Configure > Message templates > Edit default message templates (on unless turned off)."""
+        return bool(self.entry.options.get(OPT_EDIT_STARTERS, True))
+
+    def starter_name(self, tid: str | None) -> str | None:
+        t = self.templates.get(tid or "")
+        return t["name"] if t and t["name"] in self.starter_looks and t["name"] in set(self.starter_templates) else None
+
+    def starter_info(self, tid: str | None) -> dict:
+        """{"starter", "edited", "newer"}: ships with the integration; changed from what it last matched; a newer
+        shipped look is waiting (Reset to original takes it)."""
+        name = self.starter_name(tid)
+        if not name:
+            return {"starter": False, "edited": False, "newer": False}
+        cur = {f: self.templates[tid].get(f, DEFAULT_SETTINGS[f]) for f in LOOK_FIELDS}
+        base, ship = self.starter_base.get(name, self.starter_looks[name]), self.starter_looks[name]
+        return {"starter": True, "edited": cur != ship, "newer": bool(base) and cur != base and base != ship}
+
     @callback
     def save_template(self, name: str, look: dict, tid: str | None = None) -> str:
         """Add a template (tid None) or change one. Raises ValueError for a missing or taken name."""
@@ -1958,6 +2000,8 @@ class ScreensaverManager:
         name = self.check_template_name(name, tid)
         tid = tid or uuid.uuid4().hex[:8]
         self.templates[tid] = {"name": name, **{f: look.get(f, DEFAULT_SETTINGS[f]) for f in LOOK_FIELDS}}
+        if (sn := self.starter_name(tid)) and {f: self.templates[tid][f] for f in LOOK_FIELDS} == self.starter_looks[sn]:
+            self.starter_base[sn] = self.starter_looks[sn]       # reset to what ships: takes new versions again
         self._save()
         self._notify_all()
         self._refresh_images()

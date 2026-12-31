@@ -2,6 +2,14 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.9.8
+- **Message view in the Studio.** A Screen / Message switch above the preview. Message view shows the screensaver's message board full size, with its real messages (‹ › steps through them), and works like the Templates tab: click the header, title, content, footer or background to change it. On the left: What it says, Shows as (Message board / Card · list / Card · rotate), the look (From <template> · Choose… · Edit this template · Back to the template · Save as new template…) and the Background, Header, Title, Content, Footer and Card look buttons.
+- **How it looks** on the Screen view is now the template and **Edit the look →**; picking a template there opens the Message view.
+- When the look comes from a template, your first change asks once: just for this screensaver (it keeps the template's name with a "modified" tag) or change the template.
+- **The message templates that ship with the integration can be changed** (Configure › Message templates › Edit default message templates, on by default). They show a **Ships with the integration** tag, and **edited** once changed; ⋯ › **Reset to original** puts back the shipped look (Save keeps it). One you haven't changed takes a newer shipped look by itself when the integration updates; a changed one keeps yours and says a newer look ships. They still can't be renamed or deleted. Turned off, they're protected as before.
+- **Touchscreens:** Card layout uses 0.9.6's tap handling again (tap a card, then tap where it goes), without dragging.
+- The name tag on a picked or hovered part goes under it when the part is at the top of the screen, so it isn't cut off.
+
 ## 0.9.7
 - **Phones: buttons no longer under the browser's bars.** Heights follow what you can actually see (Chrome and Safari bars come and go), and the bottom bar and Use / Cancel stay above the Android gesture bar and the iPhone home bar.
 - **Short screens** (under ~700 px you can see: an iPhone Duo open or closed, a phone sideways, a short iPhone): no Studio title, a smaller preview; in two columns the top bar is one line and Show / Discard / Save go back up top.

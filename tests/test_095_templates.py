@@ -17,7 +17,7 @@ async def test_095_template_session_save_rename(hass, media, hass_client_no_auth
     mgr.set("lobby", "message_template", tid)
     t = await api(hass, A, cmd="tstart")
     assert any(x["name"] == "Cedar Room Dinner" and not x["starter"] for x in t["templates"])
-    assert any(x["starter"] for x in t["templates"])
+    assert any(x["shipped"] and not x["starter"] for x in t["templates"])   # 0.9.8: editable unless turned off
     a = await api(hass, A, cmd="topen", key=tid)
     tok = a["token"]
     assert a["kind"] == "template" and a["used_by"] == ["Lobby"] and not a["starter"] and a["unsaved"] == 0
@@ -59,6 +59,8 @@ async def test_095_template_session_save_rename(hass, media, hass_client_no_auth
 async def test_095_starters_protected_save_as_new_delete(hass, media):
     entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}})
     mgr = entry.runtime_data
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "edit_starter_templates": False})
+    await hass.async_block_till_done()
     wid = mgr.template_id("Event - Wedding")
     a = await api(hass, A, cmd="topen", key=wid)
     tok = a["token"]
@@ -66,9 +68,9 @@ async def test_095_starters_protected_save_as_new_delete(hass, media):
     await api(hass, A, cmd="set", token=tok, field="message_align", value="Right")
     with pytest.raises(ValueError, match="protected"):
         await api(hass, A, cmd="save", token=tok)
-    with pytest.raises(ValueError, match="protected"):
+    with pytest.raises(ValueError, match="keep their names"):
         await api(hass, A, cmd="rename", token=tok, name="Mine")
-    with pytest.raises(ValueError, match="protected"):
+    with pytest.raises(ValueError, match="can't be deleted"):
         await api(hass, A, cmd="delete", token=tok)
     a = await api(hass, A, cmd="save", token=tok, name="Johnson Wedding", on=True)
     nid = mgr.template_id("Johnson Wedding")

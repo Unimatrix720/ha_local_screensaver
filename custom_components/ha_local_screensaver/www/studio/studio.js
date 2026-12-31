@@ -119,7 +119,7 @@ class ScreensaverStudio extends HTMLElement {
     const f = this.$("#frame");
     if (!f) return;
     const src = this.st.kind === "template" ? `/ha_local_screensaver/?preview=${encodeURIComponent(this.st.token)}&studio=1`
-      : `/ha_local_screensaver/?editor=${encodeURIComponent(this.st.token)}&studio=1`;
+      : `/ha_local_screensaver/?editor=${encodeURIComponent(this.st.token)}&studio=1${this.mview ? "&msgview=1" : ""}`;
     if (!f.dataset.src || f.dataset.src !== src) { f.dataset.src = src; f.src = src; return; }
     try { f.contentWindow.pollSettings && f.contentWindow.pollSettings(); } catch (e) { /* loading */ }
     clearTimeout(this.ft); this.ft = setTimeout(() => this.drawPick(), 700);
@@ -158,7 +158,9 @@ class ScreensaverStudio extends HTMLElement {
   boxes() {
     const d = this.pageDoc(); if (!d) return [];
     const out = [];
-    for (const [id, item, part] of (this.st && this.st.kind === "template" ? TPL_IDS : PAGE_IDS)) {
+    const mv = this.mview && this.st && this.st.kind !== "template";   // 0.9.8 Message view: the board's parts, m_ settings
+    for (const [id, item0, part] of (this.st && (this.st.kind === "template" || mv) ? TPL_IDS : PAGE_IDS)) {
+      const item = mv ? "m_" + item0 : item0;
       const el = id.startsWith("#") ? d.querySelector(id) : d.getElementById(id);
       if (!el || el.classList.contains("hidden")) continue;
       const r = el.getBoundingClientRect();
@@ -172,7 +174,7 @@ class ScreensaverStudio extends HTMLElement {
   itemAt(x, y) {
     const hit = this.boxes().filter(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h)
       .sort((a, b) => a.w * a.h - b.w * b.h)[0];
-    return hit || { item: this.st && this.st.kind === "template" ? "background" : "screen", el: null, part: null };
+    return hit || { item: this.st && this.st.kind === "template" ? "background" : this.mview ? "m_background" : "screen", el: null, part: null };
   }
   rectOf(el) { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; }
   drawPick() {
@@ -181,17 +183,17 @@ class ScreensaverStudio extends HTMLElement {
     let el = this.selEl && this.selEl.isConnected ? this.selEl : null;
     if (!el && this.sel) el = this.findEl(this.sel);
     const d = this.pageDoc();
-    const r = el ? this.rectOf(el) : ((this.sel === "screen" || (this.sel === "background" && this.st.kind === "template")) && d ? { x: 0, y: 0, w: d.documentElement.clientWidth, h: d.documentElement.clientHeight } : null);
+    const r = el ? this.rectOf(el) : ((this.sel === "screen" || this.sel === "m_background" || (this.sel === "background" && this.st.kind === "template")) && d ? { x: 0, y: 0, w: d.documentElement.clientWidth, h: d.documentElement.clientHeight } : null);
     if (!r) return;
     const b = document.createElement("div");
-    b.className = "pick" + (el ? "" : " whole");
+    b.className = "pick" + (el ? "" : " whole") + (el && r.y < 44 ? " under" : "");   // 0.9.8: near the top, the name goes under the box
     Object.assign(b.style, { left: r.x + "px", top: r.y + "px", width: r.w + "px", height: r.h + "px" });
     const slot = this.slotOf(this.sel);
     b.innerHTML = `<span>${esc(this.itemName(this.sel))}${slot ? " · " + esc(slot.label) : ""}</span>`;
     ov.appendChild(b);
   }
   findEl(item) { const b = this.boxes().filter(x => x.item === item && !x.part).sort((a, c) => c.w * c.h - a.w * a.h)[0]; return b ? b.el : null; }
-  itemName(i) { const s = this.st && this.st.sections.find(x => x.id === i); return s ? s.title : ITEMS[i] || i; }
+  itemName(i) { const s = this.st && [...this.st.sections, ...(this.st.msections || [])].find(x => x.id === i); return s ? s.title : ITEMS[i] || i; }
   slotOf(item) {
     const L = this.st.layout, lbl = ITEMS[item]; if (!lbl || !L) return null;
     if (item === "message" && (this.field_("background") || {}).value === "Message board") return null;   // full screen
@@ -238,7 +240,7 @@ class ScreensaverStudio extends HTMLElement {
     let down = null;
     const pt = e => { const r = ov.getBoundingClientRect(); return { x: (e.clientX - r.left) / this.k, y: (e.clientY - r.top) / this.k }; };
     // 0.9.7: no dragging on the preview with a finger (a drag turned into a scroll left its label on the screen)
-    const draggable = it => this.st.can_edit && !this.hasAttribute("touch") && (ITEMS[it] && (this.slotOf(it) || it === "clock"));
+    const draggable = it => this.st.can_edit && !this.hasAttribute("touch") && !this.mview && (ITEMS[it] && (this.slotOf(it) || it === "clock"));
     ov.onpointermove = e => {
       const p = pt(e);
       if (down) {
@@ -270,7 +272,7 @@ class ScreensaverStudio extends HTMLElement {
     const r = t.el ? this.rectOf(t.el) : t.zone;
     if (!r) { if (t.bad && this.g) this.g.dataset.bad = t.label; return; }
     const b = document.createElement("div");
-    b.className = "hov" + (t.run ? " drop" : "") + (t.bad ? " bad" : "");
+    b.className = "hov" + (t.run ? " drop" : "") + (t.bad ? " bad" : "") + (r.y < 44 ? " under" : "");
     Object.assign(b.style, { left: r.x + "px", top: r.y + "px", width: r.w + "px", height: r.h + "px" });
     if (t.label) b.innerHTML = `<span>${esc(t.label)}</span>`;
     ov.appendChild(b);
@@ -301,7 +303,7 @@ class ScreensaverStudio extends HTMLElement {
         <button id="tbrowse" title="Browse templates">▦<span class="wtxt"> Browse</span></button><button id="tnew" title="New template">+<span class="wtxt"> New</span></button></span>
         <span class="acts"><span id="unsaved"></span>
         <button id="show">Show<span class="wtxt"> on a screen</span></button><button id="discard">Discard</button><button id="saveas">Save as<span class="wtxt"> new</span>…</button><button id="save" class="primary">Save</button>
-        <span class="more"><button id="tmore" aria-label="More">⋯</button><span id="tmenu" hidden><button id="trename">Rename…</button><button id="tdelete" class="danger">Delete…</button></span></span></span>`
+        <span class="more"><button id="tmore" aria-label="More">⋯</button><span id="tmenu" hidden><button id="treset">Reset to original</button><button id="trename">Rename…</button><button id="tdelete" class="danger">Delete…</button></span></span></span>`
         : `<span class="pickrow2"><select id="pick" aria-label="Screensaver">${this.list.map(s => `<option value="${esc(s.key)}">${esc(s.name)}${s.editing ? " (🔒 " + esc(s.editing) + ")" : ""}</option>`).join("")}</select></span>
         <span class="acts"><span id="unsaved"></span>
         <button id="show">Show<span class="wtxt"> on a screen</span></button><button id="discard">Discard</button><button id="save" class="primary">Save</button></span>`}
@@ -312,6 +314,7 @@ class ScreensaverStudio extends HTMLElement {
         <main id="stage">
           <div id="sizes"></div>
           <div id="device"><iframe id="frame" title="Screensaver"></iframe><div id="overlay"></div></div>
+          <div id="mstep" hidden><button id="mprev" aria-label="Previous message">‹</button><span id="mpos"></span><button id="mnext" aria-label="Next message">›</button></div>
           <div class="hint">${st.kind === "template" ? "Click the header, title, content, footer or background · nothing changes on the screens until Save" : "Click anything on the screen to change it · drag a card onto another to swap them · nothing changes on the screens until Save"}</div>
         </main>
         <aside id="right"></aside>
@@ -326,6 +329,8 @@ class ScreensaverStudio extends HTMLElement {
         this.$("#show").onclick = async () => { const on = !this.st.showing; const r = await this.call({ cmd: "show", on }); if (r && on) this.say(`${this.st.name}'s screens show your changes for 2 minutes.`); };
       }
       this.$("#discard").onclick = () => this.call({ cmd: "discard" });
+      const step = d => { try { this.$("#frame").contentWindow.postMessage({ hals: "msgstep", d }, location.origin); } catch (e) { /* loading */ } };
+      if (this.$("#mprev")) { this.$("#mprev").onclick = () => step(-1); this.$("#mnext").onclick = () => step(1); }
       const mb = this.$("ha-menu-button"); if (mb) { mb.hass = this._hass; mb.narrow = this._narrow; }
       this.wireOverlay();
       this.$$("nav [data-view]").forEach(b => b.onclick = () => this.setView(b.dataset.view));   // see setView
@@ -336,19 +341,25 @@ class ScreensaverStudio extends HTMLElement {
     for (const id of ["save", "discard", "show"]) this.$("#" + id).disabled = !st.can_edit || (id !== "show" && !st.unsaved);
     if (st.kind === "template") {
       this.$("#save").disabled = !st.can_edit || st.starter || !st.unsaved;
-      this.$("#save").title = st.starter ? "Starter templates are protected: Save as new…" : "";
+      this.$("#save").title = st.starter ? "Default message templates are protected (Configure › Message templates): Save as new…" : "";
       this.$("#show").disabled = !st.can_edit || !st.used_by.length;
       this.$("#show").title = st.used_by.length ? `Show your draft on ${st.used_by.join(", ")} for 2 minutes` : "No screensaver uses this template yet";
       this.$("#saveas").disabled = !st.can_edit;
-      this.$(".more").hidden = st.starter || st.is_new;
+      const shipped = !!(st.shipped && st.shipped.starter);           // 0.9.8: ships with the integration
+      this.$(".more").hidden = st.starter || st.is_new || (shipped && !st.can_reset);
+      this.$("#treset").hidden = !st.can_reset; this.$("#trename").hidden = shipped; this.$("#tdelete").hidden = shipped;
     }
     this.$("#show").classList.toggle("on", !!st.showing); this.$("#show").innerHTML = st.showing ? `Showing<span class="wtxt"> on its screens</span>` : `Show<span class="wtxt"> on a screen</span>`;
     this.$("#lock").innerHTML = st.locked_by ? `<div class="lockbar">🔒 <b>${esc(st.locked_by)}</b> is editing ${esc(st.name)}. You can look, but not change it.
         <button id="take">Take over</button></div>` : st.note ? `<div class="lockbar note">${esc(st.note)}</div>`
-      : st.starter ? `<div class="lockbar">🔒 <b>${esc(st.name)}</b> is a starter template: try changes, then <button id="saveas2">Save as new…</button> to keep them as your own.</div>` : "";
+      : st.starter ? `<div class="lockbar">🔒 <b>${esc(st.name)}</b> ships with the integration and is protected: try changes, then <button id="saveas2">Save as new…</button> to keep them as your own.</div>` : "";
     const take = this.$("#take"); if (take) take.onclick = () => this.call({ cmd: "take_over" });
     const sa2 = this.$("#saveas2"); if (sa2) sa2.onclick = () => this.tSaveAs();
-    this.renderSizes(); if (st.kind === "template") this.renderTplLeft(); else this.renderLeft(); this.renderSide(); this.fit();
+    this.renderSizes(); if (st.kind === "template") this.renderTplLeft(); else if (this.mview) this.renderMsgLeft(); else this.renderLeft(); this.renderSide(); this.fit();
+    const ms = this.$("#mstep"); if (ms) ms.hidden = !(this.mview && st.kind !== "template");
+    const hint = this.$("#stage > .hint"); if (hint && st.kind !== "template") hint.textContent = this.mview
+      ? "Click the header, title, content, footer or background · ‹ › steps through the messages · nothing changes on the screens until Save"
+      : "Click anything on the screen to change it · drag a card onto another to swap them · nothing changes on the screens until Save";
     this.showPane();
   }
   /* ---------------- 0.9.5 Templates tab ---------------- */
@@ -382,6 +393,12 @@ class ScreensaverStudio extends HTMLElement {
     };
     this.$("#show").onclick = async () => { const on = !st().showing; const r = await this.call({ cmd: "show", on }); if (r && on && r.shown_on) this.say(`${r.shown_on.join(" and ")} show your draft for 2 minutes.`); };
     this.$("#tmore").onclick = () => { const m = this.$("#tmenu"); m.hidden = !m.hidden; };
+    this.$("#treset").onclick = async () => {
+      this.$("#tmenu").hidden = true;
+      if (!confirm(`Put ${st().name} back to the look it ships with? Nothing changes on the screens until Save.`)) return;
+      const r = await this.call({ cmd: "reset_original" });
+      if (r) this.say(`${st().name} is back to its original look. Save to keep it${st().used_by.length ? ` (${st().used_by.join(" and ")} will show it)` : ""}.`);
+    };
     this.$("#trename").onclick = async () => {
       this.$("#tmenu").hidden = true;
       const name = prompt("New name for the template:", st().name); if (!name || name === st().name) return;
@@ -436,7 +453,9 @@ class ScreensaverStudio extends HTMLElement {
     this.$("#left").innerHTML = `<h3>Settings</h3>
       ${st.sections.map(s => `<button class="nb" data-sec="${s.id}"><span>${esc(s.title)}</span><small>${esc(where(s.id))}</small></button>`).join("")}
       <h3 style="margin-top:18px">This template</h3>
-      <div class="info">${st.starter ? "🔒 Starter template<br><small>Save as new… to keep changes</small>" : st.is_new ? "New template<br><small>Save gives it a name</small>"
+      ${st.shipped && st.shipped.starter ? `<p class="shipline"><span class="b ship">Ships with the integration</span>${st.shipped.edited ? ` <span class="b chg">edited</span>` : ""}</p>
+        ${st.shipped.newer ? `<p class="small">A newer look ships with the integration. ⋯ › Reset to original takes it.</p>` : ""}` : ""}
+      <div class="info">${st.starter ? "🔒 Protected<br><small>Save as new… to keep changes</small>" : st.is_new ? "New template<br><small>Save gives it a name</small>"
         : st.used_by.length ? `Used by <b>${esc(st.used_by.join(", "))}</b><br><small>Save changes ${st.used_by.length === 1 ? "its screen" : "their screens"}</small>` : "Not used by a screensaver yet"}</div>
       <h3 style="margin-top:18px">Try it with</h3>
       <input id="ttext" maxlength="120" value="${esc(st.sample.text || "")}" placeholder="Title" aria-label="Sample title">
@@ -484,6 +503,7 @@ class ScreensaverStudio extends HTMLElement {
     if (f.dataset.src !== src) { f.dataset.src = src; f.src = src; }
   }
   async catalogMsg(e) {
+    if (e.origin === location.origin && e.data && e.data.hals === "msgpos") { this.msgPos(e.data); return; }
     if (e.origin !== location.origin || !e.data || e.data.hals !== "use" || !this.st) return;
     const field = { header: "header_file", footer: "footer_file", logo: "logo_source" }[e.data.kind];
     if (!field) return;
@@ -498,11 +518,13 @@ class ScreensaverStudio extends HTMLElement {
     const devs = st.sizes.map((d, i) => ({ id: "dev" + i, ...this.devSize(d), dev: d }));
     const all = [...devs, ...PRESETS];
     const chip = s => `<button class="chip ${this.size && this.size.id === s.id ? "on" : ""}" data-size="${s.id}" title="${s.w} × ${s.h} px">${esc(s.label)}${s.dev ? ` <small>${s.w}×${s.h}</small>` : ""}</button>`;
-    box.innerHTML = (devs.length ? `<span class="lbl">Its devices</span>${devs.map(chip).join("")}<span class="sep"></span>` : "") +
+    const sw = st.kind === "template" ? "" : `<span class="mvsw" role="group" aria-label="View"><button data-mv="0" class="${this.mview ? "" : "on"}" aria-pressed="${!this.mview}">Screen</button><button data-mv="1" class="${this.mview ? "on" : ""}" aria-pressed="${!!this.mview}">Message</button></span>`;
+    box.innerHTML = sw + (devs.length ? `<span class="lbl">Its devices</span>${devs.map(chip).join("")}<span class="sep"></span>` : "") +
       PRESETS.map(chip).join("") +
       `<button class="chip ${this.size && this.size.id === "custom" ? "on" : ""}" data-size="custom">Custom</button>` +
       (this.size && this.size.id === "custom" ? `<span class="custom"><input id="cw" type="number" min="200" max="8000" value="${this.custom.w}" aria-label="Width"> × <input id="ch" type="number" min="200" max="8000" value="${this.custom.h}" aria-label="Height"> px
         <label>scale <select id="cd">${[1, 1.5, 2, 2.625, 3].map(v => `<option ${v === this.custom.dpr ? "selected" : ""}>${v}</option>`).join("")}</select></label></span>` : "");
+    box.querySelectorAll("[data-mv]").forEach(b => b.onclick = () => this.setMview(b.dataset.mv === "1"));
     box.querySelectorAll("[data-size]").forEach(b => b.onclick = () => {
       const id = b.dataset.size;
       this.size = id === "custom" ? { id, label: "Custom", ...this.custom } : { id, ...all.find(s => s.id === id) };
@@ -510,6 +532,62 @@ class ScreensaverStudio extends HTMLElement {
     });
     const upd = () => { this.custom = { w: +this.$("#cw").value || 1920, h: +this.$("#ch").value || 1080, dpr: +this.$("#cd").value || 1 }; this.size = { id: "custom", label: "Custom", ...this.custom }; this.fit(); };
     ["#cw", "#ch", "#cd"].forEach(s => { const el = this.$(s); if (el) el.onchange = upd; });
+  }
+  /* ---------------- 0.9.8 Message view: the message board, edited like a template ---------------- */
+  setMview(on, sec) {
+    if (!!this.mview === !!on && !sec) return;
+    this.mview = !!on; this.sel = null; this.selEl = null; this.mpos = null;
+    this.render(); this.refreshFrame();
+    if (sec) this.select(sec, null, null);
+  }
+  renderMsgLeft() {
+    const st = this.st, f = n => this.field_(n) || {}, L = st.look || { mode: "own" }, ro = !st.can_edit;
+    const label = v => (v && v !== "None" ? String(v) : "none");
+    const where = id => {
+      if (id === "m_background") { const s = f("board_style").value, two = f("board_color2").on; return `${s || ""} · ${two ? "2 colors" : "1 color"}`; }
+      if (id === "m_header") return label(f("header_file").value).replace(/^.* - /, "");
+      if (id === "m_title") return `${f("message_font").value || ""} · ${f("message_size").value || ""}`;
+      if (id === "m_content") return f("message_content_font").value || "";
+      if (id === "m_footer") { const fo = st.follow || {}; return (fo.footer_file ? "matches header" : label(f("footer_file").value).replace(/^.* - /, "")) + (fo.footer_color ? " · header color" : ""); }
+      if (id === "m_card") return (st.msections.find(s => s.id === "m_card") || { parts: [{ fields: [{}] }] }).parts[0].fields[0].value || "";
+      return "";
+    };
+    const bg = f("background").value, card = f("message_card").value;
+    const shows = bg === "Message board" ? "board" : String(card || "").toLowerCase() === "rotate" ? "rotate" : "list";
+    const says = [f("message_text").value, f("message_content").value].filter(Boolean).join(" · ") || "Nothing typed";
+    const tname = st.template ? st.template.name : L.mode === "modified" && L.base ? L.base.name : "";
+    const tag = L.mode === "modified" ? `<span class="b own">modified for ${esc(st.name)}</span>` : L.mode === "template" ? `<span class="b chg">changing the template</span>` : "";
+    this.$("#left").innerHTML = `<h3>Message</h3>
+      <button class="nb" data-sec="message" data-part="says"><span>What it says</span><small>${esc(says.length > 34 ? says.slice(0, 33) + "…" : says)}</small></button>
+      <h3 style="margin-top:14px">Shows as</h3>
+      <div class="seg" id="mshows"><button data-shows="board" class="${shows === "board" ? "on" : ""}" ${ro ? "disabled" : ""}>Message board</button><button data-shows="list" class="${shows === "list" ? "on" : ""}" ${ro ? "disabled" : ""}>Card · list</button><button data-shows="rotate" class="${shows === "rotate" ? "on" : ""}" ${ro ? "disabled" : ""}>Card · rotate</button></div>
+      ${shows === "list" ? `<p class="small">A list card shows the words only: the look below is used on the Message board and by a Rotate card.</p>` : ""}
+      <h3 style="margin-top:14px">Look</h3>
+      <div class="lookbox">${tname ? `From <b>${esc(tname)}</b> ${tag}` : `Its own look <small>(no template)</small>`}
+        <div class="btns"><button class="mini2" data-choose="message_template" ${ro ? "disabled" : ""}>Choose…</button>
+        ${st.template ? `<button class="mini2" data-edittpl="${esc(st.template.id)}">Edit this template</button>` : ""}
+        ${L.mode === "modified" && !ro ? `<button class="mini2" id="mback">↩ Back to the template</button>` : ""}</div>
+        ${!ro ? `<button class="mini2 wide2" id="msavetpl">Save as new template…</button>` : ""}</div>
+      <h3 style="margin-top:14px">Settings</h3>
+      ${st.msections.map(s => `<button class="nb" data-sec="${s.id}"><span>${esc(s.title)}</span><small>${esc(where(s.id))}</small></button>`).join("")}`;
+    this.$$("#left [data-sec]").forEach(b => b.onclick = () => this.select(b.dataset.sec, null, b.dataset.part || null));
+    this.$$("#left [data-shows]").forEach(b => b.onclick = async () => {
+      const v = b.dataset.shows;
+      if (v === "board") { if (bg !== "Message board") await this.call({ cmd: "set", field: "background", value: "Message board" }); return; }
+      if (bg === "Message board") await this.call({ cmd: "set", field: "background", value: "Photos" });
+      await this.call({ cmd: "set", field: "message_card", value: v === "rotate" ? "Rotate" : "List" });
+    });
+    const ch = this.$("#left [data-choose]"); if (ch) ch.onclick = () => this.choose("message_template");
+    const et = this.$("#left [data-edittpl]"); if (et) et.onclick = () => this.editTemplate(et.dataset.edittpl);
+    const mb = this.$("#mback"); if (mb) mb.onclick = () => { if (confirm(`Go back to the template ${L.base.name}? ${st.name}'s own look changes go (on Save).`)) this.call({ cmd: "back_to_template" }); };
+    const sv = this.$("#msavetpl"); if (sv) sv.onclick = () => this.saveTemplate();
+    this.renderLeftActive();
+  }
+  msgPos(d) {
+    this.mpos = { i: d.i, n: d.n };
+    const p = this.$("#mpos"); if (p) p.textContent = d.n > 1 ? `Message ${d.i + 1} of ${d.n}` : d.n === 1 ? "1 message" : "";
+    for (const id of ["mprev", "mnext"]) { const b = this.$("#" + id); if (b) b.disabled = !(d.n > 1); }
+    clearTimeout(this.ft); this.ft = setTimeout(() => this.drawPick(), 300);
   }
   renderLeft() {
     const st = this.st, L = st.layout, ro = !st.can_edit;
@@ -545,10 +623,10 @@ class ScreensaverStudio extends HTMLElement {
     const cards = this.$$("#left .card");
     const touch = this.hasAttribute("touch");
     cards.forEach(c => c.onpointerdown = e => {
-      if (!touch) e.preventDefault();
-      const item = c.dataset.item; let moved = false, far = false;
+      e.preventDefault();
+      const item = c.dataset.item; let moved = false;
       const mv = ev => {
-        if (touch) { if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) > 10) far = true; return; }   // 0.9.7: finger = tap, tap
+        if (touch) return;                                           // 0.9.8: a finger never drags (0.9.6 taps, no drag)
         if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) > 6) { moved = true; this.ghostLabel(item, ev); c.classList.add("dragging"); }
         if (!moved) return;
         this.moveGhost(ev);
@@ -563,7 +641,6 @@ class ScreensaverStudio extends HTMLElement {
       };
       const up = async ev => {
         stop();
-        if (far) return;                                             // the finger scrolled the page
         if (!moved) {
           if (this.hasAttribute("touch")) {                          // 0.9.6: tap a card, then tap where it goes
             if (this.picked && this.picked !== item) {               // tapped another card: that's where (swap)
@@ -603,7 +680,7 @@ class ScreensaverStudio extends HTMLElement {
 
   renderSide() {
     const st = this.st, box = this.$("#right"); if (!box) return;
-    const sec = this.sel && st.sections.find(s => s.id === this.sel);
+    const sec = this.sel && [...st.sections, ...(st.msections || [])].find(s => s.id === this.sel);
     if (!sec) this.toggleAttribute("sheet", false);
     if (!sec && st.kind === "template") {
       box.innerHTML = `<div class="intro"><h2>${esc(st.name)}</h2><p>Click the header, title, content, footer or background on the screen, or pick a setting on the left.</p>
@@ -626,10 +703,11 @@ class ScreensaverStudio extends HTMLElement {
       const root = this.$("#root"), stage = this.$("#stage");
       if (root && stage) { const d = stage.getBoundingClientRect().top - root.getBoundingClientRect().top; if (d > 1) root.scrollTop += d; } }
     box.innerHTML = `<div class="grab" aria-hidden="true"></div><div class="ihead"><h2>${esc(sec.title)}</h2>${slot ? `<span class="small">${esc(slot.label)}</span>` : ""}
-        ${!st.is_default && st.can_edit && st.kind !== "template" ? `<button class="mini" id="resetall" title="Every setting this screensaver has changed follows the Default again (on Save)">Reset all to Default</button>` : ""}
+        ${!st.is_default && st.can_edit && st.kind !== "template" && !sec.id.startsWith("m_") ? `<button class="mini" id="resetall" title="Every setting this screensaver has changed follows the Default again (on Save)">Reset all to Default</button>` : ""}
         <button class="x" id="unsel" aria-label="Close">✕</button></div>
       ${sec.id === "screen" ? `<div class="small">General settings for ${esc(st.name)}</div>` : ""}
-      ${st.kind === "template" ? (st.starter ? `<p class="tplnote starter">Starter template: protected. Change anything, then <b>Save as new…</b> to keep it as your own.</p>`
+      ${sec.id.startsWith("m_") ? this.mnote() : ""}
+      ${st.kind === "template" ? (st.starter ? `<p class="tplnote starter">Ships with the integration and protected. Change anything, then <b>Save as new…</b> to keep it as your own.</p>`
         : st.used_by.length ? `<p class="tplnote">Used by <b>${esc(st.used_by.join(" and "))}</b>: Save changes ${st.used_by.length === 1 ? "it" : "both"}.</p>` : "") : ""}
       ${st.kind === "template" && sec.id === "card" ? `<p class="small">How cards (calendar, clock, Room Controls) look on this template's board, and a message card set to Rotate. Turn on Sample cards on the left to see them.</p>` : ""}
       ${sec.id === "alarm" ? `<p class="small">The alarm shows the panel picked in Configure, with its mode icons. Move it with Card layout or by dragging it.</p>` : ""}
@@ -650,6 +728,7 @@ class ScreensaverStudio extends HTMLElement {
     const tb = this.$("#savetpl"); if (tb) tb.onclick = () => this.saveTemplate();
     this.$$("#right details").forEach(d => d.ontoggle = () => { if (d.open) { this.openPart = d.dataset.p; this.openParts.add(d.dataset.p); } else this.openParts.delete(d.dataset.p); });
     const mo = this.$("#modify"); if (mo) mo.onclick = () => this.modifyDialog();
+    const el = this.$("#editlook"); if (el) el.onclick = () => this.setMview(true);
     const bt = this.$("#backtpl"); if (bt) bt.onclick = () => { if (confirm(`Go back to the template ${st.look.base.name}? ${st.name}'s own look changes go (on Save).`)) this.call({ cmd: "back_to_template" }); };
     this.$$("#right [data-goto]").forEach(a => a.onclick = () => this.select(a.dataset.goto, null, a.dataset.part));
     this.wireFields();
@@ -668,14 +747,23 @@ class ScreensaverStudio extends HTMLElement {
     let fields = p.fields;
     if (p.id === "look") fields = fields.filter(f => !(f.field === "footer_color" && fol.footer_color));
     let rows = fields.map(f => f.heading ? `<div class="sub2">${esc(f.heading)}</div>` : f.field === "message_template" ? this.tplRow(f) : this.field(f, sec)).join("");
-    if (p.id === "look" && L.mode === "locked") {          // 0.9.2: only the template until Modify
+    if (p.id === "look") {          // 0.9.8: the template here; colors, fonts, header and footer in Message view
       const tf = p.fields.find(f => f.field === "message_template");
-      rows = (tf ? this.tplRow(tf) : "") + (st.can_edit ? `<button class="wide" id="modify">✎ Modify the look…</button>` : "") +
-        `<p class="small">Colors, fonts, header and footer come from the template. Tap Modify to change them.</p>`;
+      rows = (tf ? this.tplRow(tf) : "") + `<button class="wide primary2" id="editlook">✎ Edit the look →</button>` +
+        `<p class="small">Opens the Message view: the message board full size. Click its header, title, content, footer or background to change them, like on the Templates tab.</p>` +
+        (p.shown ? "" : `<p class="dim">${esc(p.why || "")}</p>`);
+      p = { ...p, shown: true };                          // always here: the way into the Message view
     }
     const body = p.shown ? `${tplNote}${rows}${extra}${save}` : `<p class="dim">${esc(p.why || "")}</p>`;
     if (!p.title) return `<div class="part0">${body}</div>`;
     return `<details data-p="${p.id}" class="${p.shown ? "" : "unused"}" ${this.openParts.has(p.id) && p.shown ? "open" : ""}><summary>${head}</summary>${body}</details>`;
+  }
+  mnote() {
+    const st = this.st, L = st.look || { mode: "own" }, others = st.template ? st.template.used_by.filter(n => n !== st.name) : [];
+    if (L.mode === "locked") return `<p class="tplnote">From the template <b>${esc(st.template.name)}</b>. Your first change asks: just for ${esc(st.name)}, or change the template${others.length ? ` (also used by ${esc(others.join(", "))})` : ""}.</p>`;
+    if (L.mode === "template") return `<p class="tplnote">Changes go to the template <b>${esc(st.template.name)}</b>${others.length ? `, which ${esc(others.join(", "))} also use${others.length === 1 ? "s" : ""}` : ""} (on Save).</p>`;
+    if (L.mode === "modified") return `<p class="tplnote">Changing the look for <b>${esc(st.name)}</b> only (from ${esc(L.base.name)}).</p>`;
+    return "";
   }
   tplRow(f) {
     const st = this.st, L = st.look || { mode: "own" }, ro = !st.can_edit;
@@ -698,7 +786,7 @@ class ScreensaverStudio extends HTMLElement {
     if (p && n.startsWith(p) && n.length > p.length) n = n.slice(p.length);
     if (sec.id === "screen") n = n.replace(/^Color background /, "Color ").replace(/^Message default 1 /, "").replace(/^Message default 2 /, "").replace("Background when no message", "When there's no message");
     if (sec.id === "message") n = n.replace(/^Message /, "").replace(/^Background /, "").replace(/^image 1 header/, "Header").replace(/^image 2 footer/, "Footer").replace(/^text 1 /, "").replace(/^text 2 /, "").replace(/^font 1 title/, "Title font").replace(/^font 2 content/, "Content font").replace(/^color 1 title/, "Title color").replace(/^color 2 content/, "Content color");
-    if (this.st.kind === "template") n = n.replace(/^Message /, "").replace(/^font [12] (title|content)/, "Font").replace(/^color [12] (title|content)/, "Color")
+    if (this.st.kind === "template" || sec.id.startsWith("m_")) n = n.replace(/^Message /, "").replace(/^font [12] (title|content)/, "Font").replace(/^color [12] (title|content)/, "Color")
       .replace(/^image 1 header/, "Header").replace(/^image 2 footer/, "Footer").replace(/^Background color /, "Color ").replace(/^Background style/, "Style")
       .replace(/^Header (color|size)/, "$1").replace(/^Footer (color|size|position)/, "$1").replace(/^Footer color same as header/, "Color same as header");
     return n.charAt(0).toUpperCase() + n.slice(1);
@@ -766,7 +854,7 @@ class ScreensaverStudio extends HTMLElement {
     });
     this.$$("#right [data-reset]").forEach(b => b.onclick = () => this.call({ cmd: "reset", field: b.dataset.reset }));
     this.$$("#right [data-choose]").forEach(b => b.onclick = () => this.choose(b.dataset.choose));
-    this.$$("#right [data-gotpl]").forEach(b => b.onclick = () => this.select("message", null, "look"));
+    this.$$("#right [data-gotpl]").forEach(b => b.onclick = () => this.mview ? this.select("m_background") : this.select("message", null, "look"));
     this.$$("#right [data-edittpl]").forEach(b => b.onclick = () => this.editTemplate(b.dataset.edittpl));
     this.$$("#right [data-undo]").forEach(b => b.onclick = () => this.call({ cmd: "undo", field: b.dataset.undo }));
   }
@@ -846,7 +934,8 @@ class ScreensaverStudio extends HTMLElement {
       const v = pk.sel; close();
       if (v === pk.cur) return;
       if (pk.field === "__browse") { const it = pk.items.find(i => i.value === v); if (it && it.t) await this.openTemplate(it.t.id).catch(e => this.say(e.message)); return; }
-      await this.call({ cmd: "set", field: pk.field, value: v });
+      const r = await this.call({ cmd: "set", field: pk.field, value: v });
+      if (r && pk.field === "message_template" && this.st.kind !== "template" && !this.mview) this.setMview(true);   // 0.9.8
     };
     this.pkKey = e => { if (e.key === "Escape") { if (this.$(".zv")) this.$(".zv").remove(); else close(); } };
     document.addEventListener("keydown", this.pkKey);
@@ -880,7 +969,7 @@ class ScreensaverStudio extends HTMLElement {
     else if (i.none) pic = `<div class="none">${esc(i.none)}</div>`;
     else if (pk.kind === "template") pic = this.tplPreview(i.t, false);
     else pic = `<div class="art" style="background:${this.bgOf(pk.look)}">${this.art(pk.kind === "logo" ? "logo" : "image", i.file, pk.color)}</div>`;
-    const sub = pk.kind === "template" && i.t ? `<small>${i.t.used_by.length ? "Used by " + esc(i.t.used_by.join(", ")) : i.cat === "Yours" ? "Not used" : "Starter"}</small>` : "";
+    const sub = pk.kind === "template" && i.t ? `<small>${i.t.used_by.length ? "Used by " + esc(i.t.used_by.join(", ")) : i.cat === "Yours" ? "Not used" : "Not used"}${i.t.shipped ? ` · <span class="b ship">ships with it</span>` : ""}</small>` : "";
     return `<div class="tile ${cur ? "cur" : ""}" data-n="${n}" tabindex="0" role="button" aria-label="${esc(i.name)}">${pic}
       <div class="nm" title="${esc(i.name)}">${esc(i.name)}${sub}</div>${cur ? `<span class="inuse">${pk.field === "__browse" ? "open now" : "in use"}</span>` : ""}${i.none || i.font ? "" : '<button class="zoom" aria-label="Full size">🔍</button>'}</div>`;
   }
@@ -948,7 +1037,12 @@ class ScreensaverStudio extends HTMLElement {
     const box = this.$("#modal");
     box.innerHTML = this.lookDialog("This look comes from a template");
     return new Promise(res => {
-      const done = async target => { box.innerHTML = ""; if (target) res(await this.send({ ...m, target })); else { this.renderSide(); res(null); } };
+      const done = async target => {
+        box.innerHTML = "";
+        if (!target) { this.renderSide(); res(null); return; }
+        if (target === "template") { try { await this.ws({ cmd: "modify", value: "template" }); } catch (e) { this.say(e.message || String(e)); res(null); return; } res(await this.send(m)); return; }   // 0.9.8: asked once
+        res(await this.send({ ...m, target }));
+      };
       this.$("#c_tpl").onclick = () => done("template"); this.$("#c_own").onclick = () => done("own"); this.$("#c_no").onclick = () => done(null);
     });
   }
@@ -1045,6 +1139,7 @@ summary .n { display: inline-grid; place-items: center; width: 20px; height: 20p
 .hint a { color: #fff; text-decoration: underline; cursor: pointer; }
 button.b { cursor: pointer; border: 0; font: inherit; font-size: 10px; } .rs { font-size: 11px; padding: 1px 6px; border-radius: 6px; }
 .hov.bad { --bw: 3px; border-style: solid; border-color: #e57373; background: rgba(229,115,115,.15); } .hov.bad span { background: #c62828; }
+.pick.under span, .hov.under span { top: auto; bottom: -34px; }
 .pick.whole { margin: 0; padding: 0; box-sizing: border-box; } .pick.whole span { top: 8px; left: 8px; }
 /* 0.9.6: phone (under 600 px) and two columns (600–1100 px); widths are the Studio's own, in CSS pixels */
 .pickrow2 { display: contents; } .acts { display: contents; }
@@ -1105,6 +1200,14 @@ button.b { cursor: pointer; border: 0; font: inherit; font-size: 10px; } .rs { f
 #tmenu[hidden] { display: none; } #tmenu .danger, .dangerbtn { color: #ef9a9a; } .dangerbtn { background: #c62828; color: #fff; border-color: #c62828; }
 .info { font-size: 13px; line-height: 1.5; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: #161616; } .info small { color: var(--tx2); }
 #left input { width: 100%; box-sizing: border-box; } .tplnote.starter { color: #ffe2b0; background: #3a2a12; }
+.mvsw { display: inline-flex; background: #222; border: 1px solid #333; border-radius: 18px; padding: 2px; margin-right: 10px; }
+.mvsw button { border: 0; background: none; border-radius: 15px; padding: 4px 14px; font-size: 13px; color: var(--tx2); } .mvsw button.on { background: var(--acc); color: #fff; }
+#mstep { display: flex; align-items: center; gap: 10px; background: #1f2a35; color: #cfe8ff; border-radius: 10px; padding: 4px 8px; font-size: 13px; } #mstep[hidden] { display: none; }
+#mstep button { padding: 2px 12px; }
+.lookbox { border: 1px solid #5c3b66; border-radius: 10px; padding: 9px 10px; background: #1d1620; font-size: 13px; } .lookbox b { color: #ce93d8; font-weight: 500; }
+.lookbox .btns { flex-wrap: wrap; } .wide2 { width: 100%; margin-top: 8px; } button.primary2 { background: #1f3550; border-color: var(--acc); color: #cfe8ff; margin-top: 10px; }
+:host([layout=phone]) .mvsw { flex: none; } :host([layout=phone]) #mstep { font-size: 12px; padding: 2px 6px; }
+.b.ship { color: #a5d6a7; border: 1px solid #2e5a33; } .shipline { margin: 0 0 6px; }
 /* 0.9.2 */
 #catpane { flex: 1; display: flex; flex-direction: column; min-height: 0; } #catpane[hidden], #body[hidden] { display: none; }
 .using { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 10px 14px 0; padding: 8px 12px; background: #0b2a3a; border: 1px solid #1e5a85; border-radius: 10px; }

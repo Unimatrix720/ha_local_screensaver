@@ -292,6 +292,7 @@ class Studio:
             self._from = mgr.template_look(base) if look["mode"] == "modified" else None
             same = [f for f in LOOK_FIELDS if self._from is not None and f in s.edits and s.edits[f] == self._from.get(f)]
             sections = self._sections(ents, s, own, tpl)
+            msections = self._msections(ents, s, own, tpl)
             self._from = None
             layout = self._layout(ents)
             follow = {"footer_file": mgr.get(EDITOR_KEY, "footer_file_follow"),
@@ -302,6 +303,7 @@ class Studio:
                 "token": s.token, "can_edit": bool(holder and holder.token == s.token),
                 "locked_by": holder.user_name if holder and holder.token != s.token else None,
                 "unsaved": s.unsaved() - len(same) - (1 if "message_template_base" in s.edits else 0), "note": s.note or None, "sections": sections, "layout": layout,
+                "msections": msections,
                 "template": tpl, "look": look, "follow": follow, "fonts": _fonts(),
                 "showing": bool(self.showing(s.key) is s), "sizes": self.sizes(s.key), "version": VERSION}
 
@@ -342,6 +344,24 @@ class Studio:
                 plist.append({"id": pid, "title": ptitle, "shown": shown, "why": None if shown else why,
                               "fields": rows})
             out.append({"id": sid, "title": title, "parts": plist})
+        return out
+
+    def _msections(self, ents: dict, s: Session, own: set, tpl: dict | None) -> list[dict]:
+        """0.9.8 Message view: the screensaver's message look, by the part of the board it changes (like Templates)."""
+        out = []
+        for sid, title, parts in TPL_SECTIONS:
+            plist = []
+            for pid, ptitle, fields, _when in parts:
+                rows = []
+                for f in fields:
+                    if f not in ents:
+                        continue
+                    row = self._field(ents[f], s, own, tpl)
+                    if f in KEEP_OWN and tpl:
+                        row["value"] = self.mgr.template_look(tpl["id"]).get(f)
+                    rows.append(row)
+                plist.append({"id": "m_" + pid, "title": ptitle, "shown": True, "why": None, "fields": rows})
+            out.append({"id": "m_" + sid, "title": title, "parts": plist})
         return out
 
     def _layout(self, ents: dict) -> dict:
@@ -611,7 +631,7 @@ class Studio:
                     name = t["name"]
                     cat = name.partition(" - ")[0] if " - " in name and name in starters else "Yours"
                     items.append({"id": t_id, "name": name, "category": cat, "used_by": mgr.template_users(t_id),
-                                  "starter": name in starters,
+                                  "starter": name in starters and not mgr.edit_starters, "shipped": name in starters,
                                   "board": {k: b[k] for k in ("style", "color", "color2", "text_color", "content_color",
                                                                "header_color", "footer_color")},
                                   "header": tl.get("header_file") or "", "footer": tl.get("footer_file") or ""})
@@ -672,8 +692,11 @@ class Studio:
 
     # ---------------- 0.9.5 Templates tab ----------------
     def starter(self, tid: str | None) -> bool:
-        t = self.mgr.templates.get(tid or "")
-        return bool(t) and t["name"] in set(self.mgr.starter_templates)
+        """Ships with the integration (0.9.8: can be changed unless Configure turns that off)."""
+        return bool(self.mgr.starter_name(tid))
+
+    def protected(self, tid: str | None) -> bool:
+        return self.starter(tid) and not self.mgr.edit_starters
 
     def _saved_look(self, tid: str | None, base: dict | None = None) -> dict:
         """What a template is saved as (outside any session), or a new one's starting look."""
@@ -742,12 +765,16 @@ class Studio:
         starters = set(mgr.starter_templates)
         return {"kind": "template", "key": s.key, "token": s.token, "id": tid,
                 "name": s.tdraft.get("name") or "New template", "is_new": tid not in mgr.templates,
-                "starter": self.starter(tid), "used_by": mgr.template_users(tid) if tid in mgr.templates else [],
+                "starter": self.protected(tid), "shipped": mgr.starter_info(tid),
+                "can_reset": self.starter(tid) and mgr.edit_starters and s.tdraft.get("name") in mgr.starter_looks and any(
+                    s.tdraft.get(f) != mgr.starter_looks[s.tdraft["name"]].get(f) for f in LOOK_FIELDS),
+                "used_by": mgr.template_users(tid) if tid in mgr.templates else [],
                 "can_edit": bool(holder and holder.token == s.token),
                 "locked_by": holder.user_name if holder and holder.token != s.token else None,
                 "unsaved": len(changed) if tid in mgr.templates else max(1, len(changed)), "note": s.note or None,
                 "sections": sections, "follow": follow, "fonts": _fonts(), "sample": s.sample, "cards": s.cards,
-                "templates": sorted(({"id": k, "name": t["name"], "starter": t["name"] in starters}
+                "templates": sorted(({"id": k, "name": t["name"], "starter": t["name"] in starters and not mgr.edit_starters,
+                                      "shipped": t["name"] in starters}
                                      for k, t in mgr.templates.items()), key=lambda x: x["name"].lower()),
                 "showing": any(v[0] == s.token for v in self.shows.values()),
                 "sizes": [], "is_default": False, "version": VERSION}
@@ -772,6 +799,14 @@ class Studio:
                     elif not own and not on:
                         await self._apply(ce, ce._last or ce._shown())
 
+    def treset(self, s: Session) -> None:
+        """0.9.8 Reset to original: the draft takes the look the template ships with (Save keeps it)."""
+        self._editable(s)
+        name = self.mgr.starter_name(s.tdraft.get("id"))
+        if not name or not self.mgr.edit_starters:
+            raise ValueError("Only templates that ship with the integration can be reset.")
+        s.tdraft.update(self.mgr.starter_looks[name])
+
     def tundo(self, s: Session, f: str) -> None:
         self._editable(s)
         tid = s.tdraft.get("id")
@@ -791,8 +826,8 @@ class Studio:
         mgr = self.mgr
         tid = s.tdraft.get("id")
         new = as_new or tid not in mgr.templates
-        if not new and self.starter(tid):
-            raise ValueError("Starter templates are protected: use Save as new… to keep your changes.")
+        if not new and self.protected(tid):
+            raise ValueError("Default message templates are protected (Configure › Message templates): use Save as new… to keep your changes.")
         look = {f: s.tdraft.get(f) for f in LOOK_FIELDS}
         tok = STUDIO.set(None)
         try:
@@ -813,7 +848,7 @@ class Studio:
         if tid not in self.mgr.templates:
             raise ValueError("Save the template first.")
         if self.starter(tid):
-            raise ValueError("Starter templates are protected: use Save as new… for your own copy.")
+            raise ValueError("Templates that ship with the integration keep their names: use Save as new… for your own copy.")
         tok = STUDIO.set(None)
         try:
             old, new = self.mgr.rename_template(tid, name)
@@ -828,7 +863,7 @@ class Studio:
         if tid not in self.mgr.templates:
             raise ValueError("This template isn't saved.")
         if self.starter(tid):
-            raise ValueError("Starter templates are protected.")
+            raise ValueError("Templates that ship with the integration can't be deleted (Reset to original puts back their look).")
         tok = STUDIO.set(None)
         try:
             kept = self.mgr.delete_template_keep_look(tid)
@@ -917,7 +952,7 @@ async def api(hass: HomeAssistant, user, msg: dict) -> dict:
                     h := st.holder(k)) and h.user_id != user.id else None)} for k in mgr.screen_keys()],
                 "templates": mgr.template_names(), "version": VERSION}
     if cmd == "tstart":
-        return {"templates": sorted(({"id": k, "name": t["name"], "starter": st.starter(k)}
+        return {"templates": sorted(({"id": k, "name": t["name"], "starter": st.protected(k), "shipped": st.starter(k)}
                                      for k, t in mgr.templates.items()), key=lambda x: x["name"].lower())}
     if cmd == "topen":
         tid = msg.get("key") or None
@@ -999,6 +1034,8 @@ async def _tapi(st: Studio, s: Session, cmd: str, msg: dict) -> dict:
         st.tdiscard(s)
     elif cmd == "save":
         out["saved"] = st.tsave(s, msg.get("name"), bool(msg.get("on")))
+    elif cmd == "reset_original":
+        st.treset(s)
     elif cmd == "rename":
         out["renamed"] = list(st.trename(s, msg.get("name", "")))
     elif cmd == "delete":

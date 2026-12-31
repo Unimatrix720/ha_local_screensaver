@@ -131,7 +131,8 @@
           "template_remove": "Remove templates",
           "template_export": "Export a template",
           "template_export_all": "Export all templates",
-          "template_import": "Import templates"
+          "template_import": "Import templates",
+          "template_options": "Edit default message templates"
         }
       },
       "template_pick": {
@@ -284,6 +285,13 @@
           "manager_password_again": "Screensaver Manager password again",
           "local_only": "Home network only (can't sign in from outside)",
           "remove_confirm": "Delete the logins I turned off"
+        }
+      },
+      "template_options": {
+        "title": "Edit default message templates",
+        "description": "The message templates that ship with the integration (Event - Wedding, Holiday - Halloween…). On: they can be changed and saved like your own, show an edited tag once changed, and Reset to original puts back the shipped look. A template you haven't changed takes a newer shipped look by itself when the integration updates. Off: they're protected; Save as new… keeps a changed copy as your own.",
+        "data": {
+          "edit_starter_templates": "Edit default message templates"
         }
       }
     },

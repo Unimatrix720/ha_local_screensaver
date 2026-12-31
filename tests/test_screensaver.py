@@ -1319,7 +1319,7 @@ async def test_diagnostics_have_no_secrets(hass, media, hass_client_no_auth):
     text = str(diag)
     rec = entry.runtime_data.tablets["lobby_door"]
     assert rec["hash"] not in text and rec["cookie"] not in text
-    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.9.7"
+    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.9.8"
 
 
 # ---------------------------------------------------------------- 0.4.6 ----------------------------------------------------------------
@@ -1725,7 +1725,7 @@ async def test_templates_configure_wizard(hass, media, hass_client_no_auth):
     assert "templates" in flow["menu_options"]
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "templates"})
     assert flow["menu_options"] == ["template_add", "template_pick", "template_remove", "template_export",
-                                    "template_export_all", "template_import"]                # the starter templates
+                                    "template_export_all", "template_import", "template_options"]   # the starter templates
     starters = set(mgr.templates)
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "template_add"})
     assert flow["step_id"] == "template_look"

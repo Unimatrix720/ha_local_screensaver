@@ -12,6 +12,7 @@ from homeassistant.helpers import selector
 
 from .const import (
     OPT_DASHBOARD_PAIRING,
+    OPT_EDIT_STARTERS,
     ACCESS_OPEN,
     ACCESS_PAIRING,
     CACHE_FOLDER,
@@ -119,6 +120,7 @@ class ScreensaverOptionsFlow(OptionsFlow):
             OPT_PHOTO_LIBRARY: self.config_entry.options.get(OPT_PHOTO_LIBRARY, DEFAULT_FOLDER),
             OPT_ALARM_ICONS: {k: dict(v) for k, v in self.config_entry.options.get(OPT_ALARM_ICONS, {}).items()},
             OPT_DASHBOARD_PAIRING: bool(self.config_entry.options.get(OPT_DASHBOARD_PAIRING)),
+            OPT_EDIT_STARTERS: bool(self.config_entry.options.get(OPT_EDIT_STARTERS, True)),
         }
 
     def _mgr(self):
@@ -472,7 +474,17 @@ class ScreensaverOptionsFlow(OptionsFlow):
         mgr = self._mgr()
         menu = ["template_add"] + (["template_pick", "template_remove"] if mgr and mgr.templates else [])
         menu += (["template_export", "template_export_all"] if mgr and mgr.templates else []) + ["template_import"]
+        menu.append("template_options")
         return self.async_show_menu(step_id="templates", menu_options=menu)
+
+    async def async_step_template_options(self, user_input=None) -> ConfigFlowResult:
+        """0.9.8: Edit default message templates (the ones that ship with the integration), on by default."""
+        opts = self._opts()
+        if user_input is not None:
+            opts[OPT_EDIT_STARTERS] = bool(user_input.get(OPT_EDIT_STARTERS))
+            return self.async_create_entry(data=opts)
+        return self.async_show_form(step_id="template_options", data_schema=vol.Schema({
+            vol.Required(OPT_EDIT_STARTERS, default=opts[OPT_EDIT_STARTERS]): selector.BooleanSelector()}))
 
     async def async_step_template_add(self, user_input=None) -> ConfigFlowResult:
         mgr = self._mgr()

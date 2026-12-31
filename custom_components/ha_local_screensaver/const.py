@@ -1,7 +1,7 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.9.7"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.9.8"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
 PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text", "time", "datetime", "light",
              "image"]
@@ -329,6 +329,7 @@ EXPORT_SKIP = ("photo_folder", "message_calendar", "calendars_on", "message_text
 SAMPLE_COUNT = 3               # sample messages the Screensaver Editor's previews rotate through
 NEW_NAME_MAX = 40
 UPLOAD_KINDS = ("logo", "header", "footer", "photo")
+OPT_EDIT_STARTERS = "edit_starter_templates"   # 0.9.8 Configure > Message templates: the shipped templates can be changed (on)
 OPT_DASHBOARD_PAIRING = "dashboard_pairing"   # Configure > Access: tablets can be paired on the Screensaver Editor
 PAIR_FAIL_MAX = 5              # wrong codes on the dashboard before pairing there pauses
 PAIR_FAIL_PAUSE = 300          # seconds it pauses

@@ -280,6 +280,8 @@ An admin-only page in Home Assistant's sidebar (**Screensaver Studio**, `/screen
 - **Fonts** (0.9.3): Title font and Content font show the font itself; Choose… shows every font drawn with your message's title.
 - **Card layout:** dropping something from *Not on the screen* or a corner onto a card slot moves that card and the ones below down one (0.9.3); with all five full, the last one goes off the screen. Card onto card swaps.
 - Template badges ("from Event - Wedding") open Message › How it looks.
+- **Message view** (0.9.8): a Screen / Message switch above the preview; the message board full size, edited like a template (click its parts), with What it says, Shows as and the template it comes from.
+- **Default message templates** (0.9.8): the templates that ship with the integration can be changed unless Configure › Message templates › Edit default message templates is off; Reset to original puts back the shipped look.
 - **Phones and tablets** (0.9.6): under ~600 px wide the preview is on top and settings slide up from the bottom; 600–1100 px shows two columns; Save is in a bar at the bottom. On a touchscreen, Card layout is tap a card, then tap where it goes.
 - **Templates tab** (0.9.5): a template drawn on a Message board; click a part (header, title, content, footer, background, a sample card) or a settings button on the left. Try it with your own message, Sample cards on/off. Browse, + New (copy or the Default's look), Show on a screen, Save, Save as new…, ⋯ Rename / Delete. Starter templates are protected (Save as new… only). Delete keeps the look on the screensavers that used it.
 - **Save** / **Discard** / **Show on a screen** (its devices show your draft for 2 minutes). The message text shows right away, as on the dashboard.
