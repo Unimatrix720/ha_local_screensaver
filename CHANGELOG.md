@@ -2,6 +2,14 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.9.6
+- **Studio on phones and tablets.** The layout follows the Studio's width (in CSS pixels, so a sharp "4K" phone still counts as a phone):
+  - **Under ~600 px (phones, a Fold closed):** title, a row of tabs, the picker; the screen preview on top (stays in view while you scroll), the settings buttons under it. Tapping a button or a part of the preview slides its settings up from the bottom (✕ or swipe down to close). Show / Discard / Save are in a bar at the bottom.
+  - **~600–1100 px (a Fold open, an upright tablet):** preview and settings buttons (two per row) on the left, the settings always open on the right, the same bottom bar.
+  - **Wider:** the three columns as before.
+- **Touchscreens:** Card layout works by tap, then tap where it goes (tap another card to swap); short choices (three or fewer) are big buttons. Dragging with a mouse works as before.
+- The top bar no longer draws over the page on narrow screens.
+
 ## 0.9.5
 - **Studio: Templates tab (beta).** Edit message templates the way you edit screensavers:
   - The template is drawn on a Message board in the middle. Click the header, title, content, footer, background or a sample card to open its settings on the right; the settings buttons on the left (Background, Header, Title, Content, Footer, Card look) show what each is set to.

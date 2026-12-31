@@ -31,6 +31,10 @@ class ScreensaverStudio extends HTMLElement {
   set narrow(n) { this._narrow = n; this.toggleAttribute("narrow", !!n); }
   connectedCallback() {
     this.beat = setInterval(() => this.heartbeat(), 30000);
+    // 0.9.6: the layout follows the Studio's own width (CSS pixels): phone / two columns / three columns
+    this.ro = new ResizeObserver(() => this.layoutFor());
+    this.ro.observe(this);
+    this.toggleAttribute("touch", matchMedia("(pointer: coarse)").matches);
     this.onMsg = e => this.catalogMsg(e); window.addEventListener("message", this.onMsg);
     this.onLeave = e => { if (this.st && this.st.unsaved && this.st.can_edit) { e.preventDefault(); e.returnValue = ""; } };
     window.addEventListener("beforeunload", this.onLeave);
@@ -40,6 +44,7 @@ class ScreensaverStudio extends HTMLElement {
   disconnectedCallback() {
     clearInterval(this.beat); window.removeEventListener("resize", this.onResize); window.removeEventListener("message", this.onMsg);
     window.removeEventListener("beforeunload", this.onLeave);
+    if (this.ro) this.ro.disconnect();
     // 0.9.4: the session (your draft) stays when you go to another HA page; the lock lets others in after 3 minutes
     // without this page, and coming back picks the draft up again (the token is kept for this browser tab)
   }
@@ -119,11 +124,18 @@ class ScreensaverStudio extends HTMLElement {
     try { f.contentWindow.pollSettings && f.contentWindow.pollSettings(); } catch (e) { /* loading */ }
     clearTimeout(this.ft); this.ft = setTimeout(() => this.drawPick(), 700);
   }
+  layoutFor() {
+    const w = this.clientWidth || innerWidth, l = w < 600 ? "phone" : w < 1100 ? "two" : "wide";
+    this.style.setProperty("--hl", Math.max(0, Math.round(this.getBoundingClientRect().left)) + "px");   // HA's sidebar
+    if (this.getAttribute("layout") !== l) { this.setAttribute("layout", l); if (this.st && this.$("#right")) this.renderSide(); }
+    this.fit();
+  }
   fit() {
     const stage = this.$("#stage"), dev = this.$("#device"), f = this.$("#frame"), ov = this.$("#overlay");
     if (!stage || !this.size) return;
     const cw = Math.round(this.size.w / (this.size.dpr || 1)), ch = Math.round(this.size.h / (this.size.dpr || 1));
-    const aw = stage.clientWidth - 60, ah = stage.clientHeight - 70;
+    const narrow = this.getAttribute("layout") && this.getAttribute("layout") !== "wide";
+    const aw = stage.clientWidth - (narrow ? 20 : 60), ah = narrow ? innerHeight * 0.42 : stage.clientHeight - 70;
     const k = Math.min(aw / cw, ah / ch, 1.5);
     for (const el of [f, ov]) { el.style.width = cw + "px"; el.style.height = ch + "px"; el.style.transform = `scale(${k})`; }
     dev.style.width = Math.round(cw * k) + "px"; dev.style.height = Math.round(ch * k) + "px";
@@ -272,13 +284,14 @@ class ScreensaverStudio extends HTMLElement {
         <h1>Screensaver Studio <span class="beta">beta</span></h1>
         <nav><b data-view="edit">Screensavers</b><b data-view="templates">Templates</b><span title="Coming in a later build">Devices</span><span title="Coming in a later build">Schedules</span><b data-view="catalog">Catalog</b></nav>
         <span class="grow"></span>
-        ${st.kind === "template" ? `<select id="tpick" aria-label="Template">${st.templates.map(t => `<option value="${esc(t.id)}">${esc(t.name)}${t.starter ? " 🔒" : ""}</option>`).join("")}${st.is_new ? `<option value="" selected>New template (not saved)</option>` : ""}</select>
-        <button id="tbrowse">▦ Browse</button><button id="tnew">+ New</button><span id="unsaved"></span>
-        <button id="show">Show on a screen</button><button id="discard">Discard</button><button id="saveas">Save as new…</button><button id="save" class="primary">Save</button>
-        <span class="more"><button id="tmore" aria-label="More">⋯</button><span id="tmenu" hidden><button id="trename">Rename…</button><button id="tdelete" class="danger">Delete…</button></span></span>`
-        : `<select id="pick" aria-label="Screensaver">${this.list.map(s => `<option value="${esc(s.key)}">${esc(s.name)}${s.editing ? " (🔒 " + esc(s.editing) + ")" : ""}</option>`).join("")}</select>
-        <span id="unsaved"></span>
-        <button id="show">Show on a screen</button><button id="discard">Discard</button><button id="save" class="primary">Save</button>`}
+        ${st.kind === "template" ? `<span class="pickrow2"><select id="tpick" aria-label="Template">${st.templates.map(t => `<option value="${esc(t.id)}">${esc(t.name)}${t.starter ? " 🔒" : ""}</option>`).join("")}${st.is_new ? `<option value="" selected>New template (not saved)</option>` : ""}</select>
+        <button id="tbrowse" title="Browse templates">▦<span class="wtxt"> Browse</span></button><button id="tnew" title="New template">+<span class="wtxt"> New</span></button></span>
+        <span class="acts"><span id="unsaved"></span>
+        <button id="show">Show<span class="wtxt"> on a screen</span></button><button id="discard">Discard</button><button id="saveas">Save as<span class="wtxt"> new</span>…</button><button id="save" class="primary">Save</button>
+        <span class="more"><button id="tmore" aria-label="More">⋯</button><span id="tmenu" hidden><button id="trename">Rename…</button><button id="tdelete" class="danger">Delete…</button></span></span></span>`
+        : `<span class="pickrow2"><select id="pick" aria-label="Screensaver">${this.list.map(s => `<option value="${esc(s.key)}">${esc(s.name)}${s.editing ? " (🔒 " + esc(s.editing) + ")" : ""}</option>`).join("")}</select></span>
+        <span class="acts"><span id="unsaved"></span>
+        <button id="show">Show<span class="wtxt"> on a screen</span></button><button id="discard">Discard</button><button id="save" class="primary">Save</button></span>`}
       </header>
       <div id="lock"></div>
       <div id="body">
@@ -316,7 +329,7 @@ class ScreensaverStudio extends HTMLElement {
       this.$("#saveas").disabled = !st.can_edit;
       this.$(".more").hidden = st.starter || st.is_new;
     }
-    this.$("#show").classList.toggle("on", !!st.showing); this.$("#show").textContent = st.showing ? "Showing on its screens" : "Show on a screen";
+    this.$("#show").classList.toggle("on", !!st.showing); this.$("#show").innerHTML = st.showing ? `Showing<span class="wtxt"> on its screens</span>` : `Show<span class="wtxt"> on a screen</span>`;
     this.$("#lock").innerHTML = st.locked_by ? `<div class="lockbar">🔒 <b>${esc(st.locked_by)}</b> is editing ${esc(st.name)}. You can look, but not change it.
         <button id="take">Take over</button></div>` : st.note ? `<div class="lockbar note">${esc(st.note)}</div>`
       : st.starter ? `<div class="lockbar">🔒 <b>${esc(st.name)}</b> is a starter template: try changes, then <button id="saveas2">Save as new…</button> to keep them as your own.</div>` : "";
@@ -532,12 +545,37 @@ class ScreensaverStudio extends HTMLElement {
         window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up);
         c.classList.remove("dragging"); this.dropGhost();
         this.$$("#left .slot, #left .pool").forEach(s => s.classList.remove("over", "no"));
-        if (!moved) { const it = LABEL_TO_ITEM[item]; if (it) this.select(it, null); return; }
+        if (!moved) {
+          if (this.hasAttribute("touch")) {                          // 0.9.6: tap a card, then tap where it goes
+            if (this.picked && this.picked !== item) {               // tapped another card: that's where (swap)
+              const t = c.closest(".slot, .pool"), it = this.picked; this.pickCard(null);
+              if (t && this.fits(t, it)) await this.moveTo(it, t.dataset.slot); else this.say(`${it} can't go there.`);
+              return;
+            }
+            this.pickCard(this.picked === item ? null : item); return;
+          }
+          const it = LABEL_TO_ITEM[item]; if (it) this.select(it, null); return;
+        }
         const t = this.dropTarget(ev);
         if (t && this.fits(t, item)) await this.moveTo(item, t.dataset.slot);
         else if (t) this.say(`${item} can't go there.`);
       };
       window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
+    });
+  }
+  pickCard(item) {
+    this.picked = item;
+    this.$$("#left .card").forEach(c => c.classList.toggle("picked", c.dataset.item === item));
+    this.$$("#left .slot, #left .pool").forEach(t => t.classList.toggle("tgt", !!item && this.fits(t, item)));
+    let bar = this.$("#left .pickbar");
+    if (!item) { if (bar) bar.remove(); return; }
+    if (!bar) { bar = document.createElement("div"); bar.className = "pickbar"; const first = this.$("#left .slots") || this.$("#left .pool"); if (first) first.before(bar); }
+    bar.innerHTML = `<b>${esc(item)}</b> picked: tap where it goes · <button class="mini2" id="pickno">Cancel</button>`;
+    this.$("#pickno").onclick = () => this.pickCard(null);
+    this.$$("#left .slot, #left .pool").forEach(t => t.onclick = async ev => {
+      if (!this.picked || ev.target.closest(".card")) return;     // a tap on a card is handled by the card
+      const it = this.picked; this.pickCard(null);
+      if (this.fits(t, it)) await this.moveTo(it, t.dataset.slot); else this.say(`${it} can't go there.`);
     });
   }
   ghostLabel(item, e) { const g = document.createElement("div"); g.className = "ghost"; g.textContent = item; this.shadowRoot.appendChild(g); this.g = g; this.moveGhost(e); }
@@ -547,6 +585,7 @@ class ScreensaverStudio extends HTMLElement {
   renderSide() {
     const st = this.st, box = this.$("#right"); if (!box) return;
     const sec = this.sel && st.sections.find(s => s.id === this.sel);
+    if (!sec) this.toggleAttribute("sheet", false);
     if (!sec && st.kind === "template") {
       box.innerHTML = `<div class="intro"><h2>${esc(st.name)}</h2><p>Click the header, title, content, footer or background on the screen, or pick a setting on the left.</p>
         <p class="small">Type your own message under Try it with to see it in this template.</p></div>`;
@@ -563,7 +602,8 @@ class ScreensaverStudio extends HTMLElement {
     if (!sec.parts.some(p => p.shown && this.openParts.has(p.id)) && want) this.openParts.add(want);
     // 0.9.2: a field saves when you leave it (Tab): keep your place, what's open and the scroll while it redraws
     const ae = this.shadowRoot.activeElement, fid = ae && box.contains(ae) ? ae.id : null, scroll = box.scrollTop;
-    box.innerHTML = `<div class="ihead"><h2>${esc(sec.title)}</h2>${slot ? `<span class="small">${esc(slot.label)}</span>` : ""}
+    this.toggleAttribute("sheet", true);
+    box.innerHTML = `<div class="grab" aria-hidden="true"></div><div class="ihead"><h2>${esc(sec.title)}</h2>${slot ? `<span class="small">${esc(slot.label)}</span>` : ""}
         ${!st.is_default && st.can_edit && st.kind !== "template" ? `<button class="mini" id="resetall" title="Every setting this screensaver has changed follows the Default again (on Save)">Reset all to Default</button>` : ""}
         <button class="x" id="unsel" aria-label="Close">✕</button></div>
       ${sec.id === "screen" ? `<div class="small">General settings for ${esc(st.name)}</div>` : ""}
@@ -573,7 +613,15 @@ class ScreensaverStudio extends HTMLElement {
       ${sec.id === "alarm" ? `<p class="small">The alarm shows the panel picked in Configure, with its mode icons. Move it with Card layout or by dragging it.</p>` : ""}
       ${slot && st.can_edit && sec.id !== "clock" ? `<button class="linkbtn danger" id="takeoff">Take ${esc(sec.title)} off the screen</button>` : ""}
       ${sec.parts.map((p, i) => this.part(p, i, numbered, sec, want)).join("")}`;
-    this.$("#unsel").onclick = () => { this.sel = null; this.selEl = null; this.renderLeftActive(); this.renderSide(); this.drawPick(); };
+    const unsel = () => { this.sel = null; this.selEl = null; this.renderLeftActive(); this.renderSide(); this.drawPick(); };
+    this.$("#unsel").onclick = unsel;
+    const grab = this.$("#right .grab");        // 0.9.6 phone: swipe the panel down to close it
+    if (grab) grab.onpointerdown = e => {
+      const y0 = e.clientY, box = this.$("#right");
+      const mv = ev => { const dy = Math.max(0, ev.clientY - y0); box.style.transform = `translateY(${dy}px)`; };
+      const up = ev => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); box.style.transform = ""; if (ev.clientY - y0 > 60) unsel(); };
+      window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
+    };
     const ra = this.$("#resetall"); if (ra) ra.onclick = () => { if (confirm(`Make every setting of ${st.name} follow the Default again? (Nothing changes until Save.)`)) this.call({ cmd: "reset_all" }); };
     const to = this.$("#takeoff"); if (to) to.onclick = () => this.call({ cmd: "move", item: ITEMS[this.sel], slot: "remove" });
     const tb = this.$("#savetpl"); if (tb) tb.onclick = () => this.saveTemplate();
@@ -653,7 +701,7 @@ class ScreensaverStudio extends HTMLElement {
         shown = fol.partner ? fol.partner.replace(/\.[a-z0-9]+$/i, "") + " (matches the header)" : `No matching footer · shows ${f.value || "None"}`;
       }
       input = `<div class="pickrow"><input id="${id}" readonly value="${esc(shown)}" title="${esc(shown)}"><button data-choose="${f.field}" ${ro || lock ? "disabled" : ""}>Choose…</button></div>`;
-    } else if (f.type === "select" && f.field === "background") {
+    } else if (f.type === "select" && (f.field === "background" || (this.hasAttribute("touch") && f.options.length <= 3))) {
       input = `<div class="seg">${f.options.map(o => `<button data-seg="${f.field}" data-v="${esc(o)}" class="${o === f.value ? "on" : ""}" ${dis}>${esc(o)}</button>`).join("")}</div>`;
     } else if (f.type === "select") {
       if (f.options.length > 15) {
@@ -957,8 +1005,7 @@ details { border-top: 1px solid var(--line); padding: 6px 0; } summary { cursor:
 .scrim { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: grid; place-items: center; z-index: 60; }
 .dlg { background: var(--card); border-radius: 14px; padding: 18px 20px; max-width: 460px; display: flex; flex-direction: column; gap: 8px; }
 .dlg h2 { font-size: 18px; font-weight: 500; margin: 0; } .dlg p { color: var(--tx2); margin: 0 0 6px; }
-:host([narrow]) #body { flex-direction: column; overflow: auto; } :host([narrow]) aside { width: auto; border: 0; }
-:host([narrow]) #stage { min-height: 60vh; }
+
 
 .nb { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; margin-bottom: 5px; padding: 8px 10px; background: #222; border-radius: 10px; }
 .nb small { margin-left: auto; color: var(--tx2); font-size: 12px; } .nb.on { border-color: var(--acc); background: #1f3550; } .nb.off span { opacity: .6; }
@@ -973,6 +1020,45 @@ summary .n { display: inline-grid; place-items: center; width: 20px; height: 20p
 button.b { cursor: pointer; border: 0; font: inherit; font-size: 10px; } .rs { font-size: 11px; padding: 1px 6px; border-radius: 6px; }
 .hov.bad { outline: 3px solid #e57373; background: rgba(229,115,115,.15); } .hov.bad span { background: #c62828; }
 .pick.whole { outline-offset: -4px; } .pick.whole span { top: 8px; left: 8px; }
+/* 0.9.6: phone (under 600 px) and two columns (600–1100 px); widths are the Studio's own, in CSS pixels */
+.pickrow2 { display: contents; } .acts { display: contents; }
+:host([layout=phone]) #root, :host([layout=two]) #root { padding-bottom: 62px; box-sizing: border-box; }
+:host([layout=phone]) header, :host([layout=two]) header { height: auto; padding: 6px 12px 10px; gap: 8px; }
+:host([layout=phone]) header .grow, :host([layout=two]) header .grow { display: none; }
+:host([layout=phone]) nav, :host([layout=two]) nav { order: 2; width: 100%; overflow-x: auto; scrollbar-width: none; }
+:host([layout=phone]) nav b, :host([layout=phone]) nav span, :host([layout=two]) nav b, :host([layout=two]) nav span { border: 1px solid var(--line); border-radius: 16px; white-space: nowrap; flex: none; }
+:host([layout=phone]) .pickrow2, :host([layout=two]) .pickrow2 { order: 3; display: flex; gap: 6px; width: 100%; }
+:host([layout=phone]) .pickrow2 select, :host([layout=two]) .pickrow2 select { flex: 1; min-width: 0; }
+:host([layout=phone]) .acts, :host([layout=two]) .acts { position: fixed; left: var(--hl, 0); right: 0; bottom: 0; z-index: 40; display: flex; align-items: center; gap: 8px;
+  padding: 10px 12px; background: var(--app-header-background-color, var(--card)); border-top: 1px solid var(--line); }
+:host([layout=phone]) #unsaved, :host([layout=two]) #unsaved { flex: 1; }
+:host([layout=phone]) .wtxt { display: none; }
+:host([layout=phone]) .acts { gap: 6px; padding: 10px 8px; } :host([layout=phone]) .acts button { white-space: nowrap; padding: 7px 10px; flex: none; }
+:host([layout=phone]) #unsaved { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; }
+:host([layout=phone]) #tmenu, :host([layout=two]) #tmenu { top: auto; bottom: 44px; }
+:host([layout=phone]) #msg, :host([layout=two]) #msg { bottom: 74px; max-width: 90vw; }
+:host([layout=phone]) #body { display: flex; flex-direction: column; overflow: auto; }
+:host([layout=phone]) #stage { order: 0; flex: none; } :host([layout=phone]) #left { order: 1; flex: none; }
+:host([layout=phone]) #stage { position: sticky; top: 0; z-index: 3; padding: 8px 10px; gap: 6px; }
+:host([layout=phone]) #sizes { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; width: 100%; scrollbar-width: none; }
+:host([layout=phone]) #sizes .chip { flex: none; } :host([layout=phone]) .hint { display: none; }
+:host([layout=phone]) #device, :host([layout=two]) #device { box-shadow: 0 0 0 4px #000, 0 0 0 5px #2b2b2b; border-radius: 10px; }
+:host([layout=phone]) #left { width: auto; border: 0; padding: 10px 12px 20px; overflow: visible; }
+:host([layout=phone]) .nb { padding: 12px; font-size: 15px; }
+:host([layout=phone]) #right { position: fixed; left: var(--hl, 0); right: 0; bottom: 62px; width: auto; max-height: 58vh; z-index: 30; border: 0;
+  border-radius: 16px 16px 0 0; box-shadow: 0 -8px 24px rgba(0,0,0,.5); transform: translateY(calc(100% + 70px)); transition: transform .2s; }
+:host([layout=phone][sheet]) #right { transform: none; }
+.grab { display: none; } :host([layout=phone]) .grab { display: block; width: 42px; height: 5px; border-radius: 3px; background: #666; margin: 0 auto 8px; padding: 6px 0; background-clip: content-box; touch-action: none; cursor: grab; }
+:host([layout=two]) #body { display: grid; grid-template-columns: minmax(0, 58fr) minmax(0, 42fr); grid-template-rows: auto minmax(0, 1fr); }
+:host([layout=two]) #stage { grid-area: 1 / 1; padding: 8px 10px; } :host([layout=two]) .hint { display: none; }
+:host([layout=two]) #left { grid-area: 2 / 1; width: auto; border-right: 1px solid var(--line); display: grid; grid-template-columns: 1fr 1fr; gap: 0 6px; align-content: start; }
+:host([layout=two]) #left > :not(.nb) { grid-column: 1 / -1; } :host([layout=two]) #left .sep { display: none; }
+:host([layout=two]) #right { grid-area: 1 / 2 / 3 / 3; width: auto; }
+:host([layout=phone]) .pk, :host([layout=phone]) .scrim > .pk { width: 100vw; height: 100vh; border-radius: 0; }
+:host([layout=phone]) .pkg { grid-template-columns: 1fr 1fr; } :host([layout=phone]) .pkg.fonts { grid-template-columns: 1fr; }
+:host([touch]) .card { padding: 7px 11px; font-size: 14px; } :host([touch]) .slot { min-height: 44px; }
+.card.picked { outline: 2px solid #ffb74d; background: #3a2a12; } .slot.tgt, .pool.tgt { border-color: var(--acc); border-style: dashed; background: rgba(3,169,244,.12); }
+.pickbar { background: #3a2a12; color: #ffe2b0; border-radius: 9px; padding: 8px 10px; margin-bottom: 8px; font-size: 13px; }
 /* 0.9.5 */
 .more { position: relative; } #tmenu { position: absolute; right: 0; top: 40px; z-index: 30; display: flex; flex-direction: column; gap: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 6px; min-width: 140px; }
 #tmenu[hidden] { display: none; } #tmenu .danger, .dangerbtn { color: #ef9a9a; } .dangerbtn { background: #c62828; color: #fff; border-color: #c62828; }
