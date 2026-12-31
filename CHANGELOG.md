@@ -2,6 +2,17 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.9.4
+Fixes from the 0.9.3 audit (see the audit notes): no new features.
+- **Studio: Change the template keeps every change.** Picking a value that matched the screensaver's own (e.g. Align Center when the template said Right) was dropped; it now goes to the template.
+- **Studio: leaving the page keeps your draft.** Going to another Home Assistant page no longer throws away unsaved changes; coming back picks them up. (Your lock still lets others in after 3 minutes away.) Closing the browser tab with unsaved changes asks first.
+- **Studio: quick changes aren't lost.** A change made while the last one was still saving used to be ignored; changes now go one after another.
+- **Studio: Reset all to Default** also ends "modified for …" (no Back to the template left behind).
+- **Studio: smaller replies:** each change sends about 18 KB back instead of 54 KB (the header and footer lists are only sent to Choose…).
+- **Footer switches:** each screensaver's and the Default's own Footer matches header / Footer color same as header start off (turned off once on upgrade); the dashboard and Studio use the Screensaver Editor's and Message Templates'. Turn one back on in Settings › Entities if an automation needs it.
+- The Studio's screensaver list updates by itself (new or renamed screensavers show without a reload); the font list is added to the page once; the Choose… popup lets go of its pictures when it closes.
+- A screensaver export no longer carries the internal "modified from" template ID.
+
 ## 0.9.3
 - **Studio: font picker.** Title font and Content font show the font itself, with **Choose…**: every font drawn with your message's title (title font in bold, as on the screen). Tap to select, **Use** next to Cancel.
 - **Studio: How it looks order:** Template, then Card look, Board background, Text, Header, Footer.

@@ -18,6 +18,7 @@ SHOW = [
     ("clock_date", "Clock date", "mdi:calendar-today"),
     ("message_card_always", "Message card always", "mdi:card-text-outline"),
 ]
+FOLLOW_FIELDS = ("footer_color_follow", "footer_file_follow")
 # 0.9.2: footer follows the header (screensavers, the editor and Message Templates)
 FOLLOW = [
     ("footer_color_follow", "Message image 2 footer color same as header", "mdi:palette-swatch-outline"),
@@ -72,6 +73,11 @@ class NightlyRescanSwitch(ScreensaverEntity, SwitchEntity):
 
 class ShowSwitch(ScreensaverEntity, SwitchEntity):
     _attr_entity_category = EntityCategory.CONFIG
+
+    @property
+    def entity_registry_enabled_default(self) -> bool:
+        """0.9.4: each screensaver's own footer switches start off (the editor's and Message Templates' are used)."""
+        return self.field not in FOLLOW_FIELDS or self.key in (EDITOR_KEY, TEMPLATES_KEY)
 
     def __init__(self, mgr, key, field, name, icon) -> None:
         super().__init__(mgr, key, field, name)

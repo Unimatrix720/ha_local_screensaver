@@ -237,6 +237,7 @@ class Studio:
             d["value"] = v.isoformat() if isinstance(v, datetime) else None
         if f in ("header_file", "footer_file", "logo_source", "message_template"):
             d["pick"] = True                       # 0.9.2: a name and Choose… (the catalog popup)
+            d.pop("options", None)                 # 0.9.4: Choose… gets its own list (580 names each, every reply)
             d["file"] = self.mgr.get(EDITOR_KEY, "logo_file" if f == "logo_source" else f) or ""
         d["own"] = f in own
         d["changed"] = f in s.edits or f in s.resets or f in s.tpl_edits
@@ -334,8 +335,13 @@ class Studio:
     # ---------------- changes ----------------
     async def _apply(self, e, value) -> None:
         dom = e.entity_id.split(".")[0]
-        quiet = e.__dict__.get("async_write_ha_state")
-        e.async_write_ha_state = lambda: None          # the dashboard's editor entity doesn't show the session's draft
+        # the dashboard's editor entity doesn't show the session's draft: its state writes are skipped meanwhile
+        # (0.9.4: counted, so two changes to one entity at once can't leave it switched off)
+        n = e.__dict__.get("_studio_quiet", 0)
+        if n == 0:
+            e.__dict__["_studio_saved"] = e.__dict__.get("async_write_ha_state")
+            e.async_write_ha_state = lambda: None
+        e._studio_quiet = n + 1
         try:
             if dom == "select":
                 await e.async_select_option(str(value))
@@ -357,10 +363,13 @@ class Studio:
             else:
                 raise ValueError(f"Can't change {e.field}")
         finally:
-            if quiet is None:
-                e.__dict__.pop("async_write_ha_state", None)
-            else:
-                e.async_write_ha_state = quiet
+            e._studio_quiet -= 1
+            if e._studio_quiet == 0:
+                saved = e.__dict__.pop("_studio_saved", None)
+                if saved is None:
+                    e.__dict__.pop("async_write_ha_state", None)
+                else:
+                    e.async_write_ha_state = saved
 
     async def set(self, s: Session, f: str, value, target: str | None = None) -> None:
         """Change one setting in the session's draft. A look setting of a screensaver with a message template:
@@ -415,11 +424,15 @@ class Studio:
                     raise ValueError("template_choice")
                 before = dict(s.edits)
                 await self._apply(e, value)
+                # 0.9.4: the new value, also when it equals the screensaver's own saved one (the draft drops those)
+                new = s.edits[f] if f in s.edits else mgr.effective(s.key).get(f)
                 for k in list(s.edits):
-                    if k in LOOK_FIELDS and s.edits.get(k) != before.get(k):
-                        s.tpl_id = tid
+                    if k in LOOK_FIELDS and k != f and s.edits.get(k) != before.get(k):
                         s.tpl_edits[k] = s.edits.pop(k)       # goes to the template on Save
-                if before.get(f) is not None and f not in s.edits:
+                s.tpl_id = tid
+                s.tpl_edits[f] = new
+                s.edits.pop(f, None)
+                if f in before:
                     s.edits[f] = before[f]
                 return
             await self._apply(e, value)
@@ -500,6 +513,11 @@ class Studio:
         fields = [f for f in self.mgr.shown_overrides(s.key) if f not in NO_RESET_BUTTON]
         for f in fields:
             self.reset(s, f)
+        if "message_template_base" in self.mgr.overrides(s.key) or "message_template_base" in s.edits:
+            self.reset(s, "message_template_base")     # 0.9.4: no "modified from" left behind
+            with self.use(s):
+                self.mgr._editor_set("message_template_base", "")
+        s.tpl_mode = False
         return len(fields)
 
     async def move(self, s: Session, item: str, to_slot: str) -> str | None:

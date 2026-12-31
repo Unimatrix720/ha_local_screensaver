@@ -1,7 +1,7 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.9.3"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.9.4"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
 PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text", "time", "datetime", "light",
              "image"]
@@ -322,7 +322,8 @@ MESSAGE_CARD = ["List", "Rotate"]   # Rotate: a small Message board in the card,
 EDITOR_KEY = "@editor"         # device key of the Screensaver Editor (can't clash with a screensaver's slug)
 LIVE_FIELDS = ("message_text", "message_content", "message_ends")   # the quick message: changes right away, no Save
 # Settings a screensaver file leaves out: they only mean something on one install (or are the message itself)
-EXPORT_SKIP = ("photo_folder", "message_calendar", "calendars_on", "message_text", "message_content", "message_ends")
+EXPORT_SKIP = ("photo_folder", "message_calendar", "calendars_on", "message_text", "message_content", "message_ends",
+               "message_template_base")   # 0.9.4: an ID that only means something on this install
 
 # 0.5.7
 SAMPLE_COUNT = 3               # sample messages the Screensaver Editor's previews rotate through

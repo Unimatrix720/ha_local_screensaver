@@ -27,6 +27,18 @@ RESET_SCHEMA = vol.Schema({
 })
 
 
+def _follow_094(mgr, ent_reg, entry) -> None:
+    """0.9.4, once: turn off each screensaver's and the Default's own Footer matches header / Footer color same as
+    header switches (the dashboard and the Studio use the Screensaver Editor's and Message Templates')."""
+    keep = {f"{k}_{f}" for k in (EDITOR_KEY, TEMPLATES_KEY) for f in ("footer_color_follow", "footer_file_follow")}
+    for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
+        if (e.domain == "switch" and e.unique_id.endswith(("_footer_color_follow", "_footer_file_follow"))
+                and e.unique_id not in keep and e.disabled_by is None):
+            ent_reg.async_update_entity(e.entity_id, disabled_by=er.RegistryEntryDisabler.INTEGRATION)
+    mgr.follow_094 = True
+    mgr._save()
+
+
 def _pickers_085(mgr, ent_reg, entry) -> None:
     """0.8.5, once: turn off each screensaver's and the Default's own Message image 1 header / 2 footer pickers (the
     dashboard uses the Screensaver Editor's and Message Templates'). Ones turned back on later stay on."""
@@ -77,6 +89,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     if not mgr.pickers_085:
         _pickers_085(mgr, ent_reg, entry)
+    if not mgr.follow_094:
+        _follow_094(mgr, ent_reg, entry)
 
     from . import studio  # noqa: PLC0415
     await studio.async_setup(hass, mgr)          # 0.9.0 Screensaver Studio (beta, admins only)

@@ -31,7 +31,7 @@ async def test_090_sessions_are_separate_and_saved(hass, media):
     b = await api(hass, B, cmd="open", key="hall")
     assert a["can_edit"] and b["can_edit"] and a["token"] != b["token"]
     groups = {p["id"]: {f["field"]: f for f in p["fields"] if "field" in f} for sec in a["sections"] for p in sec["parts"]}
-    assert groups["clock"]["clock_size"]["type"] == "number" and "Wildlife - Elk header" in groups["look"]["header_file"]["options"]
+    assert groups["clock"]["clock_size"]["type"] == "number" and groups["look"]["header_file"]["pick"]
     # each draft is its own: Lobby's clock size, Hall's card side
     a = await api(hass, A, cmd="set", token=a["token"], field="clock_size", value=19)
     b = await api(hass, B, cmd="set", token=b["token"], field="card_side", value="Left")

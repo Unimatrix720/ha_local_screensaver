@@ -474,6 +474,7 @@ class ScreensaverManager:
                 self.offline[k] = OFFLINE_DEFAULT
         self.seen_once = set(data.get("seen_once", []))
         self.pickers_085 = bool(data.get("pickers_085"))     # 0.8.5: per-screensaver image pickers turned off once
+        self.follow_094 = bool(data.get("follow_094"))       # 0.9.4: per-screensaver footer switches turned off once
         if not data.get("colorbg_091"):
             self._migrate_color_bg()
         self._sync_calendars()
@@ -1125,7 +1126,8 @@ class ScreensaverManager:
                 "starter_copied": self.starter_copied, "starter_templates": self.starter_templates,
                 "samples": self.samples, "preview_cards": self.preview_cards,
                 "dash": self.dash, "online": self.online, "trash": self.trash, "accounts": self.accounts,
-                "ids": 0 if self.ids_080 else 80, "pickers_085": True, "colorbg_091": True, **schedules.save_data(self), **upkeep.save_data(self)}
+                "ids": 0 if self.ids_080 else 80, "pickers_085": True, "colorbg_091": True,
+                "follow_094": True, **schedules.save_data(self), **upkeep.save_data(self)}
 
     def _migrate_alarm_setting(self) -> str | None:
         """0.3.0 kept an 'alarm_entity' per device. 0.3.1 has one panel in Configure plus a Show alarm switch.

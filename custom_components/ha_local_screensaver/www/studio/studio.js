@@ -29,11 +29,16 @@ class ScreensaverStudio extends HTMLElement {
   connectedCallback() {
     this.beat = setInterval(() => this.heartbeat(), 30000);
     this.onMsg = e => this.catalogMsg(e); window.addEventListener("message", this.onMsg);
+    this.onLeave = e => { if (this.st && this.st.unsaved && this.st.can_edit) { e.preventDefault(); e.returnValue = ""; } };
+    window.addEventListener("beforeunload", this.onLeave);
+    if (this._hass && this.st) this.heartbeat();      // back on the page: the same draft (0.9.4)
     this.onResize = () => this.fit(); window.addEventListener("resize", this.onResize);
   }
   disconnectedCallback() {
     clearInterval(this.beat); window.removeEventListener("resize", this.onResize); window.removeEventListener("message", this.onMsg);
-    if (this.token) this.ws({ cmd: "close" }).catch(() => {});
+    window.removeEventListener("beforeunload", this.onLeave);
+    // 0.9.4: the session (your draft) stays when you go to another HA page; the lock lets others in after 3 minutes
+    // without this page, and coming back picks the draft up again (the token is kept for this browser tab)
   }
   ws(m) { return this._hass.callWS(Object.assign({ type: "ha_local_screensaver/studio" }, this.token ? { token: this.token } : {}, m)); }
 
@@ -54,8 +59,14 @@ class ScreensaverStudio extends HTMLElement {
     this.token = st.token; sessionStorage.setItem("hals_studio_token", st.token); sessionStorage.setItem("hals_studio_key", key);
     this.sel = null; this.size = null; this.apply(st, true);
   }
-  async call(m, quiet) {
-    if (this.busy && !quiet) return;
+  /* 0.9.4: changes go one after another (a quick second change waits for the first instead of being dropped) */
+  call(m) {
+    const run = () => this.send(m);
+    const p = (this.q || Promise.resolve()).then(run, run);
+    this.q = p.catch(() => {});
+    return p;
+  }
+  async send(m) {
     this.busy = true;
     try { const st = await this.ws(m); this.apply(st); return st; }
     catch (e) {
@@ -71,6 +82,14 @@ class ScreensaverStudio extends HTMLElement {
     this.render(fresh || keyChanged);
     this.refreshFrame();
   }
+  async refreshList() {                                // 0.9.4: screensavers added or renamed since the Studio opened
+    try {
+      const r = await this.ws({ cmd: "start" }); this.list = r.screensavers;
+      const sel = this.$("#pick"); if (!sel || this.shadowRoot.activeElement === sel) return;   // not while it's open
+      const html = this.list.map(s => `<option value="${esc(s.key)}">${esc(s.name)}${s.editing ? " (🔒 " + esc(s.editing) + ")" : ""}</option>`).join("");
+      if (sel.innerHTML !== html) { sel.innerHTML = html; sel.value = this.st.key; }
+    } catch (e) { /* keep the old list */ }
+  }
   devSize(d) { return { label: `${d.name}`, w: d.width, h: d.height, dpr: d.dpr || 1 }; }
   async heartbeat() {
     if (!this.token || document.hidden) return;
@@ -79,6 +98,7 @@ class ScreensaverStudio extends HTMLElement {
       if (r.can_edit !== this.st.can_edit || r.locked_by !== this.st.locked_by || r.note !== this.st.note) {
         const st = await this.ws({ cmd: "state" }); this.apply(st);
       }
+      this.refreshList();
     } catch (e) { if (e.code === "expired") this.load(this.st.key).catch(() => {}); }
   }
   say(t) { this.msg = t; const m = this.$("#msg"); if (m) { m.textContent = t; m.hidden = !t; clearTimeout(this.mt); if (t) this.mt = setTimeout(() => { m.hidden = true; }, 9000); } }
@@ -548,7 +568,9 @@ class ScreensaverStudio extends HTMLElement {
     const tok = encodeURIComponent(this.st.token), css = this.st.fonts.filter(f => f.file).map(f =>
       `@font-face{font-family:"hals-${f.file}";src:url("/ha_local_screensaver/fonts/${f.file}.woff2?editor=${tok}") format("woff2");font-weight:400;font-display:swap}` +
       (f.bold ? `@font-face{font-family:"hals-${f.file}";src:url("/ha_local_screensaver/fonts/${f.file}-700.woff2?editor=${tok}") format("woff2");font-weight:700;font-display:swap}` : "")).join("");
-    const el = document.createElement("style"); el.id = "hals-fonts"; el.textContent = css; document.head.appendChild(el);
+    let el = document.getElementById("hals-fonts");
+    if (!el) { el = document.createElement("style"); el.id = "hals-fonts"; document.head.appendChild(el); }
+    el.textContent = css;                                     // 0.9.4: one style, whatever the times the Studio opens
   }
   fontFamily(name) { const f = (this.st.fonts || []).find(x => x.name === name); return f && f.file ? `"hals-${f.file}", sans-serif` : "inherit"; }
   /* ---------------- 0.9.2 Choose…: a small catalog to search, look at full size and pick from ---------------- */
@@ -604,7 +626,7 @@ class ScreensaverStudio extends HTMLElement {
       <div class="pkg ${kind === "template" ? "tpls" : kind === "font" ? "fonts" : ""}" id="pkg"></div>
       <div class="pkf"><span id="pksel" class="small"></span><span class="grow"></span><button id="pkno">Cancel</button><button class="primary" id="pkuse">Use</button></div>
     </div></div>`;
-    const close = () => { box.innerHTML = ""; this.pk = null; document.removeEventListener("keydown", this.pkKey); };
+    const close = () => { box.innerHTML = ""; this.pk = null; document.removeEventListener("keydown", this.pkKey); if (this.io) { this.io.disconnect(); this.io = null; } };
     const use = async () => {
       const v = pk.sel; close();
       if (v === pk.cur) return;
@@ -710,7 +732,7 @@ class ScreensaverStudio extends HTMLElement {
     const box = this.$("#modal");
     box.innerHTML = this.lookDialog("This look comes from a template");
     return new Promise(res => {
-      const done = async target => { box.innerHTML = ""; if (target) { this.busy = false; res(await this.call({ ...m, target })); } else { this.renderSide(); res(null); } };
+      const done = async target => { box.innerHTML = ""; if (target) res(await this.send({ ...m, target })); else { this.renderSide(); res(null); } };
       this.$("#c_tpl").onclick = () => done("template"); this.$("#c_own").onclick = () => done("own"); this.$("#c_no").onclick = () => done(null);
     });
   }
