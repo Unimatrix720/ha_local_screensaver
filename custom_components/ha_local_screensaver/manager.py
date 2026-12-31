@@ -39,6 +39,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from . import accounts, layout, schedules, transfer, upkeep
+from .studio_ctx import STUDIO
 from .const import DASH_KEY, DASH_OFF, DASH_SWITCHES, MANAGE_KEY
 from .const import (
     ACCESS_OPEN,
@@ -281,8 +282,10 @@ class ScreensaverManager:
         self.exports: dict[str, dict] = {}           # Configure export download links: {token: {"data", "until"}}
         self.rename_ids_051 = False
         # Screensaver Editor (0.5.6): the screensaver it edits and the changes not saved yet (only what differs)
-        self.ed_key = DEFAULT_KEY
-        self.ed_edits: dict = {}
+        self._ed_key = DEFAULT_KEY
+        self._ed_edits: dict = {}
+        self.studio = None                           # 0.9.0 Screensaver Studio (studio.Studio), set up in __init__
+        self.screen_sizes: dict[str, dict] = {}      # 0.9.0: viewer -> {"w", "h", "dpr"} as each page reports it
         # ed_note (a property): e.g. unsaved changes thrown away by picking another screensaver; kept in hass.data so
         # 0.8.4's "Renamed X to Y" survives the reloads a rename makes
         self.ed_token = secrets.token_urlsafe(12)    # Screensaver preview link (changes when HA restarts)
@@ -329,11 +332,41 @@ class ScreensaverManager:
 
     @property
     def ed_note(self) -> str:
+        if s := STUDIO.get():
+            return s.note
         return self.hass.data.get(DOMAIN, {}).get("ed_note", "")
 
     @ed_note.setter
     def ed_note(self, value: str) -> None:
+        if s := STUDIO.get():
+            s.note = value
+            return
         self.hass.data.setdefault(DOMAIN, {})["ed_note"] = value
+
+    # 0.9.0: inside a Screensaver Studio session, the editor's screensaver and draft are the session's own
+    @property
+    def ed_key(self) -> str:
+        s = STUDIO.get()
+        return s.key if s else self._ed_key
+
+    @ed_key.setter
+    def ed_key(self, value: str) -> None:
+        if s := STUDIO.get():
+            s.key = value
+        else:
+            self._ed_key = value
+
+    @property
+    def ed_edits(self) -> dict:
+        s = STUDIO.get()
+        return s.edits if s else self._ed_edits
+
+    @ed_edits.setter
+    def ed_edits(self, value: dict) -> None:
+        if s := STUDIO.get():
+            s.edits = value
+        else:
+            self._ed_edits = value
 
     # ---------------- setup ----------------
     @property
@@ -902,6 +935,8 @@ class ScreensaverManager:
 
     @callback
     def _notify(self, key: str) -> None:
+        if key == EDITOR_KEY and STUDIO.get():
+            return              # a Studio session's draft: the dashboard's editor entities don't show it
         for cb in list(self._listeners.get(key, [])):
             cb()
         if key != MANAGE_KEY:                           # the Management device shows install-wide state
@@ -1397,6 +1432,52 @@ class ScreensaverManager:
         if changed:
             self._notify(viewer)
 
+    # ---------------- 0.9.0: screen sizes (for the Studio's frame) ----------------
+    @callback
+    def note_screen(self, viewer: str | None, css_w, css_h, dpr) -> None:
+        """A screensaver page's screen size (its CSS size and pixel ratio), sent with its check-in. Kept in memory;
+        a paired device's is saved with it when it changes."""
+        try:
+            css_w, css_h, dpr = int(float(css_w)), int(float(css_h)), round(float(dpr), 2)
+        except (TypeError, ValueError):
+            return
+        if not viewer or not (100 <= css_w <= 10000 and 100 <= css_h <= 10000 and 0.5 <= dpr <= 6):
+            return
+        info = {"w": round(css_w * dpr), "h": round(css_h * dpr), "dpr": dpr}
+        if self.screen_sizes.get(viewer) == info:
+            return
+        self.screen_sizes[viewer] = info
+        if viewer.startswith(TABLET_PREFIX) and (rec := self.tablets.get(viewer[len(TABLET_PREFIX):])) is not None:
+            if rec.get("screen") != [info["w"], info["h"], dpr]:
+                rec["screen"] = [info["w"], info["h"], dpr]
+                self._save_pairing()
+
+    def screen_size(self, viewer: str) -> tuple[int, int, float]:
+        """(width, height, pixel ratio) in real pixels: an admin's override, else what the page reported."""
+        info = self.screen_sizes.get(viewer) or {}
+        w, h, dpr = info.get("w"), info.get("h"), info.get("dpr", 1)
+        if viewer.startswith(TABLET_PREFIX):
+            rec = self.tablets.get(viewer[len(TABLET_PREFIX):]) or {}
+            if not w and rec.get("screen"):
+                w, h, dpr = rec["screen"]
+            if ov := rec.get("screen_override"):
+                w, h = ov
+        return w or 0, h or 0, dpr or 1
+
+    @callback
+    def set_screen_override(self, viewer: str, width, height) -> None:
+        """An admin's own size for a device that reports the wrong one (None clears it)."""
+        if not viewer.startswith(TABLET_PREFIX) or (rec := self.tablets.get(viewer[len(TABLET_PREFIX):])) is None:
+            raise ValueError("Sizes can be set for paired devices only.")
+        if width and height:
+            if not (100 <= int(width) <= 16000 and 100 <= int(height) <= 16000):
+                raise ValueError("Use a size between 100 and 16000 pixels.")
+            rec["screen_override"] = [int(width), int(height)]
+            self.screen_sizes.setdefault(viewer, {"w": int(width), "h": int(height), "dpr": 1})
+        else:
+            rec.pop("screen_override", None)
+        self._save_pairing()
+
     def tablet_address(self, tid: str) -> str | None:
         rec = self.tablets.get(tid) or {}
         return rec.get("address") or rec.get("ip")
@@ -1577,8 +1658,11 @@ class ScreensaverManager:
         logo as its Message header (a calendar event can pick such a template any time)."""
         looks = [*self.templates.values(), self.draft, *(self.effective(k) for k in self.screen_keys())]
         any_header = any(s.get("header_file") == LOGO_HEADER for s in looks)
-        return sorted({p for k in [*self.screen_keys(), EDITOR_KEY] if (p := self.get(k, "logo_file"))
-                       and (any_header or self.get(k, "logo_position") != NOT_SHOWN)})
+        out = {p for k in [*self.screen_keys(), EDITOR_KEY] if (p := self.get(k, "logo_file"))
+               and (any_header or self.get(k, "logo_position") != NOT_SHOWN)}
+        if self.studio:
+            out |= set(self.studio.logos())         # 0.9.0: each Studio session's draft
+        return sorted(out)
 
     def _make_logo(self, path: str, folder: str = LOGO_FOLDER) -> str | None:
         """Executor: a cached copy of the logo, bitmaps shrunk to fit 2400 x 800 px (shape and transparency kept).
@@ -1631,6 +1715,8 @@ class ScreensaverManager:
         (a calendar event can pick any), and of the editor's draft."""
         looks = [self.look(k) for k in self.screen_keys() if self.get(k, "background") == MESSAGE_BOARD]
         looks += [*self.templates.values(), self.draft, self.look(EDITOR_KEY)]
+        if self.studio:
+            looks += self.studio.looks()           # 0.9.0: each Studio session's draft
         return sorted({n for s in looks for n in (s.get("header_file"), s.get("footer_file")) if n and n != LOGO_HEADER})
 
     @callback
@@ -1696,7 +1782,10 @@ class ScreensaverManager:
 
     def template_look(self, tid: str) -> dict:
         t = self.templates.get(tid, {})
-        return {f: t.get(f, DEFAULT_SETTINGS[f]) for f in LOOK_FIELDS}
+        out = {f: t.get(f, DEFAULT_SETTINGS[f]) for f in LOOK_FIELDS}
+        if (s := STUDIO.get()) and s.tpl_edits and s.tpl_id == tid:
+            out.update(s.tpl_edits)            # a Studio session changing this template (until its Save)
+        return out
 
     def template_names(self) -> list[str]:
         return sorted((t["name"] for t in self.templates.values()), key=str.lower)

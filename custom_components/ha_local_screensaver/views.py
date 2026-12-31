@@ -21,6 +21,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.network import is_cloud_connection
 from homeassistant.util.network import is_local
 
+from .studio_ctx import STUDIO
 from .const import ACCESS_PAIRING, COOKIE_MAX_AGE, DEFAULT_KEY, DOMAIN, EDITOR_KEY, MANAGE_KEY, TEMPLATES_KEY, UPLOAD_KINDS, PHOTO_UPLOAD_MAX, MESSAGE_FONTS, VERSION
 from . import files, transfer
 from .manager import DataUnavailable, tablet_key
@@ -77,9 +78,14 @@ class _Base(HomeAssistantView):
         Pairing mode: the tablet is known from its pairing cookie and shows the screensaver picked for it.
         Open mode: the address picks the screensaver."""
         hass = self.hass
+        STUDIO.set(None)        # 0.9.0: a keep-alive connection may carry an earlier request's Studio session
+        mgr = _manager(hass)
+        # 0.9.0: the Studio's frame works away from home too (its token is only given to a signed-in admin)
+        if mgr and mgr.studio and (s := mgr.studio.get(request.query.get("editor"))):
+            STUDIO.set(s)
+            return hass, mgr, (EDITOR_KEY, None), None
         if not _local_only(hass, request):
             return None, None, None, web.Response(status=404)
-        mgr = _manager(hass)
         if mgr is None:
             return None, None, None, web.json_response({"error": "not set up"}, status=503, headers=NO_STORE)
         if "editor" in request.query:                 # Screensaver Editor preview link: the token is the key
@@ -98,8 +104,14 @@ class _Base(HomeAssistantView):
                         {"pair": True, "reason": "unpaired"}, status=401, headers=NO_STORE)
                 return hass, mgr, (DEFAULT_KEY, None), None
             key = mgr.screen_for_tablet(tid)
+            if mgr.studio and (s := mgr.studio.showing(key)):    # 0.9.0 Studio: Show on a screen
+                STUDIO.set(s)
+                return hass, mgr, (EDITOR_KEY, tablet_key(tid)), None
             return hass, mgr, (EDITOR_KEY if mgr.editor_showing(key) else key, tablet_key(tid)), None
         key = _screen_in_address(request, mgr)
+        if mgr.studio and (s := mgr.studio.showing(key)):        # 0.9.0 Studio: Show on a screen
+            STUDIO.set(s)
+            return hass, mgr, (EDITOR_KEY, key if key != DEFAULT_KEY else None), None
         # Editor preview on: this screensaver's tablets show the editor's draft (and its photos, calendar...)
         return hass, mgr, (EDITOR_KEY if mgr.editor_showing(key) else key, key if key != DEFAULT_KEY else None), None
 
@@ -133,6 +145,9 @@ class ConfigView(_Base):
             return err
         key, viewer = who
         mgr.seen(viewer, request.remote)
+        if viewer and "sw" in request.query:              # 0.9.0: the screen size, for the Studio's frame
+            q = request.query
+            mgr.note_screen(viewer, q.get("sw"), q.get("sh"), q.get("dpr", "1"))
         settings, messages = mgr.page_settings(key), await mgr.async_messages(key)
         real = key                                        # the screensaver itself (counters, its name)
         if key == EDITOR_KEY:
@@ -145,7 +160,7 @@ class ConfigView(_Base):
         if mgr.previewing(real) and key != EDITOR_KEY:   # Template preview on: the editor's draft, for 2 minutes
             settings, messages = mgr.preview_config(key, settings)
         extra = {"editor": {**mgr.editor_status(), "unsaved": bool(mgr.ed_edits)}} if (
-            key == EDITOR_KEY and viewer is None and "editor" in request.query) else {}
+            key == EDITOR_KEY and viewer is None and "editor" in request.query and not STUDIO.get()) else {}
         return web.json_response({
             "version": VERSION,
             "screensaver": real,
@@ -490,6 +505,7 @@ class UploadView(_Base):
 def _editor_for(mgr, q) -> str | None:
     """Which editor a Catalog / preview request belongs to, by its token: the Screensaver Editor or Message
     Templates (None = no valid token)."""
+    STUDIO.set(None)
     if mgr and mgr.editor_token_ok(q.get("editor")):
         return EDITOR_KEY
     if mgr and q.get("token") and hmac.compare_digest(q.get("token", ""), mgr.draft_token):

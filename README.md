@@ -260,6 +260,17 @@ Build a template for a client and send it to them as a file or a code.
 
 Each screensaver's (and the Default's) own **Message image 1 header** and **Message image 2 footer** pickers are **off** to start with: they carried the whole picture list (580 names) to every dashboard and phone app for nothing, since the dashboard sets them through the Screensaver Editor. Upgrading turns them off once. The header and footer still show; set them in the Screensaver Editor (or Message Templates). To use one in an automation, turn it back on in **Settings › Entities** (it stays on).
 
+## Screensaver Studio (0.9.0, beta)
+
+An admin-only page in Home Assistant's sidebar (**Screensaver Studio**, `/screensaver-studio`) that edits a screensaver on the screensaver itself. Pick a screensaver at the top. The real screensaver is drawn in a frame sized like its devices (each screensaver page reports its screen size when it checks in), or Tablet / TV / Portrait / Phone / **Custom**.
+
+- **Click** the clock, a card, the message or the photo: its settings open on the right (own / follows the Default; ↺ follows the Default again, on Save).
+- **Card layout** (left): drag cards between Card 1–5 and the bottom corners, or to *Not on the screen*. In the frame, drag a card onto another to swap them.
+- **Message look** with a message template: a change asks whether to change the template (it lists the screensavers using it) or make it this screensaver's own look. **Save this look as a new template…**
+- **Save** / **Discard** / **Show on a screen** (its devices show your draft for 2 minutes). The message text shows right away, as on the dashboard.
+- Each person's changes are their own until Save, so several people can edit different screensavers at once. A screensaver someone else has open is read-only, with **Take over** (a lock lets go after 3 minutes without the page open).
+- It saves the same settings as the dashboard, which keeps working as before. Templates, Devices and Schedules tabs come later.
+
 ## Screensaver Editor (dashboard)
 
 The Screensaver Editor's and Message Templates' entity IDs are the same on every install (`select.ha_screensaver_editor_…`, `select.ha_screensaver_templates_…`), whatever the install name, so one dashboard works everywhere. Renaming them by hand doesn't stick: they go back at the next start.

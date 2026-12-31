@@ -1,0 +1,572 @@
+"""0.9.0 Screensaver Studio (beta): edit a screensaver on the screensaver itself, from an HA sidebar panel.
+
+- Each person (each browser tab) has a session: a draft of one screensaver, kept apart from the dashboard's
+  Screensaver Editor and from every other session. The editor's own entities do the work (their pick lists, number
+  ranges and conversions) with studio_ctx.STUDIO pointing them at the session's draft.
+- Soft lock: one session edits a screensaver at a time. Others see it read-only ("Kaleb is editing Front Lobby") and
+  can Take over. A lock lets go after LOCK_IDLE seconds without a heartbeat.
+- Save does what the editor's Save does (only changed settings become the screensaver's own), plus settings reset to
+  the Default and changes to its message template.
+- The panel draws the real screensaver page in a frame (?editor=<session token>&studio=1), sized like the devices
+  that show it: each screensaver page reports its screen size when it checks in.
+Admins only while it's a beta (the panel and every command).
+"""
+from __future__ import annotations
+
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import datetime
+import logging
+import secrets
+import time
+import uuid
+
+import voluptuous as vol
+
+from homeassistant.components import websocket_api
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.entity_platform import async_get_platforms
+from homeassistant.util import dt as dt_util
+
+from .const import (DEFAULT_KEY, DOMAIN, EDITOR_KEY, LIVE_FIELDS, LOOK_FIELDS, NO_TEMPLATE, TABLET_PREFIX, VERSION)
+from .studio_ctx import STUDIO
+
+_LOGGER = logging.getLogger(__name__)
+
+PANEL_URL = "screensaver-studio"
+STATIC_URL = "/ha_local_screensaver_studio"
+LOCK_IDLE = 180              # a lock lets go after 3 minutes without a heartbeat (a tab left open, a closed laptop)
+SESSION_IDLE = 4 * 3600      # sessions nobody has touched for 4 hours are dropped
+SHOW_SECONDS = 120           # Show on a screen: 2 minutes, like the editor's Preview on
+
+# The settings sidebar: groups of the editor's settings, in order
+GROUPS = [
+    ("clock", "Clock", ["clock_position", "clock_style", "clock_size", "clock_date", "clock_24h", "clock_weather"]),
+    ("weather", "Weather", ["weather_entity", "weather_card"]),
+    ("calendar", "Calendar", ["calendar_add", "calendar_remove", "calendar_style", "agenda_days"]),
+    ("message", "Message", ["message_text", "message_content", "message_ends", "message_calendar", "message_template",
+                            "message_card", "message_card_always", "message_rotate", "message_fade", "message_height"]),
+    ("look", "Message look", ["message_font", "message_content_font", "message_size", "message_align", "message_color",
+                              "message_color2", "header_file", "header_color", "header_size", "footer_file",
+                              "footer_color", "footer_size", "footer_position"]),
+    ("board", "Message board", ["background", "board_style", "board_color", "board_color2", "board_empty",
+                                "board_default", "board_default_content"]),
+    ("photos", "Photos", ["photo_folder", "photo_order", "photo_interval", "photo_edge_fade", "photo_corner_radius",
+                          "photo_sync"]),
+    ("cards", "Cards", ["card_side", "card_look", "card_width"]),
+    ("logo", "Logo", ["logo_source", "logo_size", "logo_backing"]),
+    ("controls", "Room controls", ["controls_text"]),
+]
+# What clicking something on the screen opens
+ITEM_GROUPS = {"clock": ["clock"], "weather": ["weather"], "calendar": ["calendar", "cards"],
+               "message": ["message", "look", "board"], "board": ["board", "look", "message"], "logo": ["logo"],
+               "controls": ["controls"], "alarm": [], "photos": ["photos", "board"]}
+SETTING_DOMAINS = ("select", "number", "switch", "text", "light", "datetime")
+CARD_SLOTS = [f"slot_card_{n}" for n in range(1, 6)]
+CORNER_SLOTS = {"left": [f"slot_left_{n}" for n in range(1, 4)], "right": [f"slot_right_{n}" for n in range(1, 4)]}
+EMPTY = "None"
+
+
+@dataclass
+class Session:
+    token: str
+    key: str
+    user_id: str
+    user_name: str
+    edits: dict = field(default_factory=dict)
+    resets: set = field(default_factory=set)
+    tpl_id: str | None = None          # the message template this session is changing (Save applies tpl_edits to it)
+    tpl_edits: dict = field(default_factory=dict)
+    note: str = ""
+    seen: float = field(default_factory=time.monotonic)
+
+    def unsaved(self) -> int:
+        return len(self.edits) + len(self.resets - set(self.edits)) + len(self.tpl_edits)
+
+
+class Studio:
+    def __init__(self, mgr) -> None:
+        self.mgr = mgr
+        self.sessions: dict[str, Session] = {}
+        self.locks: dict[str, str] = {}               # screensaver key -> session token
+        self.shows: dict[str, tuple[str, float]] = {}  # screensaver key -> (session token, until) Show on a screen
+
+    # ---------------- sessions and locks ----------------
+    def _tidy(self) -> None:
+        now = time.monotonic()
+        for tok in [t for t, s in self.sessions.items() if now - s.seen > SESSION_IDLE]:
+            self.close(tok)
+        for key, tok in list(self.locks.items()):
+            s = self.sessions.get(tok)
+            if not s or s.key != key or now - s.seen > LOCK_IDLE:
+                self.locks.pop(key, None)
+        for key, (tok, until) in list(self.shows.items()):
+            if until < now or tok not in self.sessions:
+                self.shows.pop(key, None)
+
+    def get(self, token: str | None) -> Session | None:
+        return self.sessions.get(token or "")
+
+    def open(self, user, key: str, token: str | None = None) -> Session:
+        """A session for this tab on screensaver key (a tab that switches screensavers keeps its token; its draft
+        of the old one is dropped)."""
+        self._tidy()
+        s = self.get(token)
+        if s and s.user_id != user.id:
+            s = None
+        if s is None:
+            s = Session(secrets.token_urlsafe(18), key, user.id, user.name or "Someone")
+            self.sessions[s.token] = s
+        elif s.key != key:
+            if self.locks.get(s.key) == s.token:
+                self.locks.pop(s.key, None)
+            s.key, s.edits, s.resets, s.tpl_id, s.tpl_edits, s.note = key, {}, set(), None, {}, ""
+        s.seen = time.monotonic()
+        if key not in self.locks:
+            self.locks[key] = s.token
+        return s
+
+    def holder(self, key: str) -> Session | None:
+        self._tidy()
+        return self.get(self.locks.get(key))
+
+    def can_edit(self, s: Session) -> bool:
+        h = self.holder(s.key)
+        return h is not None and h.token == s.token
+
+    def heartbeat(self, s: Session) -> None:
+        s.seen = time.monotonic()
+        if s.key not in self.locks or self.holder(s.key) is None:
+            self.locks[s.key] = s.token
+
+    def take_over(self, s: Session) -> None:
+        old = self.holder(s.key)
+        if old and old.token != s.token:
+            old.note = f"{s.user_name} took over {self.mgr.screen_label(s.key)}. Your unsaved changes were kept " \
+                       "here but can't be saved; reload to see theirs."
+        self.locks[s.key] = s.token
+        s.seen = time.monotonic()
+
+    def close(self, token: str) -> None:
+        s = self.sessions.pop(token, None)
+        if s and self.locks.get(s.key) == token:
+            self.locks.pop(s.key, None)
+        for key, (tok, _u) in list(self.shows.items()):
+            if tok == token:
+                self.shows.pop(key, None)
+
+    @contextmanager
+    def use(self, s: Session):
+        """Run code for this session: the editor's draft is the session's."""
+        tok = STUDIO.set(s)
+        try:
+            yield
+        finally:
+            STUDIO.reset(tok)
+
+    def showing(self, key: str) -> Session | None:
+        """Show on a screen: the session whose draft this screensaver's devices show right now."""
+        v = self.shows.get(key)
+        if v and v[1] > time.monotonic():
+            return self.get(v[0])
+        return None
+
+    # images and logos the sessions' drafts need cached (the manager asks when it refreshes its caches)
+    def looks(self) -> list[dict]:
+        out = []
+        for s in list(self.sessions.values()):
+            with self.use(s):
+                out.append(self.mgr.look(EDITOR_KEY))
+        return out
+
+    def logos(self) -> list[str]:
+        out = []
+        for s in list(self.sessions.values()):
+            with self.use(s):
+                if p := self.mgr.get(EDITOR_KEY, "logo_file"):
+                    out.append(p)
+        return out
+
+    # ---------------- the editor's entities ----------------
+    def entities(self) -> dict[str, object]:
+        out = {}
+        for p in async_get_platforms(self.mgr.hass, DOMAIN):
+            if p.domain not in SETTING_DOMAINS:
+                continue
+            for e in p.entities.values():
+                if getattr(e, "key", None) == EDITOR_KEY and getattr(e, "mgr", None) is self.mgr:
+                    out[e.field] = e
+        return out
+
+    def _field(self, e, s: Session, own: set, tpl: dict | None) -> dict:
+        dom = e.entity_id.split(".")[0]
+        f = e.field
+        d: dict = {"field": f, "name": str(e._attr_name), "type": dom, "available": bool(e.available)}
+        if dom == "select":
+            d["options"] = list(e.options)
+            d["value"] = e.current_option
+        elif dom == "number":
+            d.update(value=e.native_value, min=e.native_min_value, max=e.native_max_value, step=e.native_step,
+                     unit=e.native_unit_of_measurement)
+        elif dom == "switch":
+            d["value"] = bool(e.is_on)
+        elif dom == "text":
+            d.update(value=e.native_value or "", max=e.native_max)
+        elif dom == "light":
+            rgb = e.rgb_color
+            d.update(type="color", on=bool(e.is_on), value="#%02x%02x%02x" % tuple(rgb) if rgb else None,
+                     can_off=getattr(e, "can_off", None) is not False and f in _can_turn_off())
+        elif dom == "datetime":
+            v = e.native_value
+            d["value"] = v.isoformat() if isinstance(v, datetime) else None
+        d["own"] = f in own
+        d["changed"] = f in s.edits or f in s.resets or f in s.tpl_edits
+        d["reset"] = f in s.resets
+        d["live"] = f in LIVE_FIELDS
+        if tpl and f in LOOK_FIELDS:
+            d["template"] = tpl["name"]
+        return d
+
+    def state(self, s: Session) -> dict:
+        mgr = self.mgr
+        ents = self.entities()
+        with self.use(s):
+            tid = mgr.get(EDITOR_KEY, "message_template")
+            tpl = None
+            if tid in mgr.templates:
+                tpl = {"id": tid, "name": mgr.templates[tid]["name"], "used_by": mgr.template_users(tid)}
+            own = set(mgr.shown_overrides(s.key)) if s.key != DEFAULT_KEY else set()
+            groups = []
+            for gid, title, fields in GROUPS:
+                rows = [self._field(ents[f], s, own, tpl) for f in fields if f in ents]
+                if rows:
+                    groups.append({"id": gid, "title": title, "fields": rows})
+            layout = self._layout(ents)
+        holder = self.holder(s.key)
+        return {"key": s.key, "name": mgr.screen_label(s.key), "is_default": s.key == DEFAULT_KEY,
+                "token": s.token, "can_edit": bool(holder and holder.token == s.token),
+                "locked_by": holder.user_name if holder and holder.token != s.token else None,
+                "unsaved": s.unsaved(), "note": s.note or None, "groups": groups, "layout": layout,
+                "template": tpl, "items": ITEM_GROUPS,
+                "showing": bool(self.showing(s.key) is s), "sizes": self.sizes(s.key), "version": VERSION}
+
+    def _layout(self, ents: dict) -> dict:
+        def slot(f):
+            e = ents.get(f)
+            return {"slot": f, "label": str(e._attr_name), "item": e.current_option if e else EMPTY,
+                    "options": list(e.options) if e else []} if e else None
+        clock = ents.get("clock_position")
+        return {"cards": [x for f in CARD_SLOTS if (x := slot(f))],
+                "corners": {side: [x for f in fs if (x := slot(f))] for side, fs in CORNER_SLOTS.items()},
+                "clock": {"value": clock.current_option, "options": list(clock.options)} if clock else None}
+
+    # ---------------- changes ----------------
+    async def _apply(self, e, value) -> None:
+        dom = e.entity_id.split(".")[0]
+        quiet = e.__dict__.get("async_write_ha_state")
+        e.async_write_ha_state = lambda: None          # the dashboard's editor entity doesn't show the session's draft
+        try:
+            if dom == "select":
+                await e.async_select_option(str(value))
+            elif dom == "number":
+                await e.async_set_native_value(float(value))
+            elif dom == "switch":
+                await (e.async_turn_on() if value else e.async_turn_off())
+            elif dom == "text":
+                await e.async_set_value(str(value or ""))
+            elif dom == "light":
+                if value in (None, False, "off"):
+                    await e.async_turn_off()
+                else:
+                    h = str(value).lstrip("#")
+                    await e.async_turn_on(rgb_color=(int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)))
+            elif dom == "datetime":
+                if value:
+                    await e.async_set_value(dt_util.parse_datetime(str(value)))
+            else:
+                raise ValueError(f"Can't change {e.field}")
+        finally:
+            if quiet is None:
+                e.__dict__.pop("async_write_ha_state", None)
+            else:
+                e.async_write_ha_state = quiet
+
+    async def set(self, s: Session, f: str, value, target: str | None = None) -> None:
+        """Change one setting in the session's draft. A look setting of a screensaver with a message template:
+        target "template" changes the template (on Save), "own" makes the look this screensaver's own."""
+        self._editable(s)
+        e = self.entities().get(f)
+        if e is None:
+            raise ValueError(f"Unknown setting {f}")
+        mgr = self.mgr
+        with self.use(s):
+            tid = mgr.get(EDITOR_KEY, "message_template")
+            if f in LOOK_FIELDS and tid in mgr.templates and target == "own":
+                look = mgr.template_look(tid)
+                await self._apply(self.entities()["message_template"], NO_TEMPLATE)
+                for lf, lv in look.items():                  # the look stays as it was, now the screensaver's own
+                    mgr._editor_set(lf, lv)
+            elif f in LOOK_FIELDS and tid in mgr.templates:
+                if target != "template":
+                    raise ValueError("template_choice")
+                before = dict(s.edits)
+                await self._apply(e, value)
+                for k in list(s.edits):
+                    if k in LOOK_FIELDS and s.edits.get(k) != before.get(k):
+                        s.tpl_id = tid
+                        s.tpl_edits[k] = s.edits.pop(k)       # goes to the template on Save
+                if before.get(f) is not None and f not in s.edits:
+                    s.edits[f] = before[f]
+                return
+            await self._apply(e, value)
+            s.resets.discard(f)
+
+    def reset(self, s: Session, f: str) -> None:
+        """Reset to Default (one setting): the screensaver follows the Default for it again, on Save."""
+        self._editable(s)
+        mgr = self.mgr
+        if s.key == DEFAULT_KEY:
+            raise ValueError("The Default has nothing to reset to.")
+        with self.use(s):
+            s.edits.pop(f, None)
+            s.tpl_edits.pop(f, None)
+            if f in mgr.overrides(s.key):
+                s.resets.add(f)
+                default = mgr.effective(DEFAULT_KEY).get(f)
+                if mgr.effective(s.key).get(f) != default:
+                    s.edits[f] = default                       # the frame shows the Default's value now
+
+    async def move(self, s: Session, item: str, to_slot: str) -> None:
+        """Card layout: put an item in a slot (what was there goes where the item was, when it fits; None takes the
+        item off the screen)."""
+        self._editable(s)
+        ents = self.entities()
+        if to_slot != "remove" and to_slot not in ents:
+            raise ValueError("Unknown spot")
+        with self.use(s):
+            where = next((f for f in CARD_SLOTS + CORNER_SLOTS["left"] + CORNER_SLOTS["right"]
+                          if f in ents and ents[f].current_option == item), None)
+            if to_slot == "remove":
+                if where:
+                    await self._apply(ents[where], EMPTY)
+                return
+            there = ents[to_slot].current_option
+            if item not in ents[to_slot].options:
+                raise ValueError(f"{item} can't go in {ents[to_slot]._attr_name}.")
+            await self._apply(ents[to_slot], item)
+            if where and where != to_slot and there not in (None, EMPTY) and there in ents[where].options:
+                await self._apply(ents[where], there)
+
+    async def clock(self, s: Session, value: str) -> None:
+        self._editable(s)
+        with self.use(s):
+            await self._apply(self.entities()["clock_position"], value)
+
+    def discard(self, s: Session) -> None:
+        with self.use(s):
+            self.mgr.editor_discard()
+        s.resets, s.tpl_id, s.tpl_edits, s.note = set(), None, {}, ""
+
+    def save(self, s: Session) -> list[str]:
+        self._editable(s)
+        mgr = self.mgr
+        resets = set(s.resets)
+        with self.use(s):
+            for f in resets:
+                s.edits.pop(f, None)
+            names = mgr.editor_save()
+            for f in resets:
+                mgr.reset(s.key, f)
+            if s.tpl_id in mgr.templates and s.tpl_edits:
+                mgr.templates[s.tpl_id].update(s.tpl_edits)
+                names.append(f"template {mgr.templates[s.tpl_id]['name']}")
+                mgr._save()
+            s.resets, s.tpl_id, s.tpl_edits, s.note = set(), None, {}, ""
+        # the dashboard's editor and templates follow the saved screensaver
+        mgr._notify(EDITOR_KEY)
+        mgr._notify("templates")
+        mgr._refresh_images()
+        return names
+
+    def save_template(self, s: Session, name: str) -> str:
+        """Save as new template: the draft's message look under a new name, picked for this screensaver."""
+        self._editable(s)
+        mgr = self.mgr
+        name = mgr.check_template_name(name, None)
+        with self.use(s):
+            look = {f: mgr.look(EDITOR_KEY).get(f) for f in LOOK_FIELDS}
+            tid = uuid.uuid4().hex[:8]
+            mgr.templates[tid] = {"name": name, **look}
+            mgr._save()
+            mgr._editor_set("message_template", tid)
+            for f in LOOK_FIELDS:
+                s.edits.pop(f, None)
+        mgr._notify_all()
+        return name
+
+    def show(self, s: Session, on: bool) -> None:
+        if on:
+            self.shows[s.key] = (s.token, time.monotonic() + SHOW_SECONDS)
+            self.mgr._refresh_images()
+        elif self.shows.get(s.key, ("", 0))[0] == s.token:
+            self.shows.pop(s.key, None)
+
+    def _editable(self, s: Session) -> None:
+        if not self.can_edit(s):
+            h = self.holder(s.key)
+            raise ValueError(f"locked:{h.user_name if h else 'someone'}")
+        s.seen = time.monotonic()
+
+    # ---------------- screen sizes ----------------
+    def sizes(self, key: str) -> list[dict]:
+        """The devices showing this screensaver and their screen sizes (reported by the page, or set by an admin)."""
+        mgr = self.mgr
+        out = []
+        viewers = set(mgr.screen_sizes) | {TABLET_PREFIX + t for t, r in mgr.tablets.items()
+                                           if r.get("screen") or r.get("screen_override")}
+        for viewer in sorted(viewers):
+            shows = (mgr.screen_for_tablet(viewer[len(TABLET_PREFIX):]) if viewer.startswith(TABLET_PREFIX)
+                     else viewer)
+            if shows != key:
+                continue
+            w, h, dpr = mgr.screen_size(viewer)
+            if w and h:
+                out.append({"viewer": viewer, "name": mgr.device_name(viewer), "width": w, "height": h, "dpr": dpr,
+                            "override": viewer.startswith(TABLET_PREFIX) and bool(
+                                mgr.tablets.get(viewer[len(TABLET_PREFIX):], {}).get("screen_override"))})
+        return out
+
+
+def _can_turn_off() -> set:
+    from .light import CAN_TURN_OFF  # noqa: PLC0415
+    return set(CAN_TURN_OFF)
+
+
+# ---------------- websocket commands (admins only) ----------------
+def _studio(hass: HomeAssistant) -> Studio | None:
+    mgr = hass.data.get(DOMAIN, {}).get("manager")
+    return getattr(mgr, "studio", None)
+
+
+def _err(conn, msg, err: Exception) -> None:
+    text = str(err)
+    if text.startswith("locked:"):
+        conn.send_error(msg["id"], "locked", f"{text[7:]} is editing this screensaver.")
+    elif text == "template_choice":
+        conn.send_error(msg["id"], "template_choice", "This look comes from a message template.")
+    else:
+        conn.send_error(msg["id"], "invalid", text)
+
+
+async def api(hass: HomeAssistant, user, msg: dict) -> dict:
+    """Every Studio command, by name (the websocket handlers and the tests call this)."""
+    st = _studio(hass)
+    if st is None:
+        raise ValueError("HA Local Screensaver isn't set up.")
+    mgr = st.mgr
+    cmd = msg["cmd"]
+    if cmd == "start":
+        return {"screensavers": [{"key": k, "name": mgr.screen_label(k), "editing": (h.user_name if (
+                    h := st.holder(k)) and h.user_id != user.id else None)} for k in mgr.screen_keys()],
+                "templates": mgr.template_names(), "version": VERSION}
+    if cmd == "open":
+        key = msg.get("key") or DEFAULT_KEY
+        if key not in mgr.screen_keys():
+            raise ValueError("That screensaver is gone.")
+        s = st.open(user, key, msg.get("token"))
+        mgr._refresh_images()
+        return st.state(s)
+    s = st.get(msg.get("token"))
+    if not s or s.user_id != user.id:
+        raise LookupError("expired")
+    if cmd == "state":
+        st.heartbeat(s) if st.can_edit(s) else None
+        return st.state(s)
+    if cmd == "heartbeat":
+        s.seen = time.monotonic()
+        if st.holder(s.key) is None:
+            st.locks[s.key] = s.token
+        return {"can_edit": st.can_edit(s), "locked_by": (h.user_name if (h := st.holder(s.key)) and h.token != s.token
+                                                          else None), "note": s.note or None}
+    if cmd == "take_over":
+        st.take_over(s)
+    elif cmd == "set":
+        await st.set(s, msg["field"], msg.get("value"), msg.get("target"))
+    elif cmd == "reset":
+        st.reset(s, msg["field"])
+    elif cmd == "move":
+        await st.move(s, msg["item"], msg["slot"])
+    elif cmd == "clock":
+        await st.clock(s, msg["value"])
+    elif cmd == "discard":
+        st.discard(s)
+    elif cmd == "save":
+        names = st.save(s)
+        return {**st.state(s), "saved": names}
+    elif cmd == "save_template":
+        name = st.save_template(s, msg.get("name", ""))
+        return {**st.state(s), "saved_template": name}
+    elif cmd == "show":
+        st.show(s, bool(msg.get("on")))
+    elif cmd == "size":
+        mgr.set_screen_override(msg["viewer"], msg.get("width"), msg.get("height"))
+    elif cmd == "close":
+        st.close(s.token)
+        return {}
+    else:
+        raise ValueError(f"Unknown command {cmd}")
+    return st.state(s)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "ha_local_screensaver/studio", vol.Required("cmd"): str,
+                                  vol.Optional("token"): str, vol.Optional("key"): str, vol.Optional("field"): str,
+                                  vol.Optional("value"): vol.Any(None, str, int, float, bool),
+                                  vol.Optional("target"): str, vol.Optional("item"): str, vol.Optional("slot"): str,
+                                  vol.Optional("name"): str, vol.Optional("on"): bool, vol.Optional("viewer"): str,
+                                  vol.Optional("width"): vol.Any(None, int), vol.Optional("height"): vol.Any(None, int)})
+@websocket_api.async_response
+async def ws_studio(hass: HomeAssistant, conn, msg: dict) -> None:
+    try:
+        conn.send_result(msg["id"], await api(hass, conn.user, msg))
+    except LookupError:
+        conn.send_error(msg["id"], "expired", "This Studio page has timed out: reload it.")
+    except ValueError as err:
+        _err(conn, msg, err)
+
+
+async def async_setup(hass: HomeAssistant, mgr) -> None:
+    """The Studio for this manager, its websocket command and the sidebar panel (admins only)."""
+    mgr.studio = Studio(mgr)
+    data = hass.data.setdefault(f"{DOMAIN}_studio", {})
+    if not data.get("ws"):
+        websocket_api.async_register_command(hass, ws_studio)
+        data["ws"] = True
+    if not data.get("static"):
+        import os  # noqa: PLC0415
+        from homeassistant.components.http import StaticPathConfig  # noqa: PLC0415
+        try:
+            await hass.http.async_register_static_paths([StaticPathConfig(
+                STATIC_URL, os.path.join(os.path.dirname(__file__), "www", "studio"), False)])
+            data["static"] = True
+        except (AttributeError, RuntimeError) as err:      # no HTTP server (tests without http)
+            _LOGGER.debug("Studio files not served: %s", err)
+    try:
+        from homeassistant.components import frontend, panel_custom  # noqa: PLC0415
+        if PANEL_URL not in hass.data.get(frontend.DATA_PANELS, {}):
+            await panel_custom.async_register_panel(
+                hass, frontend_url_path=PANEL_URL, webcomponent_name="screensaver-studio",
+                sidebar_title="Screensaver Studio", sidebar_icon="mdi:monitor-edit",
+                module_url=f"{STATIC_URL}/studio.js?v={VERSION}", require_admin=True, config={"version": VERSION})
+    except Exception as err:  # noqa: BLE001 - the panel is extra: the integration works without it
+        _LOGGER.warning("Couldn't add the Screensaver Studio panel: %s", err)
+
+
+@callback
+def async_unload(hass: HomeAssistant) -> None:
+    try:
+        from homeassistant.components import frontend  # noqa: PLC0415
+        frontend.async_remove_panel(hass, PANEL_URL)
+    except Exception:  # noqa: BLE001
+        pass
+

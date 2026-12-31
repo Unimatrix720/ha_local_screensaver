@@ -78,6 +78,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if not mgr.pickers_085:
         _pickers_085(mgr, ent_reg, entry)
 
+    from . import studio  # noqa: PLC0415
+    await studio.async_setup(hass, mgr)          # 0.9.0 Screensaver Studio (beta, admins only)
+
     before = {e.entity_id for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)}
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
@@ -275,6 +278,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if ok:
         dashboard.async_remove(hass)
+        from . import studio  # noqa: PLC0415
+        studio.async_unload(hass)
         await entry.runtime_data.async_unload()
         hass.data[DOMAIN].pop("manager", None)
     return ok

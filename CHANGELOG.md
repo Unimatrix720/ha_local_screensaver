@@ -2,6 +2,16 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.9.0
+- **Screensaver Studio (beta, admins only):** a new **Screensaver Studio** page in Home Assistant's sidebar. It draws the real screensaver in a frame and lets you change it right there:
+  - Click the clock, a card, the message or the photo, and its settings open on the right. Settings show whether they're the screensaver's **own** or follow the **Default**, with ↺ to follow the Default again.
+  - **Card layout** on the left: drag cards between Card 1–5 and the bottom corners, or off the screen. In the frame, drag a card onto another to swap them.
+  - The frame is the size of the screensaver's own devices (each screensaver page now reports its screen size), or Tablet, TV, Portrait, Phone or a **Custom** size.
+  - **Message look** with a template: changing it asks whether to change the template (and says which screensavers use it) or make the look this screensaver's own. **Save this look as a new template**.
+  - Your changes are your own draft until **Save** (Discard throws them away; **Show on a screen** shows them on the screensaver's devices for 2 minutes). Several people can work at once on different screensavers. A screensaver someone else is editing opens read-only, with **Take over**.
+  - Works away from home too (signed in to Home Assistant).
+  - The dashboard and its entities work as before; both save the same settings.
+
 ## 0.8.5
 - **Faster, lighter:**
   - No longer looks at every state change in Home Assistant: only the picked device's Fully Kiosk entities are watched (for the Devices page controls).
