@@ -31,6 +31,18 @@ async def _setup(hass, options=None):
     return entry
 
 
+async def _enable_pickers(hass, entry):
+    """0.8.5: each screensaver's own header / footer pickers start off; these tests use them."""
+    ent_reg = er.async_get(hass)
+    for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
+        if e.disabled_by and e.unique_id.endswith(("_header_file", "_footer_file")):
+            ent_reg.async_update_entity(e.entity_id, disabled_by=None)
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    await _rescanned(hass, entry)
+    return entry.runtime_data
+
+
 async def _rescanned(hass, entry):
     """Wait for any rescan in progress (they run one at a time), then let entities update."""
     mgr = entry.runtime_data
@@ -1307,7 +1319,7 @@ async def test_diagnostics_have_no_secrets(hass, media, hass_client_no_auth):
     text = str(diag)
     rec = entry.runtime_data.tablets["lobby_door"]
     assert rec["hash"] not in text and rec["cookie"] not in text
-    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.8.4"
+    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.8.5"
 
 
 # ---------------------------------------------------------------- 0.4.6 ----------------------------------------------------------------
@@ -1359,7 +1371,7 @@ async def test_message_board(hass, media, hass_client_no_auth):
     """Background: Message board shows the messages big (also with Message position Not shown); Message title +
     content; colors are lights (color wheel); Message when none and Message default; header/footer images."""
     entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}})
-    mgr = entry.runtime_data
+    mgr = await _enable_pickers(hass, entry)
     client = await hass_client_no_auth()
     cfg = lambda q="": client.get(f"/api/ha_local_screensaver/config{q}")
     s = (await (await cfg()).json())["settings"]
@@ -1827,7 +1839,7 @@ async def test_screensaver_logo_header_and_controls_under(hass, media, hass_clie
     logos.mkdir(parents=True, exist_ok=True)
     Image.new("RGBA", (600, 200), (200, 160, 80, 255)).save(logos / "cedar.png")
     entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}})
-    mgr = entry.runtime_data
+    mgr = await _enable_pickers(hass, entry)
     await _call(hass, "button", "press", "button.ha_screensaver_default_photo_rescan"); await _rescanned(hass, entry)
     await _call(hass, "select", "select_option", "select.ha_screensaver_default_logo_source", option="cedar.png")
     await _call(hass, "select", "select_option", "select.ha_screensaver_screensaver_lobby_background", option="Message board")
@@ -1868,11 +1880,13 @@ async def test_upgrade_from_050_image_names(hass, media, hass_storage):
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     await _rescanned(hass, entry)
-    for eid in ("select.ha_screensaver_screensaver_lobby_message_image_1_header", "number.ha_screensaver_screensaver_lobby_message_image_2_footer_size",
+    for eid in ("number.ha_screensaver_screensaver_lobby_message_image_2_footer_size",
                 "light.ha_screensaver_screensaver_lobby_message_image_1_header_color"):
         assert st(hass, eid) is not None, eid
     assert st(hass, "select.ha_screensaver_screensaver_lobby_message_header") is None
-    assert st(hass, "select.ha_screensaver_screensaver_lobby_message_image_1_header").name == "Screensaver Lobby Message image 1 header"
+    # 0.8.5: the picker is renamed too, and turned off (the Screensaver Editor sets it)
+    reg = ent_reg.async_get("select.ha_screensaver_screensaver_lobby_message_image_1_header")
+    assert reg is not None and reg.disabled_by is er.RegistryEntryDisabler.INTEGRATION
 
 
 # ---------------------------------------------------------------- 0.5.2 ----------------------------------------------------------------

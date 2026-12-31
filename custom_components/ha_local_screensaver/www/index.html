@@ -256,6 +256,22 @@
   #cat .bar2 { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 14px 0 4px; }
   #cat button.danger { background: #5a1d1d; border-color: #8a2b2b; color: #ffcdc7; } #cat button:disabled { opacity: .45; cursor: default; }
   #cat .warn { background: #3a2a12; border: 1px solid #7a5a22; color: #ffe2b0; border-radius: 10px; padding: 10px 14px; margin-top: 12px; }
+  /* 0.8.5 Catalog full-size view */
+  #cat .pic[data-view] { cursor: zoom-in; }
+  #catview { position: fixed; inset: 0; z-index: 60; background: rgba(8,10,13,.96); color: #e6e8eb; display: flex; flex-direction: column;
+    font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; cursor: auto; }
+  #catview .vbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 16px; background: #171a1f; border-bottom: 1px solid #2a2e35; }
+  #catview .vbar b { font-weight: 500; margin-right: 6px; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #catview .vbar .info { color: #9aa0a6; font-size: 13px; margin-right: auto; }
+  #catview button { font: inherit; color: #fff; background: #23272e; border: 1px solid #3a3f47; border-radius: 9px; padding: 7px 12px; cursor: pointer; }
+  #catview button.on { background: #2f6fda; border-color: #2f6fda; } #catview .seg { display: inline-flex; gap: 4px; }
+  #catview .stage { flex: 1; overflow: auto; display: flex; padding: 20px 60px; box-sizing: border-box; position: relative; }
+  #catview .stage > .art, #catview .stage > img, #catview .stage > .msg { margin: auto; flex: none; }
+  #catview .stage.check { background: repeating-conic-gradient(#cfcfcf 0 25%, #fff 0 50%) 0 0 / 24px 24px; }
+  #catview .art { -webkit-mask: center / 100% 100% no-repeat; mask: center / 100% 100% no-repeat; }
+  #catview .nav { position: fixed; top: 50%; transform: translateY(-50%); font-size: 28px; padding: 10px 16px; background: rgba(35,39,46,.8); }
+  #catview .nav.l { left: 12px; } #catview .nav.r { right: 12px; } #catview .nav:disabled { opacity: .3; }
+  #catview .msg { color: #9aa0a6; }
   #pvbar .pvlbl { color: rgba(255,255,255,.85); font-size: .9em; margin-left: 8px; background: rgba(14,18,28,.6);
     padding: 3px 8px; border-radius: 6px; }   /* readable on light backgrounds too */
   #pvbar .pvup { display: flex; gap: 10px; align-items: center; } #pvbar .pvup[hidden] { display: none; }
@@ -320,7 +336,7 @@
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.8.4";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.8.5";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const SCREEN = (P.get("screensaver") || P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
@@ -1497,9 +1513,88 @@ const Catalog = {
   },
   pic(file, color) {
     const src = this.url("catalog_file", { kind: "image", name: file });
-    return color ? `<div style="background:${color};-webkit-mask-image:url('${src}');mask-image:url('${src}')"></div>`
+    // 0.8.5: one-color pictures are masks, which browsers don't load lazily: lazy() sets them as they scroll in
+    return color ? `<div class="lz" data-mask="${esc(src)}" style="background:${color}"></div>`
                  : `<img loading="lazy" src="${src}" alt="">`;
   },
+  lazy(root) {
+    const els = root.querySelectorAll(".lz[data-mask]"); if (!els.length) return;
+    const set = el => { const u = `url('${el.dataset.mask}')`; el.style.webkitMaskImage = u; el.style.maskImage = u; el.removeAttribute("data-mask"); };
+    if (!("IntersectionObserver" in window)) { els.forEach(set); return; }
+    if (this.io) this.io.disconnect();
+    this.io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { set(e.target); this.io.unobserve(e.target); } }),
+      { root: this.el, rootMargin: "600px 0px" });
+    els.forEach(el => this.io.observe(el));
+  },
+  /* 0.8.5 full-size view: tap a picture. Fit or 1:1, background, color, details, Use as…, ‹ › / arrow keys, Esc. */
+  viewOpen(list, idx) {
+    if (this.vw && this.vw.obj) URL.revokeObjectURL(this.vw.obj);
+    this.vw = { list, idx, fit: true, bg: this.vw ? this.vw.bg : "screen", own: this.own };
+    let box = document.getElementById("catview");
+    if (!box) { box = document.createElement("div"); box.id = "catview"; box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true"); document.body.appendChild(box); }
+    if (!this.vkey) {
+      this.vkey = e => {
+        if (!document.getElementById("catview")) return;
+        if (e.key === "Escape") this.viewClose(); else if (e.key === "ArrowLeft") this.viewStep(-1); else if (e.key === "ArrowRight") this.viewStep(1);
+      };
+      document.addEventListener("keydown", this.vkey);
+    }
+    this.viewDraw();
+  },
+  viewClose() { const b = document.getElementById("catview"); if (b) { if (this.vw && this.vw.obj) URL.revokeObjectURL(this.vw.obj); b.remove(); } this.vw = null; },
+  viewStep(n) { const v = this.vw; if (!v) return; const i = v.idx + n; if (i < 0 || i >= v.list.length) return; v.idx = i; this.viewDraw(); },
+  async viewDraw() {
+    const v = this.vw, box = document.getElementById("catview"); if (!v || !box) return;
+    const it = v.list[v.idx], d = this.data, gen = (this.vgen = (this.vgen || 0) + 1);
+    const color = it.kind === "image" && !v.own ? (d.look.header_color || "") : "";
+    const bgs = { screen: "Screensaver", dark: "Dark", light: "Light", check: "See-through" };
+    const uses = this.manage ? [] : it.kind === "image" ? [["header", "Use as header"], ["footer", "Use as footer"]] : it.kind === "logo" ? [["logo", "Use as logo"]] : [];
+    box.innerHTML = `<div class="vbar"><b title="${esc(it.name)}">${esc(it.name)}</b><span class="info" id="vinfo">Loading…</span>
+      <span class="seg">${[["fit", "Fit"], ["one", "1:1"]].map(([k, n]) => `<button data-fit="${k}" class="${(k === "fit") === v.fit ? "on" : ""}">${n}</button>`).join("")}</span>
+      <span class="seg">${Object.entries(bgs).map(([k, n]) => `<button data-bg="${k}" class="${k === v.bg ? "on" : ""}">${n}</button>`).join("")}</span>
+      ${it.kind === "image" ? `<button id="vown" class="${v.own ? "on" : ""}">Own colors</button>` : ""}
+      ${uses.map(([k, n]) => `<button data-vuse="${k}">${n}</button>`).join("")}
+      <span>${v.idx + 1} / ${v.list.length}</span><button id="vclose" aria-label="Close">✕</button></div>
+      <div class="stage" id="vstage"><span class="msg">Loading…</span>
+      <button class="nav l" id="vprev" aria-label="Previous" ${v.idx ? "" : "disabled"}>‹</button>
+      <button class="nav r" id="vnext" aria-label="Next" ${v.idx < v.list.length - 1 ? "" : "disabled"}>›</button></div>`;
+    const stage = box.querySelector("#vstage");
+    if (v.bg === "check") stage.classList.add("check");
+    else stage.style.background = v.bg === "screen" ? this.bg() : v.bg === "dark" ? "#111418" : "#f4f1ea";
+    box.querySelector("#vclose").onclick = () => this.viewClose();
+    box.querySelector("#vprev").onclick = () => this.viewStep(-1);
+    box.querySelector("#vnext").onclick = () => this.viewStep(1);
+    box.querySelectorAll("[data-fit]").forEach(b => b.onclick = () => { v.fit = b.dataset.fit === "fit"; this.viewDraw(); });
+    box.querySelectorAll("[data-bg]").forEach(b => b.onclick = () => { v.bg = b.dataset.bg; this.viewDraw(); });
+    const own = box.querySelector("#vown"); if (own) own.onclick = () => { v.own = !v.own; this.viewDraw(); };
+    box.querySelectorAll("[data-vuse]").forEach(b => b.onclick = async () => { await this.use(b.dataset.vuse, it.file); this.viewSay(`Using it as the ${b.dataset.vuse}. Press Save on the dashboard to keep it.`); });
+    let sx = null;
+    stage.ontouchstart = e => { sx = e.touches.length === 1 ? e.touches[0].clientX : null; };
+    stage.ontouchend = e => { if (sx === null || !v.fit) return; const dx = e.changedTouches[0].clientX - sx; if (Math.abs(dx) > 60) this.viewStep(dx < 0 ? 1 : -1); sx = null; };
+    if (!v.obj || v.objFor !== it.src) {
+      try {
+        const r = await fetch(it.src, { cache: "force-cache" }); if (!r.ok) throw new Error(r.status);
+        const blob = await r.blob(); if (gen !== this.vgen) return;
+        if (v.obj) URL.revokeObjectURL(v.obj);
+        v.obj = URL.createObjectURL(blob); v.objFor = it.src; v.bytes = blob.size; v.type = (blob.type || "").replace("image/", "").replace("+xml", "").toUpperCase();
+        v.w = v.h = 0;
+        await new Promise(ok => { const im = new Image(); im.onload = () => { v.w = im.naturalWidth; v.h = im.naturalHeight; ok(); }; im.onerror = ok; im.src = v.obj; });
+      } catch (e) { if (gen === this.vgen) stage.querySelector(".msg").textContent = "Couldn't load this picture."; return; }
+    }
+    if (gen !== this.vgen) return;
+    const kb = v.bytes >= 1048576 ? (v.bytes / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(v.bytes / 1024)) + " KB";
+    box.querySelector("#vinfo").textContent = `${v.w && v.h ? v.w + " × " + v.h + " px · " : ""}${kb}${v.type ? " · " + v.type : ""}`;
+    const w = v.w || 400, h = v.h || 100, dpr = window.devicePixelRatio || 1;
+    const sw = stage.clientWidth - 120, sh = stage.clientHeight - 40;
+    const scale = v.fit ? Math.max(0.01, Math.min(sw / w, sh / h)) : 1 / dpr;      // 1:1: one picture pixel per screen pixel
+    const cw = Math.round(w * scale), ch = Math.round(h * scale);
+    let art;
+    if (color) { art = document.createElement("div"); art.className = "art"; art.style.background = color; art.style.webkitMaskImage = art.style.maskImage = `url('${v.obj}')`; }
+    else { art = document.createElement("img"); art.src = v.obj; art.alt = it.name; }
+    art.style.width = cw + "px"; art.style.height = ch + "px";
+    stage.querySelector(".msg").replaceWith(art);
+  },
+  viewSay(t) { const i = document.getElementById("vinfo"); if (i) i.textContent = t; }, 
   render() {
     const d = this.data;
     if (!d) { this.el.innerHTML = `<main><h1>${this.manage ? "Manage catalog" : "Catalog"}</h1><p class="empty">${esc(this.err)}</p></main>`; return; }
@@ -1557,15 +1652,19 @@ const Catalog = {
       d.images.filter(i => !q || (i.category + " " + i.name).toLowerCase().includes(q))
         .forEach(i => (groups[i.category] = groups[i.category] || []).push(i));
       const color = this.own ? "" : (d.look.header_color || "");
+      const flat = Object.values(groups).flat(), at = new Map(flat.map((i, n) => [i.file, n]));
+      const vl = flat.map(i => ({ kind: "image", file: i.file, name: i.name, src: this.url("catalog_file", { kind: "image", name: i.file }) }));
       list.innerHTML = Object.keys(groups).length ? Object.entries(groups).map(([cat, items]) => `<h2>${esc(cat)}</h2><div class="grid">${
         items.map(i => `<div class="item ${!this.manage && (i.file === d.header || i.file === d.footer) ? "cur" : ""}">
           ${this.chk(i.file, i.starter || (i.users && i.users.length))}
-          <div class="pic" style="background:${this.bg()}">${this.pic(i.file, color)}</div>
+          <div class="pic" data-view="${at.get(i.file)}" title="Tap to see it full size" style="background:${this.bg()}">${this.pic(i.file, color)}</div>
           <div class="meta"><b title="${esc(i.name)}">${esc(i.name)}</b>${this.lockTag(i)}
             ${!this.manage && i.file === d.header ? '<span class="tag">✓ header</span>' : ""}${!this.manage && i.file === d.footer ? '<span class="tag">✓ footer</span>' : ""}
             ${this.manage ? "" : `<button data-use="header" data-f="${esc(i.file)}">Use as header</button><button data-use="footer" data-f="${esc(i.file)}">Use as footer</button>`}</div></div>`).join("")}</div>`).join("")
         : `<p class="empty">Nothing matches “${esc(this.q)}”.</p>`;
       list.querySelectorAll("[data-use]").forEach(b => b.onclick = () => this.use(b.dataset.use, b.dataset.f));
+      list.querySelectorAll("[data-view]").forEach(p => p.onclick = () => this.viewOpen(vl, +p.dataset.view));
+      this.lazy(list);
       this.selectBar("image", "headers and footers");
     };
     draw();
@@ -1580,11 +1679,13 @@ const Catalog = {
     const list = this.el.querySelector("#catlist");
     list.innerHTML = logos.length ? `<h2>Logos</h2><div class="grid">${logos.map(l => `<div class="item ${!this.manage && l.file === d.logo ? "cur" : ""}">
         ${this.chk(l.file, l.users.length)}
-        <div class="pic" style="background:${this.bg()}"><img loading="lazy" src="${this.url("catalog_file", { kind: "logo", name: l.file })}" alt=""></div>
+        <div class="pic" data-view="${logos.indexOf(l)}" title="Tap to see it full size" style="background:${this.bg()}"><img loading="lazy" src="${this.url("catalog_file", { kind: "logo", name: l.file })}" alt=""></div>
         <div class="meta"><b title="${esc(l.file)}">${esc(l.file)}</b>${this.lockTag(l)}${!this.manage && l.file === d.logo ? '<span class="tag">✓ logo</span>' : ""}
         ${this.manage ? "" : `<button data-use="logo" data-f="${esc(l.file)}">Use as logo</button>`}</div></div>`).join("")}</div>`
       : `<p class="empty">No logos yet. Upload one.</p>`;
     list.querySelectorAll("[data-use]").forEach(b => b.onclick = () => this.use("logo", b.dataset.f));
+    const lvl = logos.map(l => ({ kind: "logo", file: l.file, name: l.file, src: this.url("catalog_file", { kind: "logo", name: l.file }) }));
+    list.querySelectorAll("[data-view]").forEach(p => p.onclick = () => this.viewOpen(lvl, +p.dataset.view));
     this.el.querySelector("#catup").onclick = () => this.upload("logo", true);
     this.selectBar("logo", "logos");
   },
@@ -1601,9 +1702,11 @@ const Catalog = {
         (this.allowUse ? " Photos moved to Trash leave the rotation." : " Tick the box above to delete from it.") + `</div>` : "") +
       (d.photos.length ? `<div class="grid photos" style="margin-top:16px">${d.photos.map(p => `<div class="item">
         ${this.chk(p, locked)}
-        <div class="pic"><img loading="lazy" src="${this.url("catalog_file", { kind: "photo", name: p, folder: d.folder })}" alt=""></div>
+        <div class="pic" data-view="${d.photos.indexOf(p)}" title="Tap to see it full size"><img loading="lazy" src="${this.url("catalog_file", { kind: "photo", name: p, folder: d.folder })}" alt=""></div>
         <div class="meta"><b title="${esc(p)}">${esc(p.split("/").pop())}</b>${locked ? '<span class="lock use">In use</span>' : ""}</div></div>`).join("")}</div>`
       : `<p class="empty">No photos in ${esc(d.folder)} yet. Upload some.</p>`);
+    const pvl = d.photos.map(p => ({ kind: "photo", file: p, name: p.split("/").pop(), src: this.url("catalog_file", { kind: "photo", name: p, folder: d.folder, full: "1" }) }));
+    list.querySelectorAll("[data-view]").forEach(el => el.onclick = () => this.viewOpen(pvl, +el.dataset.view));
     this.el.querySelector("#catfolder").onchange = async e => { this.folder = e.target.value; this.allowUse = false; await this.load(); this.render(); };
     this.el.querySelector("#catup").onclick = () => this.upload("photo", true);
     const allow = this.el.querySelector("#catallow");

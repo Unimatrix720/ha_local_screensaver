@@ -357,6 +357,7 @@ class SchedSensor(ScreensaverEntity, SensorEntity):
     """Device schedules: "3 schedules · 10 devices". Attributes: devices, schedules, steps of the one being edited,
     now / next."""
     _attr_icon = "mdi:brightness-auto"
+    _unrecorded_attributes = frozenset({"devices", "schedules", "steps", "now", "next"})   # 0.8.5: dashboard only
 
     @property
     def native_value(self) -> str:

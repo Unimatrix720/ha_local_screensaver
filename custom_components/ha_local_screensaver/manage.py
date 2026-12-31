@@ -912,7 +912,10 @@ SENSORS = [("calendars", "Calendars", "mdi:calendar-multiple"),
 
 class ListSensor(ScreensaverEntity, SensorEntity):
     """Counts and lists for the Management tab, and Status (the last thing done there)."""
-    _unrecorded_attributes = frozenset({"activity"})     # who is editing: changes often, not worth keeping
+    # who is editing changes often; 0.8.5: the tables (devices, screensavers, folders, calendars, requests) are only
+    # for the dashboard: kept out of history so the database doesn't grow with every check-in
+    _unrecorded_attributes = frozenset({"activity", "tablets", "screensavers", "folders", "calendars", "requests",
+                                        "online", "upkeep", "logins", "users"})
 
     def __init__(self, mgr, key, field, name, icon) -> None:
         super().__init__(mgr, key, field, name)

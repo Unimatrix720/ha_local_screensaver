@@ -1,5 +1,6 @@
-# Screensaver dashboard: simple pages + Advanced + Management          Dashboard v7.7
-# For: HA Local Screensaver 0.8.4 (fixed entity IDs: works on every install, named or not)
+# Screensaver dashboard: simple pages + Advanced + Management          Dashboard v7.8
+# For: HA Local Screensaver 0.8.5 (fixed entity IDs: works on every install, named or not)
+#   v7.8: the picture previews are gone: open the Catalog and tap a picture to see it full size.
 #   v7.7: Name box (Create / Rename) on Screensavers and Message Templates; Find boxes and previews on
 #         Header & footer and Logo; Management › Message Templates (rename, remove).
 #   v7.6: Full Brightness Mode and Full brightness for admins only, with the Samsung Adaptive
@@ -1255,8 +1256,8 @@ views:
     - type: markdown
       text_only: true
       content: The **header** sits above the title, the **footer** under the message. 🎨 Tap a color square to color the picture.
-        Turn the color **off** to show a logo in its own colors (footer off = same color as the header). The **previews**
-        show the picture the way the screens draw it, on Background color 1.
+        Turn the color **off** to show a logo in its own colors (footer off = same color as the header). To see a picture
+        full size, open the **Catalog** and tap it.
     - type: heading
       heading: Header (above the title)
       heading_style: title
@@ -1289,16 +1290,6 @@ views:
       content: 📚 <a href="{{ state_attr('sensor.ha_screensaver_templates_template_preview_link', 'url') }}&catalog=headers"
         target="_blank">Open catalog</a> to browse every header picture, or 📤 <a href="{{ state_attr('sensor.ha_screensaver_templates_template_preview_link',
         'url') }}" target="_blank">Preview &amp; Files</a> → **📚 Catalog** to upload your own.
-    - type: picture-entity
-      entity: image.ha_screensaver_templates_header_preview
-      show_name: false
-      show_state: false
-      tap_action:
-        action: none
-      hold_action:
-        action: none
-      grid_options:
-        columns: full
     - type: heading
       heading: Header Color & Size
       heading_style: title
@@ -1362,16 +1353,6 @@ views:
       content: 📚 <a href="{{ state_attr('sensor.ha_screensaver_templates_template_preview_link', 'url') }}&catalog=headers"
         target="_blank">Open catalog</a> to browse every footer picture, or 📤 <a href="{{ state_attr('sensor.ha_screensaver_templates_template_preview_link',
         'url') }}" target="_blank">Preview &amp; Files</a> → **📚 Catalog** to upload your own.
-    - type: picture-entity
-      entity: image.ha_screensaver_templates_footer_preview
-      show_name: false
-      show_state: false
-      tap_action:
-        action: none
-      hold_action:
-        action: none
-      grid_options:
-        columns: full
     - type: heading
       heading: Footer Color & Size
       heading_style: title
@@ -2873,8 +2854,8 @@ views:
     - type: markdown
       text_only: true
       content: The **header** sits above the title, the **footer** under the message. 🎨 Tap a color square to color the picture;
-        turn the color **off** to show a logo in its own colors. The **previews** show the picture the way the screens draw
-        it, on Background color 1.
+        turn the color **off** to show a logo in its own colors. To see a picture full size, open the **Catalog** and tap
+        it.
     - type: heading
       heading: Header (above the title)
       heading_style: title
@@ -2907,16 +2888,6 @@ views:
       content: 📚 <a href="{{ state_attr('sensor.ha_screensaver_editor_preview_link', 'url') }}&catalog=headers" target="_blank">Open
         catalog</a> to browse every header picture, or 📤 <a href="{{ state_attr('sensor.ha_screensaver_editor_preview_link',
         'url') }}" target="_blank">Preview &amp; Files</a> → **📚 Catalog** to upload your own.
-    - type: picture-entity
-      entity: image.ha_screensaver_editor_header_preview
-      show_name: false
-      show_state: false
-      tap_action:
-        action: none
-      hold_action:
-        action: none
-      grid_options:
-        columns: full
     - type: heading
       heading: Header Color & Size
       heading_style: title
@@ -2982,16 +2953,6 @@ views:
       content: 📚 <a href="{{ state_attr('sensor.ha_screensaver_editor_preview_link', 'url') }}&catalog=headers" target="_blank">Open
         catalog</a> to browse every footer picture, or 📤 <a href="{{ state_attr('sensor.ha_screensaver_editor_preview_link',
         'url') }}" target="_blank">Preview &amp; Files</a> → **📚 Catalog** to upload your own.
-    - type: picture-entity
-      entity: image.ha_screensaver_editor_footer_preview
-      show_name: false
-      show_state: false
-      tap_action:
-        action: none
-      hold_action:
-        action: none
-      grid_options:
-        columns: full
     - type: heading
       heading: Footer Color & Size
       heading_style: title
@@ -3414,16 +3375,6 @@ views:
       content: 📚 <a href="{{ state_attr('sensor.ha_screensaver_editor_preview_link', 'url') }}&catalog=logos" target="_blank">Open
         catalog</a> to browse and pick a logo, or 📤 <a href="{{ state_attr('sensor.ha_screensaver_editor_preview_link', 'url')
         }}" target="_blank">Preview &amp; Files</a> → **📚 Catalog** › Logos to upload your own.
-    - type: picture-entity
-      entity: image.ha_screensaver_editor_logo_preview
-      show_name: false
-      show_state: false
-      tap_action:
-        action: none
-      hold_action:
-        action: none
-      grid_options:
-        columns: full
     - type: heading
       heading: Logo Style & Size
       heading_style: title

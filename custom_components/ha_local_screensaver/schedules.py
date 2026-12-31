@@ -120,9 +120,24 @@ def ignored(mgr) -> tuple[set, set]:
             {mgr.tablet_address(t) for t in tids} - {None})
 
 
+def _ents_cache(hass: HomeAssistant) -> dict:
+    """0.8.5: Fully entity IDs per device, looked up once (entity registry lookups were most of the cost of every
+    dashboard update). Emptied whenever the entity or device registry changes."""
+    data = hass.data.setdefault(f"{DOMAIN}_fully_ents", {})
+    if "unsub" not in data:
+        @callback
+        def clear(_event) -> None:
+            data["ents"].clear()
+        data["ents"] = {}
+        data["unsub"] = [hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, clear),
+                         hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, clear)]
+    return data["ents"]
+
+
 def fully_devices(hass: HomeAssistant, mgr=None) -> list[FullyDevice]:
     """Every Fully Kiosk Browser device in Home Assistant; with mgr, without the ones set not to use Fully."""
     dev_reg, ent_reg = dr.async_get(hass), er.async_get(hass)
+    cache = _ents_cache(hass)
     out = []
     for fentry in hass.config_entries.async_entries(FULLY):
         coord = getattr(fentry, "runtime_data", None)
@@ -131,10 +146,13 @@ def fully_devices(hass: HomeAssistant, mgr=None) -> list[FullyDevice]:
             serial = next((i[1] for i in dev.identifiers if i[0] == FULLY), None)
             if not serial:
                 continue
-            ents = {k: ent_reg.async_get_entity_id(p, FULLY, f"{serial}-{k}") for p, k in FULLY_ENTS}
+            ents = cache.get((fentry.entry_id, dev.id, serial))
+            if ents is None:
+                ents = {k: v for p, k in FULLY_ENTS if (v := ent_reg.async_get_entity_id(p, FULLY, f"{serial}-{k}"))}
+                cache[(fentry.entry_id, dev.id, serial)] = ents
             addr = urlparse(dev.configuration_url or "").hostname or fentry.data.get("host")
-            out.append(FullyDevice(dev.id, dev.name_by_user or dev.name or serial, addr,
-                                   {k: v for k, v in ents.items() if v}, dict(data.get("settings") or {}),
+            out.append(FullyDevice(dev.id, dev.name_by_user or dev.name or serial, addr, dict(ents),
+                                   data.get("settings") or {},     # read only: not copied (0.8.5)
                                    bool(getattr(coord, "last_update_success", False)), fentry.entry_id))
     if mgr is not None:
         ids, addrs = ignored(mgr)

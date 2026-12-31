@@ -5,7 +5,6 @@ from types import SimpleNamespace
 
 import pytest
 from PIL import Image
-from homeassistant.components.image import async_get_image
 from homeassistant.core import Context
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
@@ -66,48 +65,6 @@ async def test_084_find_boxes(hass, media):
     await _call(hass, "text", "set_value", f"text.{E}_find_logo", value="sponsor 1")
     assert st(hass, f"select.{E}_logo_source").attributes["options"] == ["None", "Sponsor 1.png", "Sponsor 10.png",
                                                                          "Sponsor 11.png"]
-
-
-async def test_084_previews(hass, media):
-    entry = await _setup(hass)
-    mgr = entry.runtime_data
-    img = await async_get_image(hass, f"image.{E}_header_preview")
-    assert img.content_type == "image/svg+xml" and b"Nothing picked" in img.content
-    before = st(hass, f"image.{E}_header_preview").state
-    await _call(hass, "select", "select_option", f"select.{E}_message_image_1_header", option="Wildlife - Elk header")
-    assert st(hass, f"image.{E}_header_preview").state != before                # the picture redraws
-    assert st(hass, f"image.{E}_header_preview").attributes["picture"] == "Wildlife - Elk header.svg"
-    img = await async_get_image(hass, f"image.{E}_header_preview")
-    assert b"data:image/svg+xml;base64," in img.content and b'flood-color="#d9b76a"' in img.content
-    # footer color off: the header's color; header color off too: its own colors
-    await _call(hass, "select", "select_option", f"select.{E}_message_image_2_footer", option="Wildlife - Elk footer")
-    await _call(hass, "light", "turn_off", f"light.{E}_message_image_2_footer_color")
-    img = await async_get_image(hass, f"image.{E}_footer_preview")
-    assert b'flood-color="#d9b76a"' in img.content
-    await _call(hass, "light", "turn_off", f"light.{E}_message_image_1_header_color")
-    img = await async_get_image(hass, f"image.{E}_footer_preview")
-    assert b"flood-color" not in img.content
-    # the template's own preview follows its draft
-    await _call(hass, "select", "select_option", f"select.{T}_message_image_2_footer", option="Ocean - Shark footer")
-    assert st(hass, f"image.{T}_footer_preview").attributes["picture"] == "Ocean - Shark footer.svg"
-    # logo preview: a bitmap with its Logo style; header = Screensaver logo shows it too
-    logos = media / "Screensaver Logos"
-    logos.mkdir(exist_ok=True)
-    Image.new("RGBA", (300, 100), (255, 255, 255, 255)).save(logos / "Acme.png")
-    await _call(hass, "button", "press", "button.ha_screensaver_default_photo_rescan")
-    await _rescanned(hass, entry)
-    await _call(hass, "select", "select_option", f"select.{E}_logo_source", option="Acme.png")
-    await _call(hass, "select", "select_option", f"select.{E}_logo_style", option="Light card")
-    img = await async_get_image(hass, f"image.{E}_logo_preview")
-    assert b"data:image/png;base64," in img.content and b'fill="#f4f1ea"' in img.content
-    await _call(hass, "select", "select_option", f"select.{E}_message_image_1_header", option="Screensaver logo")
-    img = await async_get_image(hass, f"image.{E}_header_preview")
-    assert b"data:image/png;base64," in img.content
-    # a missing file says so
-    (logos / "Acme.png").unlink()
-    img = await async_get_image(hass, f"image.{E}_logo_preview")
-    assert b"File not found: Acme.png" in img.content
-    assert mgr.find == {}
 
 
 async def test_084_rename_on_editing_pages(hass, media):
@@ -177,11 +134,11 @@ async def test_084_management_templates(hass, media):
 
 
 async def test_084_dashboard_entities_exist(hass, media):
-    """Every fixed entity the shipped dashboard (v7.7) uses exists (Pairing mode, one screensaver)."""
+    """Every fixed entity the shipped dashboard uses exists (Pairing mode, one screensaver)."""
     import re
     await _setup(hass, {"calendars": [], "screensavers": {"kitchen": "Kitchen"}, "access": "pairing"})
     y = open(os.path.join(os.path.dirname(browse.__file__), "dashboard", "screensaver_dashboard.yaml")).read()
-    assert "Dashboard v7.7" in y.splitlines()[0]
+    assert "Dashboard v7.8" in y.splitlines()[0]
     ids = set(re.findall(r"\b(?:select|text|button|switch|sensor|image|number|light|time|datetime|binary_sensor)"
                          r"\.ha_screensaver_[a-z0-9_]+", y))
     assert sorted(i for i in ids if hass.states.get(i) is None) == []

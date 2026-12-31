@@ -1,6 +1,7 @@
 """HA Local Screensaver - photo + clock + calendar + weather screensaver for wall tablets."""
 from __future__ import annotations
 
+import logging
 import re
 
 import voluptuous as vol
@@ -18,10 +19,28 @@ from .entity import FIXED_PREFIX, fixed_object_id, screen_keys, tablet_keys
 from .manager import ScreensaverManager, slugify
 from .views import ALL_VIEWS
 
+_LOGGER = logging.getLogger(__name__)
+
 RESET_SCHEMA = vol.Schema({
     vol.Required("device_id"): cv.string,
     vol.Optional("setting"): vol.In(list(SETTING_NAMES)),
 })
+
+
+def _pickers_085(mgr, ent_reg, entry) -> None:
+    """0.8.5, once: turn off each screensaver's and the Default's own Message image 1 header / 2 footer pickers (the
+    dashboard uses the Screensaver Editor's and Message Templates'). Ones turned back on later stay on."""
+    keep = {f"{k}_{f}" for k in (EDITOR_KEY, TEMPLATES_KEY) for f in ("header_file", "footer_file")}
+    n = 0
+    for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
+        if (e.domain == "select" and e.unique_id.endswith(("_header_file", "_footer_file")) and e.unique_id not in keep
+                and e.disabled_by is None):
+            ent_reg.async_update_entity(e.entity_id, disabled_by=er.RegistryEntryDisabler.INTEGRATION)
+            n += 1
+    mgr.pickers_085 = True
+    mgr._save()
+    if n:
+        _LOGGER.info("Turned off %s per-screensaver Message image pickers (the Screensaver Editor sets them)", n)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -55,6 +74,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             dev_reg.async_remove_device(device.id)
         elif mgr.upgraded and device.name_by_user:
             dev_reg.async_update_device(device.id, name_by_user=None)   # 0.4.0 names: Default / Screensaver / Tablet
+
+    if not mgr.pickers_085:
+        _pickers_085(mgr, ent_reg, entry)
 
     before = {e.entity_id for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)}
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

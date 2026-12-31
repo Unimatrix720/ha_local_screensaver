@@ -2,6 +2,17 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.8.5
+- **Faster, lighter:**
+  - No longer looks at every state change in Home Assistant: only the picked device's Fully Kiosk entities are watched (for the Devices page controls).
+  - The big tables (Devices, Device Schedules, Message templates, Screensavers and other lists) are kept out of Home Assistant's history, so the database no longer grows with every check-in (about 11 MB a day with 30 devices before). The counts are still recorded.
+  - The picture list and the Fully device list are worked out once and reused: picking a header or footer, and updates of every entity at once (rescans, uploads), are about 4–5× quicker.
+- **Each screensaver's own header and footer pickers are off** (also the Default's): they carried all 580 picture names to every dashboard and phone app for nothing (about half of everything HA sends when a dashboard opens). Upgrading turns them off once, new screensavers start with them off. Set headers and footers in the Screensaver Editor or Message Templates as before. ⚠️ An automation or pasted dashboard that uses `select.ha_screensaver_screensaver_<name>_message_image_1_header` / `_2_footer` (or `ha_screensaver_default_…`): turn that entity back on in Settings › Entities; it stays on.
+- **The 0.8.4 previews are gone** (Header / Footer / Logo preview): they slowed every pick down. See pictures in the Catalog instead.
+- **Catalog full-size view:** tap any header, footer, logo or photo. Fit or 1:1, background (screensaver's, dark, light, see-through), header color or own colors, size in pixels, file size and type, Use as header / footer / logo, ‹ › / arrow keys / swipe, Esc to close.
+- **Catalog loads pictures as you scroll** (one-color pictures all loaded at once before).
+- Dashboard v7.8.
+
 ## 0.8.4
 - **426 new starter images** (580 in all): headers and footers in one color and "(color)" for Spring, Summer, Fall and Winter; Wildlife (elk, deer, moose, bear, buffalo, mountain lion, bighorn sheep, wolf, fox, eagles, turkey, duck, pheasant, trout: full bodies and heads); Ocean (sharks, sea turtle, whale, dolphin, seahorse, jellyfish, manta ray, octopus, squid, lobster, starfish); Outdoors (camping, hunting, fishing, off-road, hiking, trail riding, red rock, cabin); Vacation; more Holidays; Food; Home; Weather and Notice; Venue; Kids; plus plain silhouettes. Copied once like the others: a deleted one stays deleted, your own pictures aren't touched.
 - **Find boxes:** **Find header image** and **Find footer image** on the Screensaver Editor and Message Templates, and **Find logo** on the Screensaver Editor (shown on the dashboard only with more than 10 logos). Type part of a name and that one pick list only shows matches (the current pick and None always stay); a note shows how many match. Each box clears itself after 10 minutes.

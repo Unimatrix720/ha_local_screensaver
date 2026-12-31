@@ -440,6 +440,7 @@ class ScreensaverManager:
                 self.checkin.setdefault(k, False)
                 self.offline[k] = OFFLINE_DEFAULT
         self.seen_once = set(data.get("seen_once", []))
+        self.pickers_085 = bool(data.get("pickers_085"))     # 0.8.5: per-screensaver image pickers turned off once
         self._sync_calendars()
         self._opts_seen = copy.deepcopy(dict(self.entry.options))   # what the entities were made for (0.6.2)
         await self._load_tablets()
@@ -1080,7 +1081,7 @@ class ScreensaverManager:
                 "starter_copied": self.starter_copied, "starter_templates": self.starter_templates,
                 "samples": self.samples, "preview_cards": self.preview_cards,
                 "dash": self.dash, "online": self.online, "trash": self.trash, "accounts": self.accounts,
-                "ids": 0 if self.ids_080 else 80, **schedules.save_data(self), **upkeep.save_data(self)}
+                "ids": 0 if self.ids_080 else 80, "pickers_085": True, **schedules.save_data(self), **upkeep.save_data(self)}
 
     def _migrate_alarm_setting(self) -> str | None:
         """0.3.0 kept an 'alarm_entity' per device. 0.3.1 has one panel in Configure plus a Show alarm switch.
@@ -2200,9 +2201,10 @@ class ScreensaverManager:
     def catalog_photos(self, folder: str) -> list[str]:
         return sorted(self.index.get(folder, {}), key=self._natural)
 
-    def catalog_file(self, kind: str, name: str, folder: str = "") -> str | None:
+    def catalog_file(self, kind: str, name: str, folder: str = "", full: bool = False) -> str | None:
         """The file a Catalog picture shows: an image or logo from its media folder (by plain name), or a photo's
-        small thumbnail (made from its cached copy). None if it isn't one."""
+        small thumbnail (made from its cached copy; full=True: the photo itself, for the full-size view, 0.8.5).
+        None if it isn't one."""
         if kind in ("image", "logo"):
             files = self.image_files if kind == "image" else self.logo_files
             if name not in files or "/" in name or "\\" in name:
@@ -2213,6 +2215,8 @@ class ScreensaverManager:
             src = self.photo_path(folder, name)
             if not src:
                 return None
+            if full:
+                return src
             thumb = os.path.join(self.cache_dir, "thumb_" + os.path.splitext(os.path.basename(src))[0] + ".jpg")
             if not os.path.isfile(thumb):
                 from PIL import Image                     # noqa: PLC0415

@@ -19,9 +19,9 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 import logging
 
-from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.core import callback
-from homeassistant.helpers.event import async_call_later, async_track_time_interval
+from homeassistant.helpers.event import (async_call_later, async_track_state_change_event,
+                                         async_track_time_interval)
 from homeassistant.util import dt as dt_util
 
 from .const import ACCESS_PAIRING, MANAGE_KEY as M, TABLET_PREFIX
@@ -189,12 +189,35 @@ def start(mgr, restarted: bool) -> None:
         mgr.upkeep_restart = {"at": _now() + timedelta(seconds=RESTART_DELAY), "done": set()}
         mgr._unsubs.append(async_call_later(mgr.hass, RESTART_DELAY + 1, tick))
 
+    # The picked device's Fully entities: its controls on the Devices page follow them. 0.8.5: only those entities
+    # are watched (it used to look at every state change in Home Assistant), re-picked when the Management device
+    # updates (a new pick, a device added) and every minute.
+    watch = {"ents": frozenset(), "unsub": None}
+
     @callback
-    def changed(event) -> None:
-        """A Fully entity of the picked device changed: its controls on the Devices page follow."""
-        if event.data.get("entity_id") in _picked_ents(mgr):
-            mgr._notify(M)
-    mgr._unsubs.append(mgr.hass.bus.async_listen(EVENT_STATE_CHANGED, changed))
+    def changed(_event) -> None:
+        mgr._notify(M)
+
+    @callback
+    def follow(_now=None) -> None:
+        ents = frozenset(_picked_ents(mgr))
+        if ents == watch["ents"]:
+            return
+        if watch["unsub"]:
+            watch["unsub"]()
+            watch["unsub"] = None
+        watch["ents"] = ents
+        if ents:
+            watch["unsub"] = async_track_state_change_event(mgr.hass, list(ents), changed)
+
+    @callback
+    def stop() -> None:
+        if watch["unsub"]:
+            watch["unsub"]()
+            watch["unsub"] = None
+    mgr._unsubs += [mgr.async_add_listener(M, follow), async_track_time_interval(mgr.hass, follow, timedelta(minutes=1)),
+                    stop]
+    follow()
 
 
 def _picked_ents(mgr) -> set:

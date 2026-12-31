@@ -12,6 +12,8 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .const import (CALENDAR_ADD_PICK, CALENDAR_REMOVE_PICK, EDITOR_KEY, SAMPLE_COUNT, FOOTER_POSITION, MESSAGE_CARD, LOGO_HEADER, SCREENSAVER_LOGO, NEW_TEMPLATE, NO_TEMPLATE, PREVIEW_OFF, TEMPLATES_KEY, BACKGROUND, BOARD_EMPTY, BOARD_STYLE, CALENDAR_STYLE, CARD_LOOK, CARD_SIDE, CLOCK_STYLE, DEFAULT_KEY,
                     IMAGES_FOLDER, LOGO_BACKING, MESSAGE_ALIGN, MESSAGE_FONTS, MESSAGE_SIZE, NO_CALENDAR, NO_WEATHER,
                     PHOTO_ORDER, SAME_AS_TITLE, TABLET_PREFIX, WEATHER_CARD)
+import collections
+import functools
 import os
 
 from .manager import IMG_PREFIX
@@ -188,12 +190,26 @@ class LogoSelect(ScreensaverEntity, SelectEntity):
 
 
 def image_labels(files: list[str]) -> dict[str, str]:
-    """Pick list label -> file: "Holiday - Christmas trees" (the file type only shown when two files share a name)."""
+    """Pick list label -> file: "Holiday - Christmas trees" (the file type only shown when two files share a name).
+    0.8.5: worked out once per list of files (it was rebuilt, slowly, for every pick list on every update)."""
+    return dict(_image_labels(tuple(files)))
+
+
+@functools.lru_cache(maxsize=8)
+def _image_labels(files: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
     stems = [os.path.splitext(f)[0] for f in files]
-    return {(stem if stems.count(stem) == 1 else f): f for stem, f in zip(stems, files)}
+    counts = collections.Counter(stems)
+    return tuple(((stem if counts[stem] == 1 else f), f) for stem, f in zip(stems, files))
 
 
 class ImageSelect(ScreensaverEntity, SelectEntity):
+    @property
+    def entity_registry_enabled_default(self) -> bool:
+        """0.8.5: only the Screensaver Editor's and Message Templates' pickers are on to start with. Each
+        screensaver's own (and the Default's) carry the whole 580-picture list to every dashboard for nothing:
+        the dashboard sets them through the editor. Turn one back on in Settings › Entities if needed."""
+        return self.key in (EDITOR_KEY, TEMPLATES_KEY)
+
     """Message header / footer: None or an image in /media/Screensaver Images (shown on the Message board above /
     below the message; a new file shows after the next photo rescan). The starter images are named
     "Category - Name", so the list groups itself."""

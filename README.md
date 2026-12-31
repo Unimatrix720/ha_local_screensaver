@@ -205,7 +205,7 @@ A non-admin manager can't open Configure, so the **Message Templates** device ha
 - On the Template preview link page, **Upload header** / **Upload footer** save a picture into Screensaver Images and pick it in the template being edited.
 - **Template save** keeps the changes (a new template when Template is New). **Template save as new** makes a copy under a new Template name. Nothing changes on any screen until a save.
 - **Rename template** (0.8.4): renames the template being edited to the name in **New template name**, right away (not with Save). Screensavers that use it keep it. Calendar events pick templates by name, so **Template status** `note` says which `template:` lines to update.
-- **Find header image** / **Find footer image**, **Header preview** / **Footer preview**: see Find and previews, below.
+- **Find header image** / **Find footer image**: see Find boxes, below. To see a picture full size, open the **Catalog** and tap it.
 - Templates are removed on **Management › Message Templates** (Manager and admins) or in Configure, not here.
 
 ## Starter headers and footers
@@ -251,10 +251,14 @@ Build a template for a client and send it to them as a file or a code.
 
 [![Template preview page with Files, Upload and Catalog](docs/screens/preview_page.jpg)](docs/screens/preview_page.jpg)
 
-## Find and previews (0.8.4)
+## Find boxes (0.8.4)
 
 - **Find header image**, **Find footer image** (Screensaver Editor and Message Templates) and **Find logo** (Screensaver Editor): type part of a name (*elk*, *winter*) and that one pick list only shows the pictures whose names have it. None and the picture picked now always stay. The box's `matches` / `total` attributes give the count. Each box narrows only its own list, and clears itself after 10 minutes (everyone on the dashboard shares it). Find logo is shown on the dashboard only when there are more than 10 logos.
-- **Header preview**, **Footer preview** (both) and **Logo preview** (Screensaver Editor): image entities that draw the picked picture the way the screens do. One-color pictures in their Message image color (footer color off = the header's color; both off = their own colors), on Background color 1. The logo with its Logo style (card, shadow or glow). Header = Screensaver logo shows the logo. A missing or unreadable file says so. They follow the editor's unsaved changes.
+- 0.8.4's Header / Footer / Logo preview pictures were removed in 0.8.5 (they slowed every pick down): the **Catalog** shows each picture, full size.
+
+## Each screensaver's own header and footer pickers (0.8.5)
+
+Each screensaver's (and the Default's) own **Message image 1 header** and **Message image 2 footer** pickers are **off** to start with: they carried the whole picture list (580 names) to every dashboard and phone app for nothing, since the dashboard sets them through the Screensaver Editor. Upgrading turns them off once. The header and footer still show; set them in the Screensaver Editor (or Message Templates). To use one in an automation, turn it back on in **Settings › Entities** (it stays on).
 
 ## Screensaver Editor (dashboard)
 
@@ -289,6 +293,8 @@ The preview link (Screensaver Editor's **Preview link**, Message Templates' **Te
   - **Headers & footers**: by category (your uploads first, under Yours), with a search box, drawn on your background in your header color (**Show own colors** for the image as-is). **Use as header** / **Use as footer**; **Upload a picture**.
   - **Logos** (screensavers): **Use as logo**; **Upload a logo**.
   - **Photos** (screensavers): the photo folder's photos as thumbnails (any library folder). **Upload photos** (shrunk to the Photo size).
+  - **Full-size view** (0.8.5): tap any picture, logo or photo. **Fit** (fills the screen; the starter pictures are drawn sharp at any size) or **1:1** (one picture pixel per screen pixel). Background: the screensaver's, Dark, Light or See-through (a checkerboard). Headers and footers in the header color or **Own colors**. Its size in pixels, file size and type. **Use as header** / **Use as footer** / **Use as logo** right there; ‹ › or the arrow keys (or a swipe) for the next one; Esc or ✕ to close. Photos show the copy the screens use.
+  - Pictures load as you scroll, so the page opens fast even with all 580 starter images.
 - Add `&catalog=headers`, `logos` or `photos` to a preview link to open the Catalog on that section. Home network only, and only with the link's token.
 - **Manage catalog** (Management › Files › **Open manage catalog**, Manager and admins): a one-use link, valid 5 minutes and used up when opened. Tick pictures or photos (or **Select all**) and **Move to Trash**. Built-in headers and footers and pictures in use can't be deleted; photos in a folder a screensaver rotates through need **Allow deleting photos from folders a screensaver uses** ticked. The **Trash** tab restores or deletes for good; Trash empties itself after Trash keep days (30).
 
@@ -586,8 +592,8 @@ Change it under **Configure → Access**.
 | Preview link | Screensaver Editor | A link (also in `url`) that shows the screensaver with the unsaved changes, live, with Export / Import, Upload and the Catalog |
 | New screensaver name / New screensaver start / Create screensaver | Screensaver Editor | Name, Start fresh or Copy of the screensaver being edited, then make it (the editor opens it). Add screensaver and Save as new screensaver do the same in one step |
 | Rename screensaver | Screensaver Editor | The screensaver being edited gets the name in New screensaver name (0.8.4) |
-| Find header image / Find footer image, Header preview / Footer preview | Screensaver Editor, Message Templates | Narrow one pick list by name (clears after 10 minutes); the picked picture as the screens draw it (0.8.4) |
-| Find logo, Logo preview | Screensaver Editor | The same for Logo source (Find logo is unavailable with 10 logos or fewer) |
+| Find header image / Find footer image | Screensaver Editor, Message Templates | Narrow one pick list by name (clears after 10 minutes) (0.8.4) |
+| Find logo | Screensaver Editor | The same for Logo source (unavailable with 10 logos or fewer) |
 | Sample 1–3 title / content / template | Screensaver Editor | Messages the previews rotate through instead of the real ones |
 | Background colors swap | Screensaver Editor, Message Templates | Color 1 and Color 2 trade places (waits for Save) |
 | Pairing waiting / code / device name / screensaver, Pair device, Pairing clear requests | Screensaver Editor | Pair devices from a dashboard (Pairing mode, with Pair from the dashboard on in Configure → Access) |

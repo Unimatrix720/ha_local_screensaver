@@ -548,7 +548,8 @@ class CatalogFileView(_Base):
         if kind == "trash":
             path = await self.hass.async_add_executor_job(files.trash_file, mgr, q.get("name", ""))
         else:
-            path = await self.hass.async_add_executor_job(mgr.catalog_file, kind, q.get("name", ""), folder)
+            path = await self.hass.async_add_executor_job(mgr.catalog_file, kind, q.get("name", ""), folder,
+                                                          q.get("full") == "1")
         if not path:
             return web.Response(status=404)
         ctype = _LOGO_TYPES.get(os.path.splitext(path)[1].lower()) or (
