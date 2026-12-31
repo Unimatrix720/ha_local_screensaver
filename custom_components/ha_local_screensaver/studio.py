@@ -56,12 +56,12 @@ SECTIONS = [
         ("says", "What it says", ["message_text", "message_content", "message_ends", "message_calendar",
                                   "message_rotate", "message_fade"], None),
         ("card", "As a card over photos", ["message_card", "message_card_always"], ("background!", MSG_BOARD)),
-        ("look", "How it looks", ["message_template", "#Text", "message_font", "message_content_font", "message_size",
-                                  "message_align", "message_color", "message_color2", "message_height", "#Header",
-                                  "header_file", "header_color", "header_size", "#Footer", "footer_file_follow",
-                                  "footer_file", "footer_color_follow", "footer_color", "footer_size",
-                                  "footer_position", "#Board background", "board_color", "board_color2",
-                                  "board_style", "#Card look", "card_look"], ("look", None)),
+        ("look", "How it looks", ["message_template", "#Card look", "card_look", "#Board background", "board_color",
+                                  "board_color2", "board_style", "#Text", "message_font", "message_content_font",
+                                  "message_size", "message_align", "message_color", "message_color2",
+                                  "message_height", "#Header", "header_file", "header_color", "header_size",
+                                  "#Footer", "footer_file_follow", "footer_file", "footer_color_follow",
+                                  "footer_color", "footer_size", "footer_position"], ("look", None)),
     ]),
     ("clock", "Clock", [("clock", None, ["clock_position", "clock_style", "clock_size", "clock_date", "clock_24h",
                                          "clock_weather"], None)]),
@@ -75,6 +75,8 @@ SECTIONS = [
 ]
 # hidden sub-settings: shown only when another setting has a value
 SHOW_ONLY = {"board_default": ("board_empty", "Default message"), "board_default_content": ("board_empty", "Default message")}
+# 0.9.3: Card look is also the screensaver's own cards' look over photos: Modify / Back to the template leave it alone
+KEEP_OWN = ("card_look",)
 SETTING_DOMAINS = ("select", "number", "switch", "text", "light", "datetime")
 CARD_SLOTS = [f"slot_card_{n}" for n in range(1, 6)]
 CORNER_SLOTS = {"left": [f"slot_left_{n}" for n in range(1, 4)], "right": [f"slot_right_{n}" for n in range(1, 4)]}
@@ -277,7 +279,7 @@ class Studio:
                 "token": s.token, "can_edit": bool(holder and holder.token == s.token),
                 "locked_by": holder.user_name if holder and holder.token != s.token else None,
                 "unsaved": s.unsaved() - len(same) - (1 if "message_template_base" in s.edits else 0), "note": s.note or None, "sections": sections, "layout": layout,
-                "template": tpl, "look": look, "follow": follow,
+                "template": tpl, "look": look, "follow": follow, "fonts": _fonts(),
                 "showing": bool(self.showing(s.key) is s), "sizes": self.sizes(s.key), "version": VERSION}
 
     def _sections(self, ents: dict, s: Session, own: set, tpl: dict | None) -> list[dict]:
@@ -307,6 +309,8 @@ class Studio:
                     if f in SHOW_ONLY and mgr.get(EDITOR_KEY, SHOW_ONLY[f][0]) != SHOW_ONLY[f][1]:
                         continue
                     row = self._field(ents[f], s, own, tpl if sid == "message" else None)
+                    if sid == "message" and f in KEEP_OWN and tpl:
+                        row["value"] = mgr.template_look(tpl["id"]).get(f)   # the template's (the board's cards)
                     if sid == "cards" and f == "card_look":
                         row["plain"] = True                  # the cards' own look, not the template's
                     rows.append(row)
@@ -403,7 +407,8 @@ class Studio:
                 look = mgr.template_look(tid)
                 await self._apply(self.entities()["message_template"], NO_TEMPLATE)
                 for lf, lv in look.items():                  # the look stays as it was, now the screensaver's own
-                    mgr._editor_set(lf, lv)
+                    if lf not in KEEP_OWN:
+                        mgr._editor_set(lf, lv)
                 mgr._editor_set("message_template_base", tid)   # 0.9.2: remembers where it came from
             elif f in LOOK_FIELDS and tid in mgr.templates:
                 if target != "template":
@@ -435,7 +440,8 @@ class Studio:
             look = mgr.template_look(tid)
             await self._apply(self.entities()["message_template"], NO_TEMPLATE)
             for lf, lv in look.items():
-                mgr._editor_set(lf, lv)
+                if lf not in KEEP_OWN:
+                    mgr._editor_set(lf, lv)
             mgr._editor_set("message_template_base", tid)
             s.tpl_mode = False
 
@@ -449,8 +455,9 @@ class Studio:
                 raise ValueError("That template is gone.")
             default = mgr.effective(DEFAULT_KEY)
             for lf in LOOK_FIELDS:
-                mgr._editor_set(lf, default.get(lf))
-                s.resets.discard(lf)
+                if lf not in KEEP_OWN:
+                    mgr._editor_set(lf, default.get(lf))
+                    s.resets.discard(lf)
             await self._apply(self.entities()["message_template"], mgr.templates[base]["name"])
             mgr._editor_set("message_template_base", "")
         s.tpl_mode = False
@@ -495,9 +502,9 @@ class Studio:
             self.reset(s, f)
         return len(fields)
 
-    async def move(self, s: Session, item: str, to_slot: str) -> None:
+    async def move(self, s: Session, item: str, to_slot: str) -> str | None:
         """Card layout: put an item in a slot (what was there goes where the item was, when it fits; None takes the
-        item off the screen)."""
+        item off the screen). Returns the card that a full stack pushed off the screen (0.9.3), if any."""
         self._editable(s)
         ents = self.entities()
         if to_slot != "remove" and to_slot not in ents:
@@ -512,6 +519,20 @@ class Studio:
             there = ents[to_slot].current_option
             if item not in ents[to_slot].options:
                 raise ValueError(f"{item} can't go in {ents[to_slot]._attr_name}.")
+            slots = [f for f in CARD_SLOTS if f in ents]
+            if to_slot in slots and where not in slots and there not in (None, EMPTY):
+                # 0.9.3: into the stack from off the screen or a corner: the cards from here down move down one
+                cards = [ents[f].current_option for f in slots]
+                i = slots.index(to_slot)
+                j = next((k for k in range(i, len(slots)) if cards[k] in (None, EMPTY)), None)
+                dropped = None
+                if j is None:
+                    j, dropped = len(slots) - 1, cards[-1]
+                    await self._apply(ents[slots[j]], EMPTY)
+                for k in range(j, i, -1):
+                    await self._apply(ents[slots[k]], cards[k - 1])
+                await self._apply(ents[to_slot], item)
+                return dropped
             await self._apply(ents[to_slot], item)
             if where and where != to_slot and there not in (None, EMPTY) and there in ents[where].options:
                 await self._apply(ents[where], there)
@@ -626,6 +647,15 @@ class Studio:
         return out
 
 
+def _fonts() -> list[dict]:
+    """0.9.3 font picker: each Message font's file (and whether it has a bold one)."""
+    import os  # noqa: PLC0415
+    from .const import MESSAGE_FONTS  # noqa: PLC0415
+    d = os.path.join(os.path.dirname(__file__), "www", "fonts")
+    return [{"name": n, "file": f, "bold": bool(f) and os.path.isfile(os.path.join(d, f + "-700.woff2"))}
+            for n, f in MESSAGE_FONTS.items()]
+
+
 def _can_turn_off() -> set:
     from .light import CAN_TURN_OFF  # noqa: PLC0415
     return set(CAN_TURN_OFF)
@@ -694,7 +724,8 @@ async def api(hass: HomeAssistant, user, msg: dict) -> dict:
     elif cmd == "choices":
         return st.choices(s, msg.get("value") or "")
     elif cmd == "move":
-        await st.move(s, msg["item"], msg["slot"])
+        if off := await st.move(s, msg["item"], msg["slot"]):
+            return {**st.state(s), "bumped_off": off}
     elif cmd == "clock":
         await st.clock(s, msg["value"])
     elif cmd == "discard":

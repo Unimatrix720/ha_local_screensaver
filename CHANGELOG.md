@@ -2,6 +2,13 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.9.3
+- **Studio: font picker.** Title font and Content font show the font itself, with **Choose…**: every font drawn with your message's title (title font in bold, as on the screen). Tap to select, **Use** next to Cancel.
+- **Studio: How it looks order:** Template, then Card look, Board background, Text, Header, Footer.
+- **Studio: dropping into the card stack moves the cards down.** From *Not on the screen* or a corner onto a card slot: it goes there and that card and the ones below move down one (it used to replace the card, which dropped off the screen). With all five full, the last one goes off the screen and a message says which. Card onto card still swaps.
+- **Studio: template badges name the template** ("from Event - Wedding") and open Message › How it looks.
+- **Studio: the cards' own look stays put.** Card look is also the look of the screensaver's cards over photos: Modify › Just for… and Back to the template no longer change it, and Cards › Look shows the screensaver's own (not its template's).
+
 ## 0.9.2
 - **Studio: Tab works.** A field saves when you leave it; the right side no longer jumps to the top, closes the part you were in or loses your place, so Tab goes to the next field.
 - **Studio: Choose….** Template, Header, Footer and Logo are now a read-only name with **Choose…**, which opens a small catalog: search (it starts empty, so every picture shows), categories (it remembers the last one), the picture in use marked, 🔍 full size (Fit / 1:1, Screensaver / Dark / Light, ‹ ›). Tap to select, then **Use** next to Cancel (or double-tap). Templates show a small preview of their look and which screensavers use them. Other long lists show everything when you click in.

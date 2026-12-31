@@ -952,7 +952,9 @@ class ScreensaverManager:
         if key == EDITOR_KEY:                    # the Screensaver Editor: the screensaver it edits, with its changes
             out = {**self.effective(self.ed_key), **self.ed_edits}
             if STUDIO.get() and out.get("message_template") in self.templates:
-                out.update(self.template_look(out["message_template"]))   # 0.9.2: the Studio shows the template's look
+                out.update({f: v for f, v in self.template_look(out["message_template"]).items()
+                            if f != "card_look"})   # 0.9.2: the Studio shows the template's look (0.9.3: not the
+                #                                     card look, which is also the cards' look over photos)
             return out
         merged = {**DEFAULT_SETTINGS, **self.default}
         if key == TEMPLATES_KEY:

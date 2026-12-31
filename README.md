@@ -277,6 +277,9 @@ An admin-only page in Home Assistant's sidebar (**Screensaver Studio**, `/screen
 - **Footer matches header** picks the header's partner (*Venue - Welcome header* → *Venue - Welcome footer*) when there is one; **Footer color same as header** uses the header's color. Both are on the dashboard next to Footer color too.
 - **Catalog** tab (0.9.2): the Catalog for the open screensaver (*Using for* at the top, **Change** to pick another). Its Use buttons go into your Studio draft, with the template question when the look comes from a template.
 - A field saves when you leave it (Tab): your place, the open parts and the scroll stay put.
+- **Fonts** (0.9.3): Title font and Content font show the font itself; Choose… shows every font drawn with your message's title.
+- **Card layout:** dropping something from *Not on the screen* or a corner onto a card slot moves that card and the ones below down one (0.9.3); with all five full, the last one goes off the screen. Card onto card swaps.
+- Template badges ("from Event - Wedding") open Message › How it looks.
 - **Save** / **Discard** / **Show on a screen** (its devices show your draft for 2 minutes). The message text shows right away, as on the dashboard.
 - Each person's changes are their own until Save, so several people can edit different screensavers at once. A screensaver someone else has open is read-only, with **Take over** (a lock lets go after 3 minutes without the page open).
 - It saves the same settings as the dashboard, which keeps working as before. Templates, Devices and Schedules tabs come later.

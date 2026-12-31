@@ -161,7 +161,9 @@ class ScreensaverStudio extends HTMLElement {
       const to = this.slotOf(t.item);
       if (to) {
         if (!to.options.includes(lbl)) return { bad: true, label: `${lbl} can't go there` };
-        return { label: from ? `Swap with ${this.itemName(t.item)}` : `Put ${lbl} in ${to.label}`, run: () => this.call({ cmd: "move", item: lbl, slot: to.slot }), el: t.el };
+        const cardTo = /^slot_card_/.test(to.slot), cardFrom = from && /^slot_card_/.test(from.slot);
+        const label = from && (cardFrom || !cardTo) ? `Swap with ${this.itemName(t.item)}` : `Put ${lbl} in ${to.label}` + (cardTo ? " (the cards move down)" : "");
+        return { label, run: () => this.moveTo(lbl, to.slot), el: t.el };
       }
     }
     const side = (this.field_("card_side") || {}).value === "Left" ? "left" : "right";
@@ -382,7 +384,7 @@ class ScreensaverStudio extends HTMLElement {
         this.$$("#left .slot, #left .pool").forEach(s => s.classList.remove("over", "no"));
         if (!moved) { const it = LABEL_TO_ITEM[item]; if (it) this.select(it, null); return; }
         const t = this.dropTarget(ev);
-        if (t && this.fits(t, item)) await this.call({ cmd: "move", item, slot: t.dataset.slot });
+        if (t && this.fits(t, item)) await this.moveTo(item, t.dataset.slot);
         else if (t) this.say(`${item} can't go there.`);
       };
       window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
@@ -471,14 +473,17 @@ class ScreensaverStudio extends HTMLElement {
   field(f, sec) {
     const st = this.st, ro = !st.can_edit || !f.available, id = "f_" + f.field;
     const badges = (f.changed ? `<button class="b chg" data-undo="${f.field}" title="Undo this change">${f.reset ? "back to Default · undo" : "changed · undo"}</button>` : "") +
-      (f.template && !f.changed ? `<span class="b tpl">template</span>` : "") +
-      (f.from_template ? `<span class="b tpl">from template</span>` : "") +
+      (f.template && !f.changed ? `<button class="b tpl" data-gotpl title="Open Message › How it looks">${esc(f.template)}</button>` : "") +
+      (f.from_template && st.look && st.look.base ? `<button class="b tpl" data-gotpl title="Open Message › How it looks">from ${esc(st.look.base.name)}</button>` : "") +
       (!st.is_default && !f.live && !f.template && !f.changed && !f.from_template ? (f.own ? `<span class="b own">own</span>` : `<span class="b fol">Default</span>`) : "") +
       (f.live ? `<span class="b live">shows right away</span>` : "");
     const reset = !st.is_default && f.own && !f.reset && !f.live && st.can_edit ? `<button class="rs" data-reset="${f.field}" title="Follow the Default again (on Save)">↺ Default</button>` : "";
     let input = "";
     const dis = ro ? "disabled" : "";
-    if (f.pick) {                                          // 0.9.2: the name, read-only, and Choose…
+    if (f.field === "message_font" || f.field === "message_content_font") {   // 0.9.3: the font, drawn in itself
+      this.fontsReady();
+      input = `<div class="pickrow"><input id="${id}" readonly value="${esc(f.value)}" style="font-family:${esc(this.fontFamily(f.value))};font-size:17px;${f.field === "message_font" ? "font-weight:700" : ""}"><button data-choose="${f.field}" ${ro ? "disabled" : ""}>Choose…</button></div>`;
+    } else if (f.pick) {                                          // 0.9.2: the name, read-only, and Choose…
       const fol = st.follow || {};
       let shown = f.value && f.value !== "None" ? f.value : "None", lock = false;
       if (f.field === "footer_file" && fol.footer_file) {
@@ -513,7 +518,7 @@ class ScreensaverStudio extends HTMLElement {
       const f = row.dataset.field, t = row.dataset.type, el = row.querySelector("#f_" + f);
       row.querySelectorAll("[data-seg]").forEach(b => b.onclick = () => send(row, f, b.dataset.v));
       if (!el) return;
-      if (row.querySelector("[data-choose]") || el.readOnly) return;
+      if (row.querySelector("[data-choose]") || el.readOnly) return;   // Choose… rows (pictures, fonts)
       if (t === "select" && el.dataset.kind === "search") {
         // 0.9.2: the whole list shows when you click in (the name comes back if you pick nothing)
         el.onfocus = () => { el.dataset.was = el.value; el.value = ""; };
@@ -528,8 +533,24 @@ class ScreensaverStudio extends HTMLElement {
     });
     this.$$("#right [data-reset]").forEach(b => b.onclick = () => this.call({ cmd: "reset", field: b.dataset.reset }));
     this.$$("#right [data-choose]").forEach(b => b.onclick = () => this.choose(b.dataset.choose));
+    this.$$("#right [data-gotpl]").forEach(b => b.onclick = () => this.select("message", null, "look"));
     this.$$("#right [data-undo]").forEach(b => b.onclick = () => this.call({ cmd: "undo", field: b.dataset.undo }));
   }
+  async moveTo(item, slot) {
+    const r = await this.call({ cmd: "move", item, slot });
+    if (r && r.bumped_off) this.say(`The cards moved down one. ${r.bumped_off} didn't fit and is now off the screen (drag it back from Not on the screen).`);
+    return r;
+  }
+  /* ---------------- 0.9.3 fonts: each Message font, drawn in itself ---------------- */
+  fontsReady() {
+    if (this.fontsDone || !this.st || !this.st.fonts) return;
+    this.fontsDone = true;
+    const tok = encodeURIComponent(this.st.token), css = this.st.fonts.filter(f => f.file).map(f =>
+      `@font-face{font-family:"hals-${f.file}";src:url("/ha_local_screensaver/fonts/${f.file}.woff2?editor=${tok}") format("woff2");font-weight:400;font-display:swap}` +
+      (f.bold ? `@font-face{font-family:"hals-${f.file}";src:url("/ha_local_screensaver/fonts/${f.file}-700.woff2?editor=${tok}") format("woff2");font-weight:700;font-display:swap}` : "")).join("");
+    const el = document.createElement("style"); el.id = "hals-fonts"; el.textContent = css; document.head.appendChild(el);
+  }
+  fontFamily(name) { const f = (this.st.fonts || []).find(x => x.name === name); return f && f.file ? `"hals-${f.file}", sans-serif` : "inherit"; }
   /* ---------------- 0.9.2 Choose…: a small catalog to search, look at full size and pick from ---------------- */
   fileUrl(kind, name) { return `/api/ha_local_screensaver/catalog_file?` + new URLSearchParams({ editor: this.st.token, kind, name }); }
   ownColors(name) { const n = (name || "").toLowerCase(); return n === "@logo" || n.includes("(color)") || !n.endsWith(".svg"); }
@@ -548,13 +569,19 @@ class ScreensaverStudio extends HTMLElement {
     els.forEach(el => this.io.observe(el));
   }
   async choose(field) {
-    const kind = { header_file: "header", footer_file: "footer", logo_source: "logo", message_template: "template" }[field];
+    const kind = { header_file: "header", footer_file: "footer", logo_source: "logo", message_template: "template",
+      message_font: "font", message_content_font: "font" }[field];
     if (!kind) return;
     let r;
-    try { r = await this.ws({ cmd: "choices", value: kind }); } catch (e) { this.say(e.message || String(e)); return; }
+    if (kind === "font") {                                  // 0.9.3: the fonts, each drawn in itself
+      const fd = this.field_(field) || { options: [] }, said = (this.field_("message_text") || {}).value;
+      r = { look: {}, current: fd.value, items: fd.options.map(n => ({ name: n })), sample: (said || "").trim() || "Welcome", bold: field === "message_font" };
+    } else try { r = await this.ws({ cmd: "choices", value: kind }); } catch (e) { this.say(e.message || String(e)); return; }
     const color = kind === "header" ? r.look.header_color : kind === "footer" ? r.look.footer_color : "";
     let items;
-    if (kind === "template") {
+    if (kind === "font") {
+      items = r.items.map(i => ({ value: i.name, name: i.name, cat: "", font: true }));
+    } else if (kind === "template") {
       items = [{ value: "None", name: "None", cat: "", none: "Its own look (no template)" }, ...r.items.map(t => ({ value: t.name, name: t.name, cat: t.category, t }))];
     } else {
       items = kind === "header" ? [{ value: "", name: "None", cat: "", none: "No header" }, { value: "@logo", name: "Screensaver logo", cat: "", none: "The logo from Logo" }]
@@ -562,17 +589,19 @@ class ScreensaverStudio extends HTMLElement {
       items = items.concat(r.items.map(i => ({ value: i.file, name: i.name, cat: i.category, file: i.file })));
     }
     const cur = kind === "template" ? (r.current || "None") : kind === "logo" ? (r.current || "None") : r.current;
+    if (kind === "font") this.fontsReady();
     const cats = [...new Set(items.map(i => i.cat).filter(Boolean))];
     const mem = "hals_pick_" + kind;
-    const pk = this.pk = { field, kind, items, cur, sel: cur, q: "", cat: sessionStorage.getItem(mem) || "All", color, look: r.look };
+    const pk = this.pk = { field, kind, items, cur, sel: cur, q: "", cat: sessionStorage.getItem(mem) || "All", color, look: r.look, sample: r.sample, bold: r.bold };
     if (pk.cat !== "All" && !cats.includes(pk.cat)) pk.cat = "All";
-    const what = { header: "the header", footer: "the footer", logo: "the logo", template: "a message template" }[kind];
+    const what = { header: "the header", footer: "the footer", logo: "the logo", template: "a message template",
+      font: field === "message_font" ? "the title font" : "the content font" }[kind];
     const box = this.$("#modal");
     box.innerHTML = `<div class="scrim"><div class="pk" role="dialog" aria-modal="true" aria-label="Choose ${what}">
       <div class="pkh"><h2>Choose ${what}</h2><span class="small">${esc(this.st.name)}</span></div>
-      <div class="pks"><input type="search" id="pkq" placeholder="Search ${items.length - 1} ${kind === "template" ? "templates" : kind === "logo" ? "logos" : "pictures"}" aria-label="Search"></div>
+      ${kind === "font" ? "" : `<div class="pks"><input type="search" id="pkq" placeholder="Search ${items.length - 1} ${kind === "template" ? "templates" : kind === "logo" ? "logos" : "pictures"}" aria-label="Search"></div>`}
       ${cats.length > 1 ? `<div class="pkc">${["All", ...cats].map(c => `<button class="chip ${c === pk.cat ? "on" : ""}" data-cat="${esc(c)}">${esc(c)}</button>`).join("")}</div>` : ""}
-      <div class="pkg ${kind === "template" ? "tpls" : ""}" id="pkg"></div>
+      <div class="pkg ${kind === "template" ? "tpls" : kind === "font" ? "fonts" : ""}" id="pkg"></div>
       <div class="pkf"><span id="pksel" class="small"></span><span class="grow"></span><button id="pkno">Cancel</button><button class="primary" id="pkuse">Use</button></div>
     </div></div>`;
     const close = () => { box.innerHTML = ""; this.pk = null; document.removeEventListener("keydown", this.pkKey); };
@@ -585,10 +614,10 @@ class ScreensaverStudio extends HTMLElement {
     document.addEventListener("keydown", this.pkKey);
     this.$("#pkno").onclick = close; this.$("#pkuse").onclick = use;
     this.$(".scrim").onclick = e => { if (e.target.classList.contains("scrim")) close(); };
-    this.$("#pkq").oninput = e => { pk.q = e.target.value; this.drawPicks(use); };
+    if (this.$("#pkq")) this.$("#pkq").oninput = e => { pk.q = e.target.value; this.drawPicks(use); };
     this.$$(".pkc [data-cat]").forEach(b => b.onclick = () => { pk.cat = b.dataset.cat; sessionStorage.setItem(mem, pk.cat); this.$$(".pkc [data-cat]").forEach(x => x.classList.toggle("on", x === b)); this.drawPicks(use); });
     this.drawPicks(use, true);
-    this.$("#pkq").focus();
+    (this.$("#pkq") || this.$("#pkg .tile.cur") || this.$("#pkuse")).focus();
   }
   drawPicks(use, first) {
     const pk = this.pk, g = this.$("#pkg"); if (!pk || !g) return;
@@ -609,12 +638,13 @@ class ScreensaverStudio extends HTMLElement {
   pickTile(i, n) {
     const pk = this.pk, cur = i.value === pk.cur;
     let pic;
-    if (i.none) pic = `<div class="none">${esc(i.none)}</div>`;
+    if (i.font) pic = `<div class="fs" style="font-family:${esc(this.fontFamily(i.value))};${pk.bold ? "font-weight:700" : ""}">${esc(pk.sample)}</div>`;
+    else if (i.none) pic = `<div class="none">${esc(i.none)}</div>`;
     else if (pk.kind === "template") pic = this.tplPreview(i.t, false);
     else pic = `<div class="art" style="background:${this.bgOf(pk.look)}">${this.art(pk.kind === "logo" ? "logo" : "image", i.file, pk.color)}</div>`;
     const sub = pk.kind === "template" && i.t ? `<small>${i.t.used_by.length ? "Used by " + esc(i.t.used_by.join(", ")) : i.cat === "Yours" ? "Not used" : "Starter"}</small>` : "";
     return `<div class="tile ${cur ? "cur" : ""}" data-n="${n}" tabindex="0" role="button" aria-label="${esc(i.name)}">${pic}
-      <div class="nm" title="${esc(i.name)}">${esc(i.name)}${sub}</div>${cur ? '<span class="inuse">in use</span>' : ""}${i.none ? "" : '<button class="zoom" aria-label="Full size">🔍</button>'}</div>`;
+      <div class="nm" title="${esc(i.name)}">${esc(i.name)}${sub}</div>${cur ? '<span class="inuse">in use</span>' : ""}${i.none || i.font ? "" : '<button class="zoom" aria-label="Full size">🔍</button>'}</div>`;
   }
   tplPreview(t, big) {
     const b = t.board;
@@ -791,6 +821,9 @@ nav b[data-view] { cursor: pointer; }
 .pkc { display: flex; flex-wrap: wrap; gap: 5px; padding: 10px 18px 4px; max-height: 76px; overflow: auto; } .pkc .chip { padding: 3px 10px; font-size: 12px; }
 .pkg { flex: 1; overflow: auto; padding: 10px 18px; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; align-content: start; grid-auto-rows: max-content; min-height: 0; }
 .pkg.tpls { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+.pkg.fonts { grid-template-columns: 1fr 1fr; } .pkg.fonts .tile { min-height: 0; }
+.fs { height: 76px; display: flex; align-items: center; justify-content: center; padding: 6px 14px; font-size: 30px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: #1f3350; color: #fff; }
+button.b.tpl { background: transparent; border: 1px solid #5c3b66; color: #ce93d8; } button.b.tpl:hover { background: #3a2442; }
 .tile { position: relative; display: flex; flex-direction: column; min-height: 118px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #161616; cursor: pointer; outline: none; }
 .tile:focus-visible { outline: 2px solid var(--acc); } .tile.cur { border: 2px solid var(--acc); } .tile.sel { border: 2px solid #ffb74d; background: #2a2410; }
 .tile .art { height: 84px; flex: none; display: flex; align-items: center; justify-content: center; padding: 8px 12px; box-sizing: border-box; }
