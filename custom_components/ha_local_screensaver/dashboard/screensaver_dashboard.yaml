@@ -1,5 +1,6 @@
-# Screensaver dashboard: simple pages + Advanced + Management          Dashboard v7.9
-# For: HA Local Screensaver 0.9.1 (fixed entity IDs: works on every install, named or not)
+# Screensaver dashboard: simple pages + Advanced + Management          Dashboard v8.0
+# For: HA Local Screensaver 0.9.2 (fixed entity IDs: works on every install, named or not)
+#   v8.0: Footer matches header and Footer color same as header next to each footer color.
 #   v7.9: the Color background's own Color 1 / Color 2 / Style on Background & photos.
 #   v7.8: the picture previews are gone: open the Catalog and tap a picture to see it full size.
 #   v7.7: Name box (Create / Rename) on Screensavers and Message Templates; Find boxes and previews on
@@ -1375,6 +1376,26 @@ views:
         action: toggle
       features_position: bottom
     - type: tile
+      entity: switch.ha_screensaver_templates_message_image_2_footer_matches_header
+      name: Footer matches header
+      icon: mdi:link-variant
+      grid_options:
+        columns: 6
+      tap_action:
+        action: toggle
+      icon_tap_action:
+        action: toggle
+    - type: tile
+      entity: switch.ha_screensaver_templates_message_image_2_footer_color_same_as_header
+      name: Footer color same as header
+      icon: mdi:palette-swatch-outline
+      grid_options:
+        columns: 6
+      tap_action:
+        action: toggle
+      icon_tap_action:
+        action: toggle
+    - type: tile
       grid_options:
         columns: 6
       entity: number.ha_screensaver_templates_message_image_2_footer_size
@@ -1948,6 +1969,26 @@ views:
       icon_tap_action:
         action: toggle
       features_position: bottom
+    - type: tile
+      entity: switch.ha_screensaver_templates_message_image_2_footer_matches_header
+      name: Footer matches header
+      icon: mdi:link-variant
+      grid_options:
+        columns: 6
+      tap_action:
+        action: toggle
+      icon_tap_action:
+        action: toggle
+    - type: tile
+      entity: switch.ha_screensaver_templates_message_image_2_footer_color_same_as_header
+      name: Footer color same as header
+      icon: mdi:palette-swatch-outline
+      grid_options:
+        columns: 6
+      tap_action:
+        action: toggle
+      icon_tap_action:
+        action: toggle
     - type: tile
       grid_options:
         columns: 6
@@ -3013,6 +3054,26 @@ views:
       icon_tap_action:
         action: toggle
       features_position: bottom
+    - type: tile
+      entity: switch.ha_screensaver_editor_message_image_2_footer_matches_header
+      name: Footer matches header
+      icon: mdi:link-variant
+      grid_options:
+        columns: 6
+      tap_action:
+        action: toggle
+      icon_tap_action:
+        action: toggle
+    - type: tile
+      entity: switch.ha_screensaver_editor_message_image_2_footer_color_same_as_header
+      name: Footer color same as header
+      icon: mdi:palette-swatch-outline
+      grid_options:
+        columns: 6
+      tap_action:
+        action: toggle
+      icon_tap_action:
+        action: toggle
     - type: tile
       grid_options:
         columns: 12
@@ -4929,6 +4990,26 @@ views:
       icon_tap_action:
         action: toggle
       features_position: bottom
+    - type: tile
+      entity: switch.ha_screensaver_editor_message_image_2_footer_matches_header
+      name: Footer matches header
+      icon: mdi:link-variant
+      grid_options:
+        columns: 6
+      tap_action:
+        action: toggle
+      icon_tap_action:
+        action: toggle
+    - type: tile
+      entity: switch.ha_screensaver_editor_message_image_2_footer_color_same_as_header
+      name: Footer color same as header
+      icon: mdi:palette-swatch-outline
+      grid_options:
+        columns: 6
+      tap_action:
+        action: toggle
+      icon_tap_action:
+        action: toggle
     - type: tile
       grid_options:
         columns: 12

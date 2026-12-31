@@ -28,7 +28,8 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import async_get_platforms
 from homeassistant.util import dt as dt_util
 
-from .const import (DEFAULT_KEY, DOMAIN, EDITOR_KEY, LIVE_FIELDS, LOOK_FIELDS, NO_TEMPLATE, TABLET_PREFIX, VERSION)
+from .const import (DEFAULT_KEY, DOMAIN, EDITOR_KEY, LIVE_FIELDS, LOGO_HEADER, LOOK_FIELDS, NO_TEMPLATE, TABLET_PREFIX,
+                    VERSION)
 from .studio_ctx import STUDIO
 
 _LOGGER = logging.getLogger(__name__)
@@ -56,9 +57,10 @@ SECTIONS = [
                                   "message_rotate", "message_fade"], None),
         ("card", "As a card over photos", ["message_card", "message_card_always"], ("background!", MSG_BOARD)),
         ("look", "How it looks", ["message_template", "#Text", "message_font", "message_content_font", "message_size",
-                                  "message_align", "message_color", "message_color2", "message_height", "#Pictures",
-                                  "header_file", "header_color", "header_size", "footer_file", "footer_color",
-                                  "footer_size", "footer_position", "#Board background", "board_color", "board_color2",
+                                  "message_align", "message_color", "message_color2", "message_height", "#Header",
+                                  "header_file", "header_color", "header_size", "#Footer", "footer_file_follow",
+                                  "footer_file", "footer_color_follow", "footer_color", "footer_size",
+                                  "footer_position", "#Board background", "board_color", "board_color2",
                                   "board_style", "#Card look", "card_look"], ("look", None)),
     ]),
     ("clock", "Clock", [("clock", None, ["clock_position", "clock_style", "clock_size", "clock_date", "clock_24h",
@@ -90,6 +92,7 @@ class Session:
     tpl_id: str | None = None          # the message template this session is changing (Save applies tpl_edits to it)
     tpl_edits: dict = field(default_factory=dict)
     note: str = ""
+    tpl_mode: bool = False             # 0.9.2 Modify › Change the template: look changes go to the template
     seen: float = field(default_factory=time.monotonic)
 
     def unsaved(self) -> int:
@@ -133,6 +136,7 @@ class Studio:
             if self.locks.get(s.key) == s.token:
                 self.locks.pop(s.key, None)
             s.key, s.edits, s.resets, s.tpl_id, s.tpl_edits, s.note = key, {}, set(), None, {}, ""
+            s.tpl_mode = False
         s.seen = time.monotonic()
         if key not in self.locks:
             self.locks[key] = s.token
@@ -229,8 +233,14 @@ class Studio:
         elif dom == "datetime":
             v = e.native_value
             d["value"] = v.isoformat() if isinstance(v, datetime) else None
+        if f in ("header_file", "footer_file", "logo_source", "message_template"):
+            d["pick"] = True                       # 0.9.2: a name and Choose… (the catalog popup)
+            d["file"] = self.mgr.get(EDITOR_KEY, "logo_file" if f == "logo_source" else f) or ""
         d["own"] = f in own
         d["changed"] = f in s.edits or f in s.resets or f in s.tpl_edits
+        base = getattr(self, "_from", None)
+        if base is not None and f in LOOK_FIELDS and f in s.edits and s.edits[f] == base.get(f) and f not in s.resets:
+            d["changed"], d["from_template"] = False, True      # 0.9.2: as the template had it (Modify › Just for…)
         d["reset"] = f in s.resets
         d["live"] = f in LIVE_FIELDS
         if tpl and f in LOOK_FIELDS:
@@ -242,18 +252,32 @@ class Studio:
         ents = self.entities()
         with self.use(s):
             tid = mgr.get(EDITOR_KEY, "message_template")
+            base = mgr.get(EDITOR_KEY, "message_template_base")
             tpl = None
             if tid in mgr.templates:
                 tpl = {"id": tid, "name": mgr.templates[tid]["name"], "used_by": mgr.template_users(tid)}
+            else:
+                s.tpl_mode = False
+            look = {"mode": ("template" if s.tpl_mode else "locked") if tpl else ("modified" if base in mgr.templates
+                                                                                  else "own"),
+                    "base": {"id": base, "name": mgr.templates[base]["name"]} if not tpl and base in mgr.templates
+                    else None,
+                    "changed": any(f in s.edits for f in ("message_template", "message_template_base"))}
             own = set(mgr.shown_overrides(s.key)) if s.key != DEFAULT_KEY else set()
+            self._from = mgr.template_look(base) if look["mode"] == "modified" else None
+            same = [f for f in LOOK_FIELDS if self._from is not None and f in s.edits and s.edits[f] == self._from.get(f)]
             sections = self._sections(ents, s, own, tpl)
+            self._from = None
             layout = self._layout(ents)
+            follow = {"footer_file": mgr.get(EDITOR_KEY, "footer_file_follow"),
+                      "footer_color": mgr.get(EDITOR_KEY, "footer_color_follow"),
+                      "partner": mgr.footer_partner(mgr.look(EDITOR_KEY).get("header_file"))}
         holder = self.holder(s.key)
         return {"key": s.key, "name": mgr.screen_label(s.key), "is_default": s.key == DEFAULT_KEY,
                 "token": s.token, "can_edit": bool(holder and holder.token == s.token),
                 "locked_by": holder.user_name if holder and holder.token != s.token else None,
-                "unsaved": s.unsaved(), "note": s.note or None, "sections": sections, "layout": layout,
-                "template": tpl,
+                "unsaved": s.unsaved() - len(same) - (1 if "message_template_base" in s.edits else 0), "note": s.note or None, "sections": sections, "layout": layout,
+                "template": tpl, "look": look, "follow": follow,
                 "showing": bool(self.showing(s.key) is s), "sizes": self.sizes(s.key), "version": VERSION}
 
     def _sections(self, ents: dict, s: Session, own: set, tpl: dict | None) -> list[dict]:
@@ -341,6 +365,35 @@ class Studio:
         e = self.entities().get(f)
         if e is None:
             raise ValueError(f"Unknown setting {f}")
+        if target is None and s.tpl_mode and f in LOOK_FIELDS:
+            target = "template"                      # 0.9.2 Modify › Change the template
+        await self._set(s, e, f, value, target)
+        if f == "message_template":
+            s.tpl_mode = False
+        if f in ("header_file", "footer_file"):
+            await self._own_colors(s, f, target)
+
+    async def _own_colors(self, s: Session, f: str, target: str | None) -> None:
+        """0.9.2: a picture in its own colors ("… (color)", a photo-like file, the screensaver's logo) turns its color
+        off; a one-color picture turns it back on (with the last color)."""
+        mgr = self.mgr
+        with self.use(s):
+            look = mgr.look(EDITOR_KEY)
+            name = look.get(f) or ""
+            cf = f.replace("_file", "_color")
+            on = bool(look.get(cf))
+            e = self.entities().get(cf)
+        if not name or e is None or (cf == "footer_color" and look.get("footer_color_follow")):
+            return
+        own = name == LOGO_HEADER or "(color)" in name.lower() or not name.lower().endswith(".svg")
+        if own and on:
+            await self._set(s, e, cf, None, target)
+        elif not own and not on:
+            with self.use(s):
+                last = e._last or e._shown()
+            await self._set(s, e, cf, last, target)
+
+    async def _set(self, s: Session, e, f: str, value, target: str | None) -> None:
         mgr = self.mgr
         with self.use(s):
             tid = mgr.get(EDITOR_KEY, "message_template")
@@ -351,6 +404,7 @@ class Studio:
                 await self._apply(self.entities()["message_template"], NO_TEMPLATE)
                 for lf, lv in look.items():                  # the look stays as it was, now the screensaver's own
                     mgr._editor_set(lf, lv)
+                mgr._editor_set("message_template_base", tid)   # 0.9.2: remembers where it came from
             elif f in LOOK_FIELDS and tid in mgr.templates:
                 if target != "template":
                     raise ValueError("template_choice")
@@ -365,6 +419,41 @@ class Studio:
                 return
             await self._apply(e, value)
             s.resets.discard(f)
+
+    async def modify(self, s: Session, mode: str) -> None:
+        """0.9.2 Modify the look: "own" = just for this screensaver (its own copy of the template's look, which
+        remembers the template: Back to the template), "template" = changes go to the template (on Save)."""
+        self._editable(s)
+        mgr = self.mgr
+        with self.use(s):
+            tid = mgr.get(EDITOR_KEY, "message_template")
+            if tid not in mgr.templates:
+                raise ValueError("This screensaver doesn't use a template.")
+            if mode == "template":
+                s.tpl_mode = True
+                return
+            look = mgr.template_look(tid)
+            await self._apply(self.entities()["message_template"], NO_TEMPLATE)
+            for lf, lv in look.items():
+                mgr._editor_set(lf, lv)
+            mgr._editor_set("message_template_base", tid)
+            s.tpl_mode = False
+
+    async def back_to_template(self, s: Session) -> None:
+        """0.9.2: the template this look was modified from again (its own look changes go)."""
+        self._editable(s)
+        mgr = self.mgr
+        with self.use(s):
+            base = mgr.get(EDITOR_KEY, "message_template_base")
+            if base not in mgr.templates:
+                raise ValueError("That template is gone.")
+            default = mgr.effective(DEFAULT_KEY)
+            for lf in LOOK_FIELDS:
+                mgr._editor_set(lf, default.get(lf))
+                s.resets.discard(lf)
+            await self._apply(self.entities()["message_template"], mgr.templates[base]["name"])
+            mgr._editor_set("message_template_base", "")
+        s.tpl_mode = False
 
     def reset(self, s: Session, f: str) -> None:
         """Reset to Default (one setting): the screensaver follows the Default for it again, on Save."""
@@ -384,9 +473,14 @@ class Studio:
     def undo(self, s: Session, f: str) -> None:
         """Tap "changed": this setting goes back to what's saved."""
         self._editable(s)
-        s.edits.pop(f, None)
-        s.resets.discard(f)
-        s.tpl_edits.pop(f, None)
+        fields = [f]
+        if f == "message_template":                 # 0.9.2: the template pick with Modify / Back to the template
+            fields += ["message_template_base", *LOOK_FIELDS]
+            s.tpl_mode = False
+        for x in fields:
+            s.edits.pop(x, None)
+            s.resets.discard(x)
+            s.tpl_edits.pop(x, None)
         if not s.tpl_edits:
             s.tpl_id = None
 
@@ -430,7 +524,37 @@ class Studio:
     def discard(self, s: Session) -> None:
         with self.use(s):
             self.mgr.editor_discard()
-        s.resets, s.tpl_id, s.tpl_edits, s.note = set(), None, {}, ""
+        s.resets, s.tpl_id, s.tpl_edits, s.note, s.tpl_mode = set(), None, {}, "", False
+
+    def choices(self, s: Session, kind: str) -> dict:
+        """0.9.2 Choose…: what the catalog popup lists (pictures, logos or templates) and what's picked now."""
+        mgr = self.mgr
+        with self.use(s):
+            look = mgr.look(EDITOR_KEY)
+            board = mgr.page_board(look)
+            colors = {k: board[k] for k in ("style", "color", "color2", "header_color", "footer_color")}
+            if kind in ("header", "footer"):
+                return {"kind": kind, "current": look.get(f"{kind}_file") or "", "items": mgr.catalog_images(),
+                        "look": colors, "logo": kind == "header"}
+            if kind == "logo":
+                return {"kind": kind, "current": mgr.get(EDITOR_KEY, "logo_file") or "",
+                        "items": [{"file": f, "name": f, "category": "Logos"} for f in mgr.logo_files], "look": colors}
+            if kind == "template":
+                tid = mgr.get(EDITOR_KEY, "message_template")
+                items = []
+                for t_id, t in mgr.templates.items():
+                    b = mgr.page_board(mgr.template_look(t_id))
+                    tl = mgr.followed(mgr.template_look(t_id))
+                    name = t["name"]
+                    cat = name.partition(" - ")[0] if " - " in name and name in set(mgr.starter_templates) else "Yours"
+                    items.append({"id": t_id, "name": name, "category": cat, "used_by": mgr.template_users(t_id),
+                                  "board": {k: b[k] for k in ("style", "color", "color2", "text_color", "content_color",
+                                                               "header_color", "footer_color")},
+                                  "header": tl.get("header_file") or "", "footer": tl.get("footer_file") or ""})
+                items.sort(key=lambda x: (x["category"] != "Yours", x["category"].lower(), x["name"].lower()))
+                return {"kind": kind, "current": mgr.templates[tid]["name"] if tid in mgr.templates else "",
+                        "items": items, "look": colors}
+        raise ValueError(f"Nothing to choose for {kind}")
 
     def save(self, s: Session) -> list[str]:
         self._editable(s)
@@ -563,6 +687,12 @@ async def api(hass: HomeAssistant, user, msg: dict) -> dict:
         st.undo(s, msg["field"])
     elif cmd == "reset_all":
         st.reset_all(s)
+    elif cmd == "modify":
+        await st.modify(s, msg.get("value") or "own")
+    elif cmd == "back_to_template":
+        await st.back_to_template(s)
+    elif cmd == "choices":
+        return st.choices(s, msg.get("value") or "")
     elif cmd == "move":
         await st.move(s, msg["item"], msg["slot"])
     elif cmd == "clock":

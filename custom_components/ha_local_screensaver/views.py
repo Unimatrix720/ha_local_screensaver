@@ -466,12 +466,12 @@ class UploadView(_Base):
     name = "api:ha_local_screensaver:upload"
 
     async def post(self, request: web.Request) -> web.Response:
-        if not _local_only(self.hass, request):
+        if not _local_or_studio(self.hass, request):
             return web.Response(status=404)
         mgr = _manager(self.hass)
         q = request.query
         kind = q.get("kind", "")
-        if mgr and mgr.editor_token_ok(q.get("editor")):
+        if _editor_for(mgr, q) == EDITOR_KEY:
             key = EDITOR_KEY
         elif mgr and q.get("token") and hmac.compare_digest(q.get("token", ""), mgr.draft_token):
             key = TEMPLATES_KEY
@@ -502,10 +502,23 @@ class UploadView(_Base):
         return web.json_response({"saved": saved, "renamed": saved != q.get("name"), "kind": kind}, headers=NO_STORE)
 
 
+def _studio_session(mgr, q):
+    """0.9.2: a Screensaver Studio session's token (?editor=): the Catalog works for it away from home too (the token
+    is only given to a signed-in admin)."""
+    return mgr.studio.get(q.get("editor")) if mgr and getattr(mgr, "studio", None) and q.get("editor") else None
+
+
+def _local_or_studio(hass, request) -> bool:
+    return _local_only(hass, request) or _studio_session(_manager(hass), request.query) is not None
+
+
 def _editor_for(mgr, q) -> str | None:
     """Which editor a Catalog / preview request belongs to, by its token: the Screensaver Editor or Message
-    Templates (None = no valid token)."""
+    Templates (None = no valid token). A Studio session's token: its draft."""
     STUDIO.set(None)
+    if s := _studio_session(mgr, q):
+        STUDIO.set(s)
+        return EDITOR_KEY
     if mgr and mgr.editor_token_ok(q.get("editor")):
         return EDITOR_KEY
     if mgr and q.get("token") and hmac.compare_digest(q.get("token", ""), mgr.draft_token):
@@ -520,7 +533,7 @@ class CatalogView(_Base):
     name = "api:ha_local_screensaver:catalog"
 
     async def get(self, request: web.Request) -> web.Response:
-        if not _local_only(self.hass, request):
+        if not _local_or_studio(self.hass, request):
             return web.Response(status=404)
         mgr = _manager(self.hass)
         if mgr and "manage" in request.query:             # Manage catalog (0.6.6)
@@ -530,10 +543,11 @@ class CatalogView(_Base):
         key = _editor_for(mgr, request.query)
         if not key:
             return web.json_response({"error": "expired"}, status=404, headers=NO_STORE)
-        look = mgr.page_board(mgr.look(key) if key == EDITOR_KEY else mgr.effective(TEMPLATES_KEY))
+        shown = mgr.look(key) if key == EDITOR_KEY else mgr.followed(mgr.effective(TEMPLATES_KEY))
+        look = mgr.page_board(shown)
         out = {"editor": "screensaver" if key == EDITOR_KEY else "template", "images": mgr.catalog_images(),
                "look": {k: look[k] for k in ("style", "color", "color2", "header_color", "footer_color")},
-               "header": mgr.get(key, "header_file"), "footer": mgr.get(key, "footer_file")}
+               "header": shown.get("header_file"), "footer": shown.get("footer_file")}
         if key == EDITOR_KEY:
             folder = mgr.catalog_folder(request.query.get("folder"))
             out.update(logos=list(mgr.logo_files), logo=mgr.get(key, "logo_file"), folders=list(mgr.folders),
@@ -549,7 +563,7 @@ class CatalogFileView(_Base):
     name = "api:ha_local_screensaver:catalog_file"
 
     async def get(self, request: web.Request) -> web.StreamResponse:
-        if not _local_only(self.hass, request):
+        if not _local_or_studio(self.hass, request):
             return web.Response(status=404)
         mgr = _manager(self.hass)
         q = request.query
@@ -581,7 +595,7 @@ class CatalogUseView(_Base):
     name = "api:ha_local_screensaver:catalog_use"
 
     async def post(self, request: web.Request) -> web.Response:
-        if not _local_only(self.hass, request):
+        if not _local_or_studio(self.hass, request):
             return web.Response(status=404)
         mgr = _manager(self.hass)
         key = _editor_for(mgr, request.query)

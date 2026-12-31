@@ -268,7 +268,15 @@ An admin-only page in Home Assistant's sidebar (**Screensaver Studio**, `/screen
 - Badges: tap **changed** to undo a change; **↺ Default** follows the Default again; **Reset all to Default** for the whole screensaver (on Save).
 - **Card layout** (left): drag cards between Card 1–5 and the bottom corners, or to *Not on the screen*. In the frame: drag a card onto another to swap them, corner items onto each other or onto an empty bottom corner, the clock onto a card (or back onto the photo), or a card onto the other half to move the cards to that side.
 - The **Color** background has its own Color 1 / 2 / style (0.9.1), which templates never change.
-- **Message look** with a message template: a change asks whether to change the template (it lists the screensavers using it) or make it this screensaver's own look. **Save this look as a new template…**
+- **Message › How it looks** with a message template shows only the **Template** until **Modify the look…** (0.9.2), which asks:
+  - **Just for this screensaver**: it gets its own copy of the look, and keeps the template's name with a *modified* tag. **Back to the template** undoes it.
+  - **Change the template**: changes go to the template, and every screensaver that uses it (on Save).
+  - **Save this look as a new template…**
+- **Choose…** (0.9.2) for Template, Header, Footer and Logo opens a small catalog: search (starts empty, so everything shows), categories, 🔍 for full size (Fit / 1:1, ‹ ›), tap to select, **Use** (or double-tap).
+- Picking a picture in its own colors (*… (color)*, a PNG/JPG, the screensaver's logo) turns its color off; picking a one-color picture turns it back on.
+- **Footer matches header** picks the header's partner (*Venue - Welcome header* → *Venue - Welcome footer*) when there is one; **Footer color same as header** uses the header's color. Both are on the dashboard next to Footer color too.
+- **Catalog** tab (0.9.2): the Catalog for the open screensaver (*Using for* at the top, **Change** to pick another). Its Use buttons go into your Studio draft, with the template question when the look comes from a template.
+- A field saves when you leave it (Tab): your place, the open parts and the scroll stay put.
 - **Save** / **Discard** / **Show on a screen** (its devices show your draft for 2 minutes). The message text shows right away, as on the dashboard.
 - Each person's changes are their own until Save, so several people can edit different screensavers at once. A screensaver someone else has open is read-only, with **Take over** (a lock lets go after 3 minutes without the page open).
 - It saves the same settings as the dashboard, which keeps working as before. Templates, Devices and Schedules tabs come later.

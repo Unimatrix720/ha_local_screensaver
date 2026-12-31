@@ -18,13 +18,19 @@ SHOW = [
     ("clock_date", "Clock date", "mdi:calendar-today"),
     ("message_card_always", "Message card always", "mdi:card-text-outline"),
 ]
+# 0.9.2: footer follows the header (screensavers, the editor and Message Templates)
+FOLLOW = [
+    ("footer_color_follow", "Message image 2 footer color same as header", "mdi:palette-swatch-outline"),
+    ("footer_file_follow", "Message image 2 footer matches header", "mdi:link-variant"),
+]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
     mgr = entry.runtime_data
     ents: list[SwitchEntity] = []
     for key in screen_keys(mgr) + [EDITOR_KEY]:
-        ents += [ShowSwitch(mgr, key, f, n, i) for f, n, i in SHOW]
+        ents += [ShowSwitch(mgr, key, f, n, i) for f, n, i in SHOW + FOLLOW]
+    ents += [ShowSwitch(mgr, TEMPLATES_KEY, f, n, i) for f, n, i in FOLLOW]
     ents.append(NightlyRescanSwitch(mgr, DEFAULT_KEY, "nightly_rescan", "Nightly rescan"))
     ents.append(PreviewCardsSwitch(mgr, TEMPLATES_KEY, "preview_cards", "Preview cards"))
     ents += manage.entities(mgr, "switch")

@@ -337,7 +337,7 @@
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.9.1";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.9.2";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const SCREEN = (P.get("screensaver") || P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
@@ -1610,7 +1610,8 @@ const Catalog = {
       who = d.editor === "screensaver" ? `Editing ${esc(d.screensaver)}` : `Editing ${esc(d.template)}`;
       right = `<a class="btn" href="${esc(back)}">← Preview</a>`;
     }
-    this.el.innerHTML = `<header><h1>${this.manage ? "Manage catalog" : "Catalog"} <small>${who}</small></h1>
+    if (STUDIO) { who = ""; right = ""; }          // 0.9.2: inside the Studio's Catalog tab (it says who it's for)
+    this.el.innerHTML = `<header>${STUDIO ? "" : `<h1>${this.manage ? "Manage catalog" : "Catalog"} <small>${who}</small></h1>`}
       <div class="tabs">${this.tabs().map(([k, n]) => `<button data-tab="${k}" class="${k === this.tab ? "on" : ""}">${esc(n)}</button>`).join("")}</div>
       <span class="grow"></span>${right}</header><main id="catmain"></main><div id="catmsg"></div>`;
     this.el.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { this.tab = b.dataset.tab; this.render(); });
@@ -1772,6 +1773,7 @@ const Catalog = {
     } catch (e) { this.say("Can't reach Home Assistant."); }
   },
   async use(kind, file) {
+    if (STUDIO) { window.parent.postMessage({ hals: "use", kind, file }, location.origin); return; }   // the Studio asks and sets it
     const r = await fetch(this.url("catalog_use", { kind, name: file }), { method: "POST" });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) { this.say(d.error || "Couldn't use that."); return; }
@@ -1822,6 +1824,9 @@ async function start() {
   document.addEventListener("visibilitychange", () => { if (document.hidden) bye(); else safe(pollSettings)(); });
   setTimeout(safeReload, 6 * 3600 * 1000);
 }
+if (CATALOG && STUDIO) window.addEventListener("message", async e => {
+  if (e.origin === location.origin && e.data && e.data.hals === "reload") { await Catalog.load(); if (!Catalog.vw) Catalog.render(); }
+});
 if (CATALOG) Catalog.start(); else start();
 </script>
 </body>

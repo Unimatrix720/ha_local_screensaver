@@ -104,6 +104,8 @@ def clean_look(t: dict) -> dict:
                 v = int(v) if v.is_integer() else v
             except (TypeError, ValueError):
                 v = d
+        elif f in ("footer_color_follow", "footer_file_follow"):
+            v = bool(v)
         elif f in ("header_file", "footer_file"):
             v = str(v or "")
             v = v if v == "" or (v == LOGO_HEADER and f == "header_file") or safe_image_name(v) else ""

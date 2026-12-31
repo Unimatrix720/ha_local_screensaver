@@ -1,7 +1,7 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.9.1"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.9.2"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
 PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text", "time", "datetime", "light",
              "image"]
@@ -191,6 +191,9 @@ DEFAULT_SETTINGS = {
     "header_color": "#d9b76a", # Message header color: one-color images drawn in it ("" = off: the image's own colors)
     "footer_color": "#d9b76a",
     "message_template": "",    # id of the Message template the board uses ("" = None: this screensaver's own look)
+    "footer_color_follow": False,   # 0.9.2: the footer uses the header's color (or, header off, the image's own)
+    "footer_file_follow": False,    # 0.9.2: the footer is the header's partner ("… header" -> "… footer"), when there is one
+    "message_template_base": "",    # 0.9.2: the template this screensaver's own look was modified from (Back to the template)
 }
 OLD_WEATHER_SETTINGS = ("show_weather", "weather_current_only")   # replaced by weather_card in 0.4.2
 # Each screensaver has its own (the Default's Controls text only labels the Default; the Default's messages show on
@@ -211,6 +214,8 @@ SETTING_NAMES = {
     "board_empty": "Background when no message",
     "header_color": "Message image 1 header color",
     "footer_color": "Message image 2 footer color",
+    "footer_color_follow": "Message image 2 footer color same as header",
+    "footer_file_follow": "Message image 2 footer matches header",
     "message_template": "Message template",
     "card_look": "Card look",
     "footer_file": "Message image 2 footer",
@@ -289,7 +294,8 @@ RENAMED_0410 = {"message_text": "Message text 1 title", "message_content": "Mess
 TEMPLATES_KEY = "templates"    # device key of the Message templates device (the dashboard editor)
 LOOK_FIELDS = ("board_color", "board_color2", "board_style", "message_font", "message_content_font", "message_color",
                "message_color2", "message_size", "message_align", "header_file", "header_size", "header_color",
-               "footer_file", "footer_size", "footer_color", "card_look", "message_height", "footer_position")
+               "footer_file", "footer_size", "footer_color", "card_look", "message_height", "footer_position",
+               "footer_color_follow", "footer_file_follow")
 TINT_GOLD = "#d9b76a"          # Message header / footer color when turned on
 NO_TEMPLATE = "None"           # Message template: this screensaver's own look
 NEW_TEMPLATE = "New"           # Template (editor): start a new one

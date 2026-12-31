@@ -2,6 +2,16 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.9.2
+- **Studio: Tab works.** A field saves when you leave it; the right side no longer jumps to the top, closes the part you were in or loses your place, so Tab goes to the next field.
+- **Studio: Choose….** Template, Header, Footer and Logo are now a read-only name with **Choose…**, which opens a small catalog: search (it starts empty, so every picture shows), categories (it remembers the last one), the picture in use marked, 🔍 full size (Fit / 1:1, Screensaver / Dark / Light, ‹ ›). Tap to select, then **Use** next to Cancel (or double-tap). Templates show a small preview of their look and which screensavers use them. Other long lists show everything when you click in.
+- **Studio: Modify the look.** With a message template, How it looks shows only the Template until **Modify the look…**: **Just for <screensaver>** (its own copy, which keeps the template's name with a *modified* tag; **Back to the template** undoes it; tap *changed* on Template to undo it all) or **Change the template** (changes go to the template on Save). The Studio now shows the template's own colors, fonts and pictures in the fields.
+- **Header / Footer** instead of *Pictures*; each with its color, size and position under it.
+- **Pictures in their own colors:** picking a *… (color)* picture (or a PNG/JPG, or the screensaver's logo) turns its color off; picking a one-color picture turns it back on with the last color.
+- **Footer matches header** (the header's partner: *… header* → *… footer*, for every starter header) and **Footer color same as header**, in the Studio, the Screensaver Editor and Message Templates. Off until you turn them on.
+- **Studio: Catalog tab** for the open screensaver (Using for, Change). Use as header / footer / logo go into your Studio draft, with the template question when needed. The Catalog works from a Studio page away from home too.
+- Dashboard v8.0: Footer matches header and Footer color same as header next to every Footer color.
+
 ## 0.9.1
 - **Studio: click anything.** The clock, Alarm, Room Controls and a corner Logo now open their own settings (they used to open Photos & background, because those parts let touches through to the photo on a tablet).
 - **Studio: more dragging.** Corner items swap with each other; drag Logo, Alarm or Room Controls to an empty bottom-left or bottom-right area to put it there. Drag the clock onto a card to put it in the stack, or a clock in a card onto the photo for Over photo. Drop a card on the other half of the screen to move the cards to that side.

@@ -21,17 +21,18 @@ class ScreensaverStudio extends HTMLElement {
     super();
     this.attachShadow({ mode: "open" });
     this.st = null; this.list = []; this.sel = null; this.size = null; this.custom = { w: 1920, h: 1080, dpr: 1 };
-    this.open = new Set(); this.busy = false; this.msg = "";
+    this.open = new Set(); this.busy = false; this.msg = ""; this.openParts = new Set(); this.view = "edit";
   }
   set hass(h) { const first = !this._hass; this._hass = h; if (first) this.start(); }
   get hass() { return this._hass; }
   set narrow(n) { this._narrow = n; this.toggleAttribute("narrow", !!n); }
   connectedCallback() {
     this.beat = setInterval(() => this.heartbeat(), 30000);
+    this.onMsg = e => this.catalogMsg(e); window.addEventListener("message", this.onMsg);
     this.onResize = () => this.fit(); window.addEventListener("resize", this.onResize);
   }
   disconnectedCallback() {
-    clearInterval(this.beat); window.removeEventListener("resize", this.onResize);
+    clearInterval(this.beat); window.removeEventListener("resize", this.onResize); window.removeEventListener("message", this.onMsg);
     if (this.token) this.ws({ cmd: "close" }).catch(() => {});
   }
   ws(m) { return this._hass.callWS(Object.assign({ type: "ha_local_screensaver/studio" }, this.token ? { token: this.token } : {}, m)); }
@@ -228,7 +229,7 @@ class ScreensaverStudio extends HTMLElement {
   dropGhost() { if (this.g) { this.g.remove(); this.g = null; } }
   select(item, el, part) {
     this.sel = item; this.selEl = el || null;
-    this.openPart = part || null;
+    this.openPart = part || null; this.openParts = new Set(part ? [part] : []);
     this.renderLeftActive(); this.renderSide(); this.drawPick();
   }
 
@@ -243,7 +244,7 @@ class ScreensaverStudio extends HTMLElement {
       <header>
         <ha-menu-button></ha-menu-button>
         <h1>Screensaver Studio <span class="beta">beta</span></h1>
-        <nav><b class="on">Screensavers</b><span title="Coming in a later build">Templates</span><span title="Coming in a later build">Devices</span><span title="Coming in a later build">Schedules</span></nav>
+        <nav><b data-view="edit">Screensavers</b><span title="Coming in a later build">Templates</span><span title="Coming in a later build">Devices</span><span title="Coming in a later build">Schedules</span><b data-view="catalog">Catalog</b></nav>
         <span class="grow"></span>
         <select id="pick" aria-label="Screensaver">${this.list.map(s => `<option value="${esc(s.key)}">${esc(s.name)}${s.editing ? " (🔒 " + esc(s.editing) + ")" : ""}</option>`).join("")}</select>
         <span id="unsaved"></span>
@@ -259,6 +260,7 @@ class ScreensaverStudio extends HTMLElement {
         </main>
         <aside id="right"></aside>
       </div>
+      <div id="catpane" hidden></div>
       <div id="msg" hidden></div><div id="modal"></div>`;
       this.$("#frame").onload = () => { this.fit(); setTimeout(() => this.drawPick(), 900); };
       this.$("#pick").onchange = e => this.load(e.target.value).catch(err => this.say(err.message));
@@ -267,6 +269,7 @@ class ScreensaverStudio extends HTMLElement {
       this.$("#show").onclick = async () => { const on = !this.st.showing; const r = await this.call({ cmd: "show", on }); if (r && on) this.say(`${st.name}'s screens show your changes for 2 minutes.`); };
       const mb = this.$("ha-menu-button"); if (mb) { mb.hass = this._hass; mb.narrow = this._narrow; }
       this.wireOverlay();
+      this.$$("nav [data-view]").forEach(b => b.onclick = () => this.setView(b.dataset.view));
     }
     this.$("#pick").value = st.key;
     this.$("#unsaved").innerHTML = st.unsaved ? `<span class="dot">● ${st.unsaved} unsaved change${st.unsaved === 1 ? "" : "s"}</span>` : `<span class="ok">All saved</span>`;
@@ -276,6 +279,41 @@ class ScreensaverStudio extends HTMLElement {
         <button id="take">Take over</button></div>` : st.note ? `<div class="lockbar note">${esc(st.note)}</div>` : "";
     const take = this.$("#take"); if (take) take.onclick = () => this.call({ cmd: "take_over" });
     this.renderSizes(); this.renderLeft(); this.renderSide(); this.fit();
+    this.setView(this.view);
+  }
+  /* ---------------- 0.9.2 Catalog tab: the catalog page in a frame, for the open screensaver ---------------- */
+  setView(v) {
+    this.view = v;
+    const body = this.$("#body"), pane = this.$("#catpane"); if (!body) return;
+    body.hidden = v === "catalog"; pane.hidden = v !== "catalog";
+    this.$$("nav [data-view]").forEach(b => b.classList.toggle("on", b.dataset.view === v));
+    if (v === "catalog") this.renderCatalog(); else this.fit();
+  }
+  renderCatalog() {
+    const st = this.st, pane = this.$("#catpane");
+    const src = `/ha_local_screensaver/?editor=${encodeURIComponent(st.token)}&catalog=headers&studio=1`;
+    const L = st.look || {};
+    const tplNote = L.mode === "locked" ? ` Its look comes from the template <b>${esc(st.template.name)}</b>: using a header or footer asks whether to change the template or just ${esc(st.name)}.`
+      : L.mode === "template" ? ` Header and footer changes go to the template <b>${esc(st.template.name)}</b>.` : "";
+    if (!this.$("#catframe")) {
+      pane.innerHTML = `<div class="using" id="using"></div><iframe id="catframe" title="Catalog"></iframe>`;
+    }
+    this.$("#using").innerHTML = `<span>Using for:</span> <b>${esc(st.name)}</b> <span class="b own">screensaver</span>
+      <span class="small">Use buttons put the picture in ${esc(st.name)}'s draft; nothing reaches the screens until Save.${tplNote}</span>
+      <span class="grow"></span><label class="small" for="catfor">Change</label><select id="catfor">${this.list.map(x => `<option value="${esc(x.key)}" ${x.key === st.key ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>`;
+    this.$("#catfor").onchange = e => this.load(e.target.value).catch(err => this.say(err.message));
+    const f = this.$("#catframe");
+    if (f.dataset.src !== src) { f.dataset.src = src; f.src = src; }
+  }
+  async catalogMsg(e) {
+    if (e.origin !== location.origin || !e.data || e.data.hals !== "use" || !this.st) return;
+    const field = { header: "header_file", footer: "footer_file", logo: "logo_source" }[e.data.kind];
+    if (!field) return;
+    if (!this.st.can_edit) { this.say(`${this.st.locked_by || "Someone"} is editing ${this.st.name}.`); return; }
+    if (field === "footer_file" && this.st.follow && this.st.follow.footer_file) { this.say("Footer matches header is on: turn it off to pick a footer."); return; }
+    const r = await this.call({ cmd: "set", field, value: e.data.file });
+    if (r) this.say(`Using ${e.data.file.replace(/\.[a-z0-9]+$/i, "")} as the ${e.data.kind} for ${this.st.name}. Save to keep it.`);
+    const f = this.$("#catframe"); if (f && f.contentWindow) f.contentWindow.postMessage({ hals: "reload" }, location.origin);
   }
   renderSizes() {
     const st = this.st, box = this.$("#sizes");
@@ -365,6 +403,9 @@ class ScreensaverStudio extends HTMLElement {
     const slot = this.slotOf(this.sel), numbered = sec.parts.length > 1 && sec.id === "message";
     const open = sec.parts.find(p => p.id === this.openPart && p.shown);
     const want = (open || sec.parts.find(p => p.shown && p.title) || sec.parts[0] || {}).id;
+    if (!sec.parts.some(p => p.shown && this.openParts.has(p.id)) && want) this.openParts.add(want);
+    // 0.9.2: a field saves when you leave it (Tab): keep your place, what's open and the scroll while it redraws
+    const ae = this.shadowRoot.activeElement, fid = ae && box.contains(ae) ? ae.id : null, scroll = box.scrollTop;
     box.innerHTML = `<div class="ihead"><h2>${esc(sec.title)}</h2>${slot ? `<span class="small">${esc(slot.label)}</span>` : ""}
         ${!st.is_default && st.can_edit ? `<button class="mini" id="resetall" title="Every setting this screensaver has changed follows the Default again (on Save)">Reset all to Default</button>` : ""}
         <button class="x" id="unsel" aria-label="Close">✕</button></div>
@@ -376,21 +417,47 @@ class ScreensaverStudio extends HTMLElement {
     const ra = this.$("#resetall"); if (ra) ra.onclick = () => { if (confirm(`Make every setting of ${st.name} follow the Default again? (Nothing changes until Save.)`)) this.call({ cmd: "reset_all" }); };
     const to = this.$("#takeoff"); if (to) to.onclick = () => this.call({ cmd: "move", item: ITEMS[this.sel], slot: "remove" });
     const tb = this.$("#savetpl"); if (tb) tb.onclick = () => this.saveTemplate();
-    this.$$("#right details").forEach(d => d.ontoggle = () => { if (d.open) this.openPart = d.dataset.p; });
+    this.$$("#right details").forEach(d => d.ontoggle = () => { if (d.open) { this.openPart = d.dataset.p; this.openParts.add(d.dataset.p); } else this.openParts.delete(d.dataset.p); });
+    const mo = this.$("#modify"); if (mo) mo.onclick = () => this.modifyDialog();
+    const bt = this.$("#backtpl"); if (bt) bt.onclick = () => { if (confirm(`Go back to the template ${st.look.base.name}? ${st.name}'s own look changes go (on Save).`)) this.call({ cmd: "back_to_template" }); };
     this.$$("#right [data-goto]").forEach(a => a.onclick = () => this.select(a.dataset.goto, null, a.dataset.part));
     this.wireFields();
+    box.scrollTop = scroll;
+    if (fid) { const el = this.shadowRoot.getElementById(fid); if (el && !el.disabled) el.focus({ preventScroll: true }); }
   }
   part(p, i, numbered, sec, want) {
     const st = this.st;
     const head = p.title ? `${numbered ? `<span class="n">${i + 1}</span>` : ""}${esc(p.title)}${p.id === "look" && st.template ? ` <span class="b tpl">${esc(st.template.name)}</span>` : ""}` : "";
     const others = st.template ? st.template.used_by.filter(n => n !== st.name) : [];
-    const tplNote = p.id === "look" && st.template && p.shown ? `<p class="tplnote">${others.length ? `Also used by ${esc(others.join(", "))}. ` : ""}Changing a setting below asks: change the template, or make it ${esc(st.name)}'s own look.</p>` : "";
+    const L = st.look || { mode: "own" };
+    const tplNote = p.id === "look" && L.mode === "template" && p.shown ? `<p class="tplnote">Changes here go to the template <b>${esc(st.template.name)}</b>${others.length ? `, which ${esc(others.join(", "))} also use${others.length === 1 ? "s" : ""}` : ""} (on Save).</p>` : "";
     const extra = p.id === "board" && p.shown ? `<p class="hint">How the board looks (template, fonts, colors, header and footer) is set in <a data-goto="message" data-part="look">Message › How it looks →</a></p>` : "";
-    const save = p.id === "look" && p.shown && st.can_edit ? `<div class="tplbar"><button id="savetpl">Save this look as a new template…</button></div>` : "";
-    const body = p.shown ? `${tplNote}${p.fields.map(f => f.heading ? `<div class="sub2">${esc(f.heading)}</div>` : this.field(f, sec)).join("")}${extra}${save}`
-      : `<p class="dim">${esc(p.why || "")}</p>`;
+    const save = p.id === "look" && p.shown && st.can_edit && L.mode !== "locked" && L.mode !== "template" ? `<div class="tplbar"><button id="savetpl">Save this look as a new template…</button></div>` : "";
+    const fol = st.follow || {};
+    let fields = p.fields;
+    if (p.id === "look") fields = fields.filter(f => !(f.field === "footer_color" && fol.footer_color));
+    let rows = fields.map(f => f.heading ? `<div class="sub2">${esc(f.heading)}</div>` : f.field === "message_template" ? this.tplRow(f) : this.field(f, sec)).join("");
+    if (p.id === "look" && L.mode === "locked") {          // 0.9.2: only the template until Modify
+      const tf = p.fields.find(f => f.field === "message_template");
+      rows = (tf ? this.tplRow(tf) : "") + (st.can_edit ? `<button class="wide" id="modify">✎ Modify the look…</button>` : "") +
+        `<p class="small">Colors, fonts, header and footer come from the template. Tap Modify to change them.</p>`;
+    }
+    const body = p.shown ? `${tplNote}${rows}${extra}${save}` : `<p class="dim">${esc(p.why || "")}</p>`;
     if (!p.title) return `<div class="part0">${body}</div>`;
-    return `<details data-p="${p.id}" class="${p.shown ? "" : "unused"}" ${p.id === want && p.shown ? "open" : ""}><summary>${head}</summary>${body}</details>`;
+    return `<details data-p="${p.id}" class="${p.shown ? "" : "unused"}" ${this.openParts.has(p.id) && p.shown ? "open" : ""}><summary>${head}</summary>${body}</details>`;
+  }
+  tplRow(f) {
+    const st = this.st, L = st.look || { mode: "own" }, ro = !st.can_edit;
+    const name = L.mode === "modified" ? L.base.name : (f.value && f.value !== "None" ? f.value : "None (its own look)");
+    const others = st.template ? st.template.used_by.filter(n => n !== st.name) : [];
+    const badges = (L.changed ? `<button class="b chg" data-undo="message_template" title="Undo the template change">changed · undo</button>` : "") +
+      (L.mode === "modified" ? `<span class="b own">modified for ${esc(st.name)}</span>` : "") +
+      (!L.changed && L.mode !== "modified" && !st.is_default ? (f.own ? `<span class="b own">own</span>` : `<span class="b fol">Default</span>`) : "");
+    const reset = !st.is_default && f.own && !f.reset && st.can_edit && L.mode !== "modified" ? `<button class="rs" data-reset="${f.field}" title="Follow the Default again (on Save)">↺ Default</button>` : "";
+    return `<div class="f" data-field="${f.field}"><div class="fl"><label for="f_${f.field}">Template</label>${badges}${reset}</div>
+      <div class="pickrow"><input id="f_${f.field}" readonly value="${esc(name)}" title="${others.length ? "Also used by " + esc(others.join(", ")) : ""}"><button data-choose="message_template" ${ro ? "disabled" : ""}>Choose…</button></div>
+      ${L.mode === "locked" && others.length ? `<div class="small">Also used by ${esc(others.join(", "))}</div>` : ""}
+      ${L.mode === "modified" && st.can_edit ? `<div class="btns"><button class="mini2" id="backtpl">↩ Back to the template</button></div>` : ""}</div>`;
   }
   short(name, sec) {
     const words = { clock: "Clock ", weather: "Weather ", calendar: "Calendar ", logo: "Logo ", cards: "Card ", controls: "Controls ", screen: "Photo " };
@@ -405,12 +472,21 @@ class ScreensaverStudio extends HTMLElement {
     const st = this.st, ro = !st.can_edit || !f.available, id = "f_" + f.field;
     const badges = (f.changed ? `<button class="b chg" data-undo="${f.field}" title="Undo this change">${f.reset ? "back to Default · undo" : "changed · undo"}</button>` : "") +
       (f.template && !f.changed ? `<span class="b tpl">template</span>` : "") +
-      (!st.is_default && !f.live && !f.template && !f.changed ? (f.own ? `<span class="b own">own</span>` : `<span class="b fol">Default</span>`) : "") +
+      (f.from_template ? `<span class="b tpl">from template</span>` : "") +
+      (!st.is_default && !f.live && !f.template && !f.changed && !f.from_template ? (f.own ? `<span class="b own">own</span>` : `<span class="b fol">Default</span>`) : "") +
       (f.live ? `<span class="b live">shows right away</span>` : "");
     const reset = !st.is_default && f.own && !f.reset && !f.live && st.can_edit ? `<button class="rs" data-reset="${f.field}" title="Follow the Default again (on Save)">↺ Default</button>` : "";
     let input = "";
     const dis = ro ? "disabled" : "";
-    if (f.type === "select" && f.field === "background") {
+    if (f.pick) {                                          // 0.9.2: the name, read-only, and Choose…
+      const fol = st.follow || {};
+      let shown = f.value && f.value !== "None" ? f.value : "None", lock = false;
+      if (f.field === "footer_file" && fol.footer_file) {
+        lock = true;
+        shown = fol.partner ? fol.partner.replace(/\.[a-z0-9]+$/i, "") + " (matches the header)" : `No matching footer · shows ${f.value || "None"}`;
+      }
+      input = `<div class="pickrow"><input id="${id}" readonly value="${esc(shown)}" title="${esc(shown)}"><button data-choose="${f.field}" ${ro || lock ? "disabled" : ""}>Choose…</button></div>`;
+    } else if (f.type === "select" && f.field === "background") {
       input = `<div class="seg">${f.options.map(o => `<button data-seg="${f.field}" data-v="${esc(o)}" class="${o === f.value ? "on" : ""}" ${dis}>${esc(o)}</button>`).join("")}</div>`;
     } else if (f.type === "select") {
       if (f.options.length > 15) {
@@ -437,7 +513,11 @@ class ScreensaverStudio extends HTMLElement {
       const f = row.dataset.field, t = row.dataset.type, el = row.querySelector("#f_" + f);
       row.querySelectorAll("[data-seg]").forEach(b => b.onclick = () => send(row, f, b.dataset.v));
       if (!el) return;
+      if (row.querySelector("[data-choose]") || el.readOnly) return;
       if (t === "select" && el.dataset.kind === "search") {
+        // 0.9.2: the whole list shows when you click in (the name comes back if you pick nothing)
+        el.onfocus = () => { el.dataset.was = el.value; el.value = ""; };
+        el.onblur = () => { if (!el.value) el.value = el.dataset.was || ""; };
         el.onchange = () => { const opts = [...row.querySelectorAll("datalist option")].map(o => o.value); if (opts.includes(el.value)) send(row, f, el.value); else this.say("Pick one from the list."); };
       } else if (t === "select") el.onchange = () => send(row, f, el.value);
       else if (t === "number") { const out = row.querySelector("output"); el.oninput = () => { out.textContent = el.value; }; el.onchange = () => send(row, f, +el.value); }
@@ -447,14 +527,158 @@ class ScreensaverStudio extends HTMLElement {
       else if (t === "datetime") el.onchange = () => send(row, f, el.value ? new Date(el.value).toISOString() : null);
     });
     this.$$("#right [data-reset]").forEach(b => b.onclick = () => this.call({ cmd: "reset", field: b.dataset.reset }));
+    this.$$("#right [data-choose]").forEach(b => b.onclick = () => this.choose(b.dataset.choose));
     this.$$("#right [data-undo]").forEach(b => b.onclick = () => this.call({ cmd: "undo", field: b.dataset.undo }));
   }
+  /* ---------------- 0.9.2 Choose…: a small catalog to search, look at full size and pick from ---------------- */
+  fileUrl(kind, name) { return `/api/ha_local_screensaver/catalog_file?` + new URLSearchParams({ editor: this.st.token, kind, name }); }
+  ownColors(name) { const n = (name || "").toLowerCase(); return n === "@logo" || n.includes("(color)") || !n.endsWith(".svg"); }
+  art(kind, file, color) {
+    if (!file) return "";
+    const url = this.fileUrl(kind, file);
+    if (kind === "image" && color && !this.ownColors(file)) return `<div class="mask" data-mask="${esc(url)}" style="background:${esc(color)}"></div>`;
+    return `<img loading="lazy" src="${esc(url)}" alt="">`;
+  }
+  bgOf(b) { return !b ? "#1f3350" : b.style === "solid" || !b.color2 ? b.color : b.style === "radial" ? `radial-gradient(circle, ${b.color2}, ${b.color})` : `linear-gradient(${b.style === "vertical" ? "180deg" : b.style === "diagonal2" ? "225deg" : "135deg"}, ${b.color}, ${b.color2})`; }
+  lazyMasks(root) {
+    const els = [...root.querySelectorAll(".mask[data-mask]")]; if (!els.length) return;
+    const set = el => { const u = `url('${el.dataset.mask}')`; el.style.webkitMaskImage = u; el.style.maskImage = u; el.removeAttribute("data-mask"); };
+    if (this.io) this.io.disconnect();
+    this.io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { set(e.target); this.io.unobserve(e.target); } }), { root, rootMargin: "400px 0px" });
+    els.forEach(el => this.io.observe(el));
+  }
+  async choose(field) {
+    const kind = { header_file: "header", footer_file: "footer", logo_source: "logo", message_template: "template" }[field];
+    if (!kind) return;
+    let r;
+    try { r = await this.ws({ cmd: "choices", value: kind }); } catch (e) { this.say(e.message || String(e)); return; }
+    const color = kind === "header" ? r.look.header_color : kind === "footer" ? r.look.footer_color : "";
+    let items;
+    if (kind === "template") {
+      items = [{ value: "None", name: "None", cat: "", none: "Its own look (no template)" }, ...r.items.map(t => ({ value: t.name, name: t.name, cat: t.category, t }))];
+    } else {
+      items = kind === "header" ? [{ value: "", name: "None", cat: "", none: "No header" }, { value: "@logo", name: "Screensaver logo", cat: "", none: "The logo from Logo" }]
+        : [{ value: kind === "logo" ? "None" : "", name: "None", cat: "", none: kind === "logo" ? "No logo" : "No footer" }];
+      items = items.concat(r.items.map(i => ({ value: i.file, name: i.name, cat: i.category, file: i.file })));
+    }
+    const cur = kind === "template" ? (r.current || "None") : kind === "logo" ? (r.current || "None") : r.current;
+    const cats = [...new Set(items.map(i => i.cat).filter(Boolean))];
+    const mem = "hals_pick_" + kind;
+    const pk = this.pk = { field, kind, items, cur, sel: cur, q: "", cat: sessionStorage.getItem(mem) || "All", color, look: r.look };
+    if (pk.cat !== "All" && !cats.includes(pk.cat)) pk.cat = "All";
+    const what = { header: "the header", footer: "the footer", logo: "the logo", template: "a message template" }[kind];
+    const box = this.$("#modal");
+    box.innerHTML = `<div class="scrim"><div class="pk" role="dialog" aria-modal="true" aria-label="Choose ${what}">
+      <div class="pkh"><h2>Choose ${what}</h2><span class="small">${esc(this.st.name)}</span></div>
+      <div class="pks"><input type="search" id="pkq" placeholder="Search ${items.length - 1} ${kind === "template" ? "templates" : kind === "logo" ? "logos" : "pictures"}" aria-label="Search"></div>
+      ${cats.length > 1 ? `<div class="pkc">${["All", ...cats].map(c => `<button class="chip ${c === pk.cat ? "on" : ""}" data-cat="${esc(c)}">${esc(c)}</button>`).join("")}</div>` : ""}
+      <div class="pkg ${kind === "template" ? "tpls" : ""}" id="pkg"></div>
+      <div class="pkf"><span id="pksel" class="small"></span><span class="grow"></span><button id="pkno">Cancel</button><button class="primary" id="pkuse">Use</button></div>
+    </div></div>`;
+    const close = () => { box.innerHTML = ""; this.pk = null; document.removeEventListener("keydown", this.pkKey); };
+    const use = async () => {
+      const v = pk.sel; close();
+      if (v === pk.cur) return;
+      await this.call({ cmd: "set", field: pk.field, value: v });
+    };
+    this.pkKey = e => { if (e.key === "Escape") { if (this.$(".zv")) this.$(".zv").remove(); else close(); } };
+    document.addEventListener("keydown", this.pkKey);
+    this.$("#pkno").onclick = close; this.$("#pkuse").onclick = use;
+    this.$(".scrim").onclick = e => { if (e.target.classList.contains("scrim")) close(); };
+    this.$("#pkq").oninput = e => { pk.q = e.target.value; this.drawPicks(use); };
+    this.$$(".pkc [data-cat]").forEach(b => b.onclick = () => { pk.cat = b.dataset.cat; sessionStorage.setItem(mem, pk.cat); this.$$(".pkc [data-cat]").forEach(x => x.classList.toggle("on", x === b)); this.drawPicks(use); });
+    this.drawPicks(use, true);
+    this.$("#pkq").focus();
+  }
+  drawPicks(use, first) {
+    const pk = this.pk, g = this.$("#pkg"); if (!pk || !g) return;
+    const q = pk.q.trim().toLowerCase();
+    const list = pk.items.filter(i => (!q || `${i.cat} ${i.name}`.toLowerCase().includes(q)) && (q || pk.cat === "All" || !i.cat || i.cat === pk.cat));
+    pk.shown = list;
+    g.innerHTML = list.length ? list.map((i, n) => this.pickTile(i, n)).join("") : `<p class="small">Nothing matches “${esc(pk.q)}”.</p>`;
+    g.querySelectorAll("[data-n]").forEach(el => {
+      const i = list[+el.dataset.n];
+      el.onclick = e => { if (e.target.closest(".zoom")) return; pk.sel = i.value; this.markPick(); };
+      el.ondblclick = e => { if (e.target.closest(".zoom")) return; pk.sel = i.value; use(); };
+      el.onkeydown = e => { if (e.key === "Enter") { pk.sel = i.value; use(); } else if (e.key === " ") { e.preventDefault(); pk.sel = i.value; this.markPick(); } };
+      const z = el.querySelector(".zoom"); if (z) z.onclick = () => this.zoom(+el.dataset.n, use);
+    });
+    this.lazyMasks(g); this.markPick();
+    if (first) { const c = g.querySelector(".tile.cur"); if (c) c.scrollIntoView({ block: "center" }); }
+  }
+  pickTile(i, n) {
+    const pk = this.pk, cur = i.value === pk.cur;
+    let pic;
+    if (i.none) pic = `<div class="none">${esc(i.none)}</div>`;
+    else if (pk.kind === "template") pic = this.tplPreview(i.t, false);
+    else pic = `<div class="art" style="background:${this.bgOf(pk.look)}">${this.art(pk.kind === "logo" ? "logo" : "image", i.file, pk.color)}</div>`;
+    const sub = pk.kind === "template" && i.t ? `<small>${i.t.used_by.length ? "Used by " + esc(i.t.used_by.join(", ")) : i.cat === "Yours" ? "Not used" : "Starter"}</small>` : "";
+    return `<div class="tile ${cur ? "cur" : ""}" data-n="${n}" tabindex="0" role="button" aria-label="${esc(i.name)}">${pic}
+      <div class="nm" title="${esc(i.name)}">${esc(i.name)}${sub}</div>${cur ? '<span class="inuse">in use</span>' : ""}${i.none ? "" : '<button class="zoom" aria-label="Full size">🔍</button>'}</div>`;
+  }
+  tplPreview(t, big) {
+    const b = t.board;
+    const img = (file, color) => file ? (file === "@logo" ? `<span class="small">logo</span>` : this.art("image", file, color)) : "";
+    return `<div class="tp ${big ? "big" : ""}" style="background:${this.bgOf(b)}"><div class="h">${img(t.header, b.header_color)}</div>
+      <div class="ttl" style="color:${esc(b.text_color)}">Welcome</div><div class="ct" style="color:${esc(b.content_color || b.text_color)}">Dinner is served at 6</div>
+      <div class="ft">${img(t.footer, b.footer_color)}</div></div>`;
+  }
+  markPick() {
+    const pk = this.pk; if (!pk) return;
+    this.$$("#pkg [data-n]").forEach(el => el.classList.toggle("sel", pk.shown[+el.dataset.n].value === pk.sel && pk.sel !== pk.cur));
+    const nm = v => { const i = pk.items.find(x => x.value === v); return i ? i.name : (v || "None"); };
+    this.$("#pksel").innerHTML = pk.sel !== pk.cur ? `Selected: <b>${esc(nm(pk.sel))}</b> · now: ${esc(nm(pk.cur))} · double-tap also uses it` : `In use now: <b>${esc(nm(pk.cur))}</b>`;
+    this.$("#pkuse").disabled = pk.sel === pk.cur;
+  }
+  zoom(n, use) {
+    const pk = this.pk; if (!pk) return;
+    const list = pk.shown.filter(i => !i.none); let idx = list.indexOf(pk.shown[n]);
+    let fit = true, bg = "screen";
+    const wrap = document.createElement("div"); wrap.className = "zv"; this.$(".pk").appendChild(wrap);
+    const draw = async () => {
+      const i = list[idx];
+      wrap.innerHTML = `<div class="zbar"><button id="zback">← Back</button><b>${esc(i.name)}</b><span class="grow"></span>
+        ${pk.kind === "template" ? "" : `<span class="seg2">${[["fit", "Fit"], ["one", "1:1"]].map(([k, l]) => `<button data-fit="${k}" class="${(k === "fit") === fit ? "on" : ""}">${l}</button>`).join("")}</span>
+        <span class="seg2">${[["screen", "Screensaver"], ["dark", "Dark"], ["light", "Light"]].map(([k, l]) => `<button data-bg="${k}" class="${k === bg ? "on" : ""}">${l}</button>`).join("")}</span>`}
+        <button id="zprev" ${idx ? "" : "disabled"} aria-label="Previous">‹</button><span class="small">${idx + 1} / ${list.length}</span><button id="znext" ${idx < list.length - 1 ? "" : "disabled"} aria-label="Next">›</button>
+        <button class="primary" id="zuse" ${i.value === pk.cur ? "disabled" : ""}>Use</button></div><div class="zst" id="zst"></div>`;
+      wrap.querySelector("#zback").onclick = () => wrap.remove();
+      wrap.querySelector("#zprev").onclick = () => { idx--; draw(); };
+      wrap.querySelector("#znext").onclick = () => { idx++; draw(); };
+      wrap.querySelector("#zuse").onclick = () => { pk.sel = i.value; use(); };
+      wrap.querySelectorAll("[data-fit]").forEach(b => b.onclick = () => { fit = b.dataset.fit === "fit"; draw(); });
+      wrap.querySelectorAll("[data-bg]").forEach(b => b.onclick = () => { bg = b.dataset.bg; draw(); });
+      const st = wrap.querySelector("#zst");
+      if (pk.kind === "template") { st.innerHTML = this.tplPreview(i.t, true); st.querySelectorAll(".mask[data-mask]").forEach(m => { const u = `url('${m.dataset.mask}')`; m.style.webkitMaskImage = m.style.maskImage = u; }); return; }
+      st.style.background = bg === "screen" ? this.bgOf(pk.look) : bg === "dark" ? "#111418" : "#f4f1ea";
+      const kindF = pk.kind === "logo" ? "logo" : "image", url = this.fileUrl(kindF, i.file);
+      const im = new Image(); im.src = url;
+      await new Promise(ok => { im.onload = ok; im.onerror = ok; });
+      const w = im.naturalWidth || 400, h = im.naturalHeight || 100, dpr = window.devicePixelRatio || 1;
+      const k = fit ? Math.min((st.clientWidth - 60) / w, (st.clientHeight - 40) / h) : 1 / dpr;
+      const cw = Math.round(w * k) + "px", ch = Math.round(h * k) + "px";
+      if (kindF === "image" && pk.color && !this.ownColors(i.file)) st.innerHTML = `<div style="width:${cw};height:${ch};background:${esc(pk.color)};-webkit-mask:url('${esc(url)}') center/contain no-repeat;mask:url('${esc(url)}') center/contain no-repeat"></div>`;
+      else st.innerHTML = `<img src="${esc(url)}" alt="" style="width:${cw};height:${ch}">`;
+    };
+    draw();
+  }
+  lookDialog(title) {
+    const t = this.st.template, others = t.used_by.filter(n => n !== this.st.name), n = t.used_by.length;
+    return `<div class="scrim"><div class="dlg" role="dialog" aria-modal="true"><h2>${title}</h2>
+      <p><b>${esc(this.st.name)}</b> uses the message template <b>${esc(t.name)}</b>${others.length ? `, which ${esc(others.join(", "))} also use${others.length === 1 ? "s" : ""}` : ""}.</p>
+      <button class="primary big" id="c_own">Just for ${esc(this.st.name)}<small>Keeps the template's name with a “modified” tag · Back to the template undoes it</small></button>
+      <button class="big" id="c_tpl">Change the template<small>${n > 1 ? `${esc(t.used_by.join(" and "))} all change` : `${esc(this.st.name)} changes`} (on Save)</small></button>
+      <button id="c_no">Cancel</button></div></div>`;
+  }
+  modifyDialog() {
+    const box = this.$("#modal");
+    box.innerHTML = this.lookDialog("Modify the look");
+    const done = async mode => { box.innerHTML = ""; if (mode) await this.call({ cmd: "modify", value: mode }); };
+    this.$("#c_own").onclick = () => done("own"); this.$("#c_tpl").onclick = () => done("template"); this.$("#c_no").onclick = () => done(null);
+  }
   templateChoice(m) {
-    const t = this.st.template, box = this.$("#modal"), others = t.used_by.filter(n => n !== this.st.name);
-    box.innerHTML = `<div class="scrim"><div class="dlg" role="dialog" aria-modal="true"><h2>This look comes from a template</h2>
-      <p><b>${esc(this.st.name)}</b> uses the message template <b>${esc(t.name)}</b>${others.length ? `, which is also used by ${esc(others.join(", "))}` : ""}.</p>
-      <button class="primary" id="c_tpl">Change the template ${t.used_by.length ? `(${t.used_by.length} screensaver${t.used_by.length === 1 ? "" : "s"})` : ""}</button>
-      <button id="c_own">Make it ${esc(this.st.name)}'s own look</button><button id="c_no">Cancel</button></div></div>`;
+    const box = this.$("#modal");
+    box.innerHTML = this.lookDialog("This look comes from a template");
     return new Promise(res => {
       const done = async target => { box.innerHTML = ""; if (target) { this.busy = false; res(await this.call({ ...m, target })); } else { this.renderSide(); res(null); } };
       this.$("#c_tpl").onclick = () => done("template"); this.$("#c_own").onclick = () => done("own"); this.$("#c_no").onclick = () => done(null);
@@ -552,5 +776,38 @@ summary .n { display: inline-grid; place-items: center; width: 20px; height: 20p
 button.b { cursor: pointer; border: 0; font: inherit; font-size: 10px; } .rs { font-size: 11px; padding: 1px 6px; border-radius: 6px; }
 .hov.bad { outline: 3px solid #e57373; background: rgba(229,115,115,.15); } .hov.bad span { background: #c62828; }
 .pick.whole { outline-offset: -4px; } .pick.whole span { top: 8px; left: 8px; }
+/* 0.9.2 */
+#catpane { flex: 1; display: flex; flex-direction: column; min-height: 0; } #catpane[hidden], #body[hidden] { display: none; }
+.using { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 10px 14px 0; padding: 8px 12px; background: #0b2a3a; border: 1px solid #1e5a85; border-radius: 10px; }
+.using .small { max-width: 900px; } #catframe { flex: 1; border: 0; width: 100%; min-height: 0; }
+nav b[data-view] { cursor: pointer; }
+.pickrow { display: flex; gap: 6px; } .pickrow input { flex: 1; min-width: 0; background: #181818; color: var(--tx); } .pickrow button { flex: none; background: var(--acc); border-color: var(--acc); color: #fff; padding: 6px 10px; }
+.pickrow button:disabled { background: #333; border-color: #333; }
+.wide { width: 100%; margin: 10px 0 4px; } .btns { display: flex; gap: 6px; margin-top: 8px; } .mini2 { font-size: 12px; padding: 5px 9px; }
+.dlg button.big { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px; } .dlg button.big small { font-size: 12px; opacity: .8; }
+.pk { position: relative; width: min(980px, 94vw); height: min(820px, 92vh); background: var(--card); border-radius: 14px; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line); }
+.pkh { display: flex; align-items: baseline; gap: 12px; padding: 16px 18px 8px; } .pkh h2 { font-size: 19px; font-weight: 400; margin: 0; flex: 1; }
+.pks { padding: 0 18px; } .pks input { width: 100%; box-sizing: border-box; padding: 10px 12px; font-size: 15px; }
+.pkc { display: flex; flex-wrap: wrap; gap: 5px; padding: 10px 18px 4px; max-height: 76px; overflow: auto; } .pkc .chip { padding: 3px 10px; font-size: 12px; }
+.pkg { flex: 1; overflow: auto; padding: 10px 18px; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; align-content: start; grid-auto-rows: max-content; min-height: 0; }
+.pkg.tpls { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+.tile { position: relative; display: flex; flex-direction: column; min-height: 118px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #161616; cursor: pointer; outline: none; }
+.tile:focus-visible { outline: 2px solid var(--acc); } .tile.cur { border: 2px solid var(--acc); } .tile.sel { border: 2px solid #ffb74d; background: #2a2410; }
+.tile .art { height: 84px; flex: none; display: flex; align-items: center; justify-content: center; padding: 8px 12px; box-sizing: border-box; }
+.tile .art img { max-width: 100%; max-height: 100%; } .mask { width: 100%; height: 100%; -webkit-mask: center / contain no-repeat; mask: center / contain no-repeat; }
+.tile .none { height: 84px; display: grid; place-items: center; color: var(--tx2); font-size: 13px; }
+.tile .nm { font-size: 12px; padding: 6px 8px; border-top: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; flex-direction: column; }
+.tile .nm small { color: var(--tx2); font-size: 11px; }
+.inuse { position: absolute; top: 6px; left: 6px; background: var(--acc); color: #fff; font-size: 10px; padding: 1px 6px; border-radius: 4px; }
+.zoom { position: absolute; top: 5px; right: 5px; padding: 2px 6px; font-size: 13px; background: rgba(0,0,0,.6); border-color: #555; }
+.tp { height: 150px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 8px; box-sizing: border-box; }
+.tp .h { width: 78%; height: 30px; display: flex; justify-content: center; } .tp .h img, .tp .ft img { max-height: 100%; max-width: 100%; }
+.tp .ttl { font-size: 17px; font-weight: 600; } .tp .ct { font-size: 10px; opacity: .85; } .tp .ft { width: 50%; height: 12px; display: flex; justify-content: center; }
+.tp.big { height: 100%; width: 100%; gap: 18px; } .tp.big .h { height: 110px; } .tp.big .ttl { font-size: 64px; } .tp.big .ct { font-size: 26px; } .tp.big .ft { height: 46px; }
+.pkf { display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-top: 1px solid var(--line); }
+.zv { position: absolute; inset: 0; background: var(--card); display: flex; flex-direction: column; z-index: 2; }
+.zbar { display: flex; align-items: center; gap: 8px; padding: 12px 16px; flex-wrap: wrap; } .zbar b { font-weight: 500; }
+.seg2 { display: flex; gap: 3px; } .seg2 button { padding: 4px 9px; font-size: 12px; }
+.zst { flex: 1; margin: 0 16px 16px; border-radius: 12px; display: flex; align-items: center; justify-content: center; overflow: auto; border: 1px solid var(--line); }
 `;
 customElements.define("screensaver-studio", ScreensaverStudio);

@@ -950,7 +950,10 @@ class ScreensaverManager:
         """The settings a screensaver shows: the Default's, with its own changes on top. (The Message templates
         device: its draft.)"""
         if key == EDITOR_KEY:                    # the Screensaver Editor: the screensaver it edits, with its changes
-            return {**self.effective(self.ed_key), **self.ed_edits}
+            out = {**self.effective(self.ed_key), **self.ed_edits}
+            if STUDIO.get() and out.get("message_template") in self.templates:
+                out.update(self.template_look(out["message_template"]))   # 0.9.2: the Studio shows the template's look
+            return out
         merged = {**DEFAULT_SETTINGS, **self.default}
         if key == TEMPLATES_KEY:
             return {**merged, **self.draft}
@@ -983,6 +986,8 @@ class ScreensaverManager:
             if field in ("header_file", "footer_file"):
                 self._refresh_images()
             return
+        if field == "message_template" and key != EDITOR_KEY and self.get(key, "message_template_base"):
+            self.set(key, "message_template_base", "")    # 0.9.2: picking a template ends "modified from"
         if key == DEFAULT_KEY:
             self.default[field] = value
         else:
@@ -1719,6 +1724,7 @@ class ScreensaverManager:
         looks += [*self.templates.values(), self.draft, self.look(EDITOR_KEY)]
         if self.studio:
             looks += self.studio.looks()           # 0.9.0: each Studio session's draft
+        looks = [self.followed(s) for s in looks]
         return sorted({n for s in looks for n in (s.get("header_file"), s.get("footer_file")) if n and n != LOGO_HEADER})
 
     @callback
@@ -1746,6 +1752,7 @@ class ScreensaverManager:
     def page_board(self, s: dict) -> dict:
         """What the page needs for the Message board / Solid color background. The look part (colors, style, fonts,
         size, align, header, footer) can also come with a message that picked its own template."""
+        s = self.followed(s)
         empty = s.get("board_empty")
         default = {"text": (s.get("board_default") or "").strip(), "sub": (s.get("board_default_content") or "").strip()}
         return {
@@ -1788,6 +1795,30 @@ class ScreensaverManager:
         tid = template if template is not None else s.get("message_template")
         if key != TEMPLATES_KEY and tid in self.templates:
             s.update(self.template_look(tid))
+        return self.followed(s)
+
+    def footer_partner(self, header: str | None) -> str | None:
+        """0.9.2: the footer that goes with a header ("Venue - Welcome header (color).svg" -> "… footer (color).svg"),
+        if that file is there."""
+        if not header or header == LOGO_HEADER:
+            return None
+        m = list(re.finditer(r"\bheader\b", header, re.IGNORECASE))
+        if not m:
+            return None
+        w = m[-1]
+        word = "Footer" if w.group(0)[0].isupper() else "footer"
+        cand = header[:w.start()] + word + header[w.end():]
+        return cand if cand in self.image_files else None
+
+    def followed(self, s: dict) -> dict:
+        """0.9.2 Footer color same as header / Footer matches header: the footer the screen shows."""
+        if not (s.get("footer_color_follow") or s.get("footer_file_follow")):
+            return s
+        s = dict(s)
+        if s.get("footer_color_follow"):
+            s["footer_color"] = s.get("header_color") or ""
+        if s.get("footer_file_follow") and (p := self.footer_partner(s.get("header_file"))):
+            s["footer_file"] = p
         return s
 
     def template_look(self, tid: str) -> dict:
@@ -2034,8 +2065,8 @@ class ScreensaverManager:
         self.previews = {t: p for t, p in self.previews.items() if p["until"] > now}
         token = token or secrets.token_urlsafe(12)
         self.previews[token] = {"name": name, "look": dict(look), "until": now + WIZARD_PREVIEW_SECONDS}
-        for n in (look.get("header_file"), look.get("footer_file")):
-            if n:
+        for n in (look.get("header_file"), self.followed(look).get("footer_file")):
+            if n and n != LOGO_HEADER:
                 self.hass.async_create_task(self.async_update_logo(n, IMAGES_FOLDER))
         return token
 
@@ -2087,6 +2118,8 @@ class ScreensaverManager:
             self.ed_edits.pop(field, None)         # back to what's saved: nothing to save
         else:
             self.ed_edits[field] = value
+        if field == "message_template" and self.effective(EDITOR_KEY).get("message_template_base"):
+            self._editor_set("message_template_base", "")   # 0.9.2: picking a template ends "modified from"
         self.ed_note = ""
         self._notify(EDITOR_KEY)
         if field == "photo_folder" and value and value not in self.index:
@@ -2115,7 +2148,7 @@ class ScreensaverManager:
             self.set(self.ed_key, field, value)
         self.ed_note = ""
         self._notify(EDITOR_KEY)
-        return [SETTING_NAMES.get(f, f) for f in edits]
+        return [SETTING_NAMES.get(f, f) for f in edits if f != "message_template_base"]
 
     @callback
     def editor_discard(self) -> None:
