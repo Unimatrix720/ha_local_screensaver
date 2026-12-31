@@ -2,6 +2,11 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.9.9
+- **Card layout pushes down, everywhere.** Dropping a card on a spot that has one puts it there and moves that card (and the ones below) down one, in the card stack and in each bottom corner. No more swaps. Within the same column it's a reorder. A full column pushes its last card to Not on the screen (the Studio says which).
+- **No gaps.** Cards fill from Card 1, corners from slot 1: a drop on an empty spot lands right after the last card, and taking one off moves the rest up. A gap from before closes at the next change in that column.
+- **Phones: fixed cards jumping a slot when you tap them.** The "picked: tap where it goes" bar now floats at the bottom instead of pushing the slots down (the slot above slid under your finger and got the card), and for half a second after picking a tap on a spot doesn't count.
+
 ## 0.9.8
 - **Message view in the Studio.** A Screen / Message switch above the preview. Message view shows the screensaver's message board full size, with its real messages (‹ › steps through them), and works like the Templates tab: click the header, title, content, footer or background to change it. On the left: What it says, Shows as (Message board / Card · list / Card · rotate), the look (From <template> · Choose… · Edit this template · Back to the template · Save as new template…) and the Background, Header, Title, Content, Footer and Card look buttons.
 - **How it looks** on the Screen view is now the template and **Edit the look →**; picking a template there opens the Message view.

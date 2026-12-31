@@ -563,39 +563,39 @@ class Studio:
         return len(fields)
 
     async def move(self, s: Session, item: str, to_slot: str) -> str | None:
-        """Card layout: put an item in a slot (what was there goes where the item was, when it fits; None takes the
-        item off the screen). Returns the card that a full stack pushed off the screen (0.9.3), if any."""
+        """Card layout (0.9.9): the card stack and each bottom corner are columns without gaps. Dropping on a spot puts
+        the item there and moves what was there (and below) down one; on an empty spot it goes right after the last
+        one; within its own column it's a reorder. A full column pushes its last card off the screen (returned).
+        "remove" takes the item off the screen and the ones below move up."""
         self._editable(s)
         ents = self.entities()
         if to_slot != "remove" and to_slot not in ents:
             raise ValueError("Unknown spot")
+        cols = {"cards": [f for f in CARD_SLOTS if f in ents],
+                **{side: [f for f in fs if f in ents] for side, fs in CORNER_SLOTS.items()}}
         with self.use(s):
-            where = next((f for f in CARD_SLOTS + CORNER_SLOTS["left"] + CORNER_SLOTS["right"]
-                          if f in ents and ents[f].current_option == item), None)
-            if to_slot == "remove":
-                if where:
-                    await self._apply(ents[where], EMPTY)
-                return
-            there = ents[to_slot].current_option
-            if item not in ents[to_slot].options:
+            if to_slot != "remove" and item not in ents[to_slot].options:
                 raise ValueError(f"{item} can't go in {ents[to_slot]._attr_name}.")
-            slots = [f for f in CARD_SLOTS if f in ents]
-            if to_slot in slots and where not in slots and there not in (None, EMPTY):
-                # 0.9.3: into the stack from off the screen or a corner: the cards from here down move down one
-                cards = [ents[f].current_option for f in slots]
-                i = slots.index(to_slot)
-                j = next((k for k in range(i, len(slots)) if cards[k] in (None, EMPTY)), None)
-                dropped = None
-                if j is None:
-                    j, dropped = len(slots) - 1, cards[-1]
-                    await self._apply(ents[slots[j]], EMPTY)
-                for k in range(j, i, -1):
-                    await self._apply(ents[slots[k]], cards[k - 1])
-                await self._apply(ents[to_slot], item)
-                return dropped
-            await self._apply(ents[to_slot], item)
-            if where and where != to_slot and there not in (None, EMPTY) and there in ents[where].options:
-                await self._apply(ents[where], there)
+            now = {c: [ents[f].current_option for f in fs] for c, fs in cols.items()}
+            new = {c: [x for x in v if x not in (None, EMPTY) and x != item] for c, v in now.items()}
+            dropped = None
+            if to_slot != "remove":
+                col = next(c for c, fs in cols.items() if to_slot in fs)
+                lst = new[col]
+                lst.insert(min(cols[col].index(to_slot), len(lst)), item)
+                if len(lst) > len(cols[col]):
+                    dropped = lst.pop()
+            changed = [c for c in cols if new[c] + [EMPTY] * (len(cols[c]) - len(new[c])) != [
+                x if x not in (None,) else EMPTY for x in now[c]]]
+            for c in changed:                                # the items first, then empty what's left
+                for f, x in zip(cols[c], new[c]):
+                    if ents[f].current_option != x:
+                        await self._apply(ents[f], x)
+            for c in changed:
+                for f in cols[c][len(new[c]):]:
+                    if ents[f].current_option not in (None, EMPTY):
+                        await self._apply(ents[f], EMPTY)
+        return dropped
 
     async def clock(self, s: Session, value: str) -> None:
         self._editable(s)
