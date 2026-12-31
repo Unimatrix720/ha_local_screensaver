@@ -127,19 +127,29 @@ class ScreensaverStudio extends HTMLElement {
   layoutFor() {
     const w = this.clientWidth || innerWidth, l = w < 600 ? "phone" : w < 1100 ? "two" : "wide";
     this.style.setProperty("--hl", Math.max(0, Math.round(this.getBoundingClientRect().left)) + "px");   // HA's sidebar
+    // 0.9.7: short screens (a phone sideways, a short iPhone, an iPhone Duo open): under 700 px of what you can see
+    this.toggleAttribute("short", l !== "wide" && this.visH() < 700);
     if (this.getAttribute("layout") !== l) { this.setAttribute("layout", l); if (this.st && this.$("#right")) this.renderSide(); }
     this.fit();
   }
+  visH() { return Math.round((window.visualViewport && visualViewport.height) || innerHeight); }   // without the browser's bars
   fit() {
     const stage = this.$("#stage"), dev = this.$("#device"), f = this.$("#frame"), ov = this.$("#overlay");
     if (!stage || !this.size) return;
     const cw = Math.round(this.size.w / (this.size.dpr || 1)), ch = Math.round(this.size.h / (this.size.dpr || 1));
-    const narrow = this.getAttribute("layout") && this.getAttribute("layout") !== "wide";
-    const aw = stage.clientWidth - (narrow ? 20 : 60), ah = narrow ? innerHeight * 0.42 : stage.clientHeight - 70;
+    const lay = this.getAttribute("layout"), narrow = lay && lay !== "wide", short = this.hasAttribute("short"), vh = this.visH();
+    if (this.ro && this._obs !== stage) { this.ro.observe(stage); this._obs = stage; }   // the starter bar changes the room left
+    // 0.9.7: the room the size buttons, the hint, the gaps and the frame take (was a guess of 70 px, too small)
+    const sz = this.$("#sizes"), hint = this.$("#stage > .hint");
+    const used = 24 + (sz ? sz.offsetHeight + 12 : 0) + (hint && hint.offsetParent ? hint.offsetHeight + 12 : 0) + 26;
+    const aw = stage.clientWidth - (narrow ? 20 : 60);
+    const ah = !narrow ? stage.clientHeight - used : lay === "phone" ? vh * (short ? 0.3 : 0.4) : vh * (short ? 0.5 : 0.42);
     const k = Math.min(aw / cw, ah / ch, 1.5);
     for (const el of [f, ov]) { el.style.width = cw + "px"; el.style.height = ch + "px"; el.style.transform = `scale(${k})`; }
     dev.style.width = Math.round(cw * k) + "px"; dev.style.height = Math.round(ch * k) + "px";
-    this.k = k;
+    this.k = k; this.style.setProperty("--ik", (1 / k).toFixed(3));
+    // 0.9.7 phone: the settings sheet opens only as far as the bottom of the preview (pinned at the top)
+    if (lay === "phone") this.style.setProperty("--sheetmax", Math.round(Math.max(vh * 0.42, vh - stage.offsetHeight - 62)) + "px");
     this.drawPick();
   }
   pageDoc() { try { return this.$("#frame").contentDocument; } catch (e) { return null; } }
@@ -227,7 +237,8 @@ class ScreensaverStudio extends HTMLElement {
     const ov = this.$("#overlay");
     let down = null;
     const pt = e => { const r = ov.getBoundingClientRect(); return { x: (e.clientX - r.left) / this.k, y: (e.clientY - r.top) / this.k }; };
-    const draggable = it => this.st.can_edit && (ITEMS[it] && (this.slotOf(it) || it === "clock"));
+    // 0.9.7: no dragging on the preview with a finger (a drag turned into a scroll left its label on the screen)
+    const draggable = it => this.st.can_edit && !this.hasAttribute("touch") && (ITEMS[it] && (this.slotOf(it) || it === "clock"));
     ov.onpointermove = e => {
       const p = pt(e);
       if (down) {
@@ -239,10 +250,12 @@ class ScreensaverStudio extends HTMLElement {
       this.hover(t.el && t.item !== this.sel ? { el: t.el, label: "" } : null);
     };
     ov.onpointerleave = () => { if (!down) this.hover(null); };
-    ov.onpointerdown = e => { ov.setPointerCapture(e.pointerId); const p = pt(e), t = this.itemAt(p.x, p.y); down = { ...p, item: t.item, el: t.el, part: t.part }; };
-    ov.onpointerup = async () => {
+    ov.onpointercancel = () => { down = null; this.dropGhost(); this.hover(null); };
+    ov.onpointerdown = e => { if (e.pointerType === "mouse") ov.setPointerCapture(e.pointerId); const p = pt(e), t = this.itemAt(p.x, p.y); down = { ...p, cx: e.clientX, cy: e.clientY, item: t.item, el: t.el, part: t.part }; };
+    ov.onpointerup = async e => {
       const d = down; down = null; this.dropGhost(); this.hover(null);
       if (!d) return;
+      if (!d.drag && e.pointerType !== "mouse" && Math.hypot(e.clientX - d.cx, e.clientY - d.cy) > 12) return;   // a scroll, not a tap
       if (d.drag) {
         if (d.target && d.target.bad) this.say(d.target.label + ".");
         else if (d.target && d.target.run) await d.target.run();
@@ -530,10 +543,12 @@ class ScreensaverStudio extends HTMLElement {
   renderLeftActive() { this.$$("#left [data-sec]").forEach(b => b.classList.toggle("on", b.dataset.sec === this.sel)); }
   wireDrag() {
     const cards = this.$$("#left .card");
+    const touch = this.hasAttribute("touch");
     cards.forEach(c => c.onpointerdown = e => {
-      e.preventDefault();
-      const item = c.dataset.item; let moved = false;
+      if (!touch) e.preventDefault();
+      const item = c.dataset.item; let moved = false, far = false;
       const mv = ev => {
+        if (touch) { if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) > 10) far = true; return; }   // 0.9.7: finger = tap, tap
         if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) > 6) { moved = true; this.ghostLabel(item, ev); c.classList.add("dragging"); }
         if (!moved) return;
         this.moveGhost(ev);
@@ -541,10 +556,14 @@ class ScreensaverStudio extends HTMLElement {
         const t = this.dropTarget(ev);
         if (t) t.classList.add(this.fits(t, item) ? "over" : "no");
       };
-      const up = async ev => {
-        window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up);
+      const stop = () => {
+        window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", stop);
         c.classList.remove("dragging"); this.dropGhost();
         this.$$("#left .slot, #left .pool").forEach(s => s.classList.remove("over", "no"));
+      };
+      const up = async ev => {
+        stop();
+        if (far) return;                                             // the finger scrolled the page
         if (!moved) {
           if (this.hasAttribute("touch")) {                          // 0.9.6: tap a card, then tap where it goes
             if (this.picked && this.picked !== item) {               // tapped another card: that's where (swap)
@@ -560,7 +579,7 @@ class ScreensaverStudio extends HTMLElement {
         if (t && this.fits(t, item)) await this.moveTo(item, t.dataset.slot);
         else if (t) this.say(`${item} can't go there.`);
       };
-      window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
+      window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", stop);
     });
   }
   pickCard(item) {
@@ -602,7 +621,10 @@ class ScreensaverStudio extends HTMLElement {
     if (!sec.parts.some(p => p.shown && this.openParts.has(p.id)) && want) this.openParts.add(want);
     // 0.9.2: a field saves when you leave it (Tab): keep your place, what's open and the scroll while it redraws
     const ae = this.shadowRoot.activeElement, fid = ae && box.contains(ae) ? ae.id : null, scroll = box.scrollTop;
-    this.toggleAttribute("sheet", true);
+    this.toggleAttribute("sheet", true); this.dropGhost();
+    if (this.getAttribute("layout") === "phone") {                // 0.9.7: pin the preview at the top while the sheet is open
+      const root = this.$("#root"), stage = this.$("#stage");
+      if (root && stage) { const d = stage.getBoundingClientRect().top - root.getBoundingClientRect().top; if (d > 1) root.scrollTop += d; } }
     box.innerHTML = `<div class="grab" aria-hidden="true"></div><div class="ihead"><h2>${esc(sec.title)}</h2>${slot ? `<span class="small">${esc(slot.label)}</span>` : ""}
         ${!st.is_default && st.can_edit && st.kind !== "template" ? `<button class="mini" id="resetall" title="Every setting this screensaver has changed follows the Default again (on Save)">Reset all to Default</button>` : ""}
         <button class="x" id="unsel" aria-label="Close">✕</button></div>
@@ -619,8 +641,9 @@ class ScreensaverStudio extends HTMLElement {
     if (grab) grab.onpointerdown = e => {
       const y0 = e.clientY, box = this.$("#right");
       const mv = ev => { const dy = Math.max(0, ev.clientY - y0); box.style.transform = `translateY(${dy}px)`; };
-      const up = ev => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); box.style.transform = ""; if (ev.clientY - y0 > 60) unsel(); };
-      window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
+      const up = ev => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up);
+        box.style.transform = ""; if (ev.type === "pointerup" && ev.clientY - y0 > 60) unsel(); };
+      window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
     };
     const ra = this.$("#resetall"); if (ra) ra.onclick = () => { if (confirm(`Make every setting of ${st.name} follow the Default again? (Nothing changes until Save.)`)) this.call({ cmd: "reset_all" }); };
     const to = this.$("#takeoff"); if (to) to.onclick = () => this.call({ cmd: "move", item: ITEMS[this.sel], slot: "remove" });
@@ -810,7 +833,7 @@ class ScreensaverStudio extends HTMLElement {
     if (pk.cat !== "All" && !cats.includes(pk.cat)) pk.cat = "All";
     const what = field === "__browse" ? "a template to edit" : { header: "the header", footer: "the footer", logo: "the logo", template: "a message template",
       font: field === "message_font" ? "the title font" : "the content font" }[kind];
-    const box = this.$("#modal");
+    const box = this.$("#modal"); this.dropGhost();
     box.innerHTML = `<div class="scrim"><div class="pk" role="dialog" aria-modal="true" aria-label="Choose ${what}">
       <div class="pkh"><h2>Choose ${what}</h2><span class="small">${esc(this.st.name)}</span></div>
       ${kind === "font" ? "" : `<div class="pks"><input type="search" id="pkq" placeholder="Search ${items.length - 1} ${kind === "template" ? "templates" : kind === "logo" ? "logos" : "pictures"}" aria-label="Search"></div>`}
@@ -940,7 +963,7 @@ const CSS = `
 :host { display: block; height: 100%; --bg: var(--primary-background-color, #111); --card: var(--card-background-color, #1c1c1c);
   --tx: var(--primary-text-color, #e1e1e1); --tx2: var(--secondary-text-color, #9e9e9e); --line: var(--divider-color, #2c2c2c);
   --acc: var(--primary-color, #03a9f4); color: var(--tx); background: var(--bg); font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
-#root { display: flex; flex-direction: column; height: 100vh; }
+#root { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 .empty { padding: 40px; color: var(--tx2); }
 header { display: flex; align-items: center; gap: 10px; padding: 0 14px; height: 56px; border-bottom: 1px solid var(--line); background: var(--app-header-background-color, var(--card)); flex-wrap: wrap; }
 h1 { font-size: 20px; font-weight: 400; margin: 0 14px 0 0; } .beta { font-size: 11px; background: #ff9800; color: #111; border-radius: 4px; padding: 1px 6px; vertical-align: middle; }
@@ -969,7 +992,7 @@ h4 { font-size: 12px; color: var(--tx2); font-weight: 500; margin: 14px 0 6px; }
 .tip { font-size: 12px; color: var(--tx2); margin: 6px 0 14px; }
 .linkbtn { display: block; width: 100%; text-align: left; margin-bottom: 6px; background: transparent; }
 .linkbtn.danger { color: #ef9a9a; }
-#stage { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 12px; min-width: 0; background: #0b0b0b; position: relative; }
+#stage { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 12px; padding: 12px; min-width: 0; background: #0b0b0b; position: relative; }
 #sizes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; }
 .chip { border-radius: 16px; padding: 4px 12px; font-size: 13px; } .chip small { color: var(--tx2); } .chip.on small { color: #e3f2fd; }
 .lbl { font-size: 12px; color: var(--tx2); } .sep { width: 10px; } .custom input { width: 80px; padding: 4px 6px; } .custom select { padding: 3px; }
@@ -977,8 +1000,11 @@ h4 { font-size: 12px; color: var(--tx2); font-weight: 500; margin: 14px 0 6px; }
 #frame, #overlay { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; }
 #overlay { cursor: pointer; }
 .pick, .hov { position: absolute; border-radius: 12px; pointer-events: none; box-sizing: border-box; }
-.pick { outline: 3px solid var(--acc); outline-offset: 3px; } .hov { outline: 2px dashed rgba(255,255,255,.7); outline-offset: 3px; }
-.hov.drop { outline: 3px solid #81c784; background: rgba(129,199,132,.18); }
+/* 0.9.7: borders, not outlines: a dashed outline inside the scaled preview lost pieces in Chrome. --ik = 1 / the preview's scale */
+.pick, .hov { --bw: 2px; box-sizing: content-box; padding: calc(3px * var(--ik, 1)); border: calc(var(--bw) * var(--ik, 1)) dashed rgba(255,255,255,.75);
+  margin: calc(-1 * (3px + var(--bw)) * var(--ik, 1)) 0 0 calc(-1 * (3px + var(--bw)) * var(--ik, 1)); }
+.pick { --bw: 3px; border-style: solid; border-color: var(--acc); }
+.hov.drop { --bw: 3px; border-style: solid; border-color: #81c784; background: rgba(129,199,132,.18); }
 .pick span, .hov span { position: absolute; top: -34px; left: -3px; background: var(--acc); color: #fff; font-size: 18px; padding: 3px 10px; border-radius: 7px; white-space: nowrap; }
 .hov.drop span { background: #43a047; }
 .hint { font-size: 12px; color: var(--tx2); text-align: center; }
@@ -1018,11 +1044,11 @@ summary .n { display: inline-grid; place-items: center; width: 20px; height: 20p
 .dim { font-size: 12px; color: var(--tx2); font-style: italic; } .hint { font-size: 12px; color: #90caf9; background: #1f2a35; border-radius: 8px; padding: 8px; }
 .hint a { color: #fff; text-decoration: underline; cursor: pointer; }
 button.b { cursor: pointer; border: 0; font: inherit; font-size: 10px; } .rs { font-size: 11px; padding: 1px 6px; border-radius: 6px; }
-.hov.bad { outline: 3px solid #e57373; background: rgba(229,115,115,.15); } .hov.bad span { background: #c62828; }
-.pick.whole { outline-offset: -4px; } .pick.whole span { top: 8px; left: 8px; }
+.hov.bad { --bw: 3px; border-style: solid; border-color: #e57373; background: rgba(229,115,115,.15); } .hov.bad span { background: #c62828; }
+.pick.whole { margin: 0; padding: 0; box-sizing: border-box; } .pick.whole span { top: 8px; left: 8px; }
 /* 0.9.6: phone (under 600 px) and two columns (600–1100 px); widths are the Studio's own, in CSS pixels */
 .pickrow2 { display: contents; } .acts { display: contents; }
-:host([layout=phone]) #root, :host([layout=two]) #root { padding-bottom: 62px; box-sizing: border-box; }
+:host([layout=phone]) #root, :host([layout=two]) #root { padding-bottom: calc(62px + env(safe-area-inset-bottom, 0px)); box-sizing: border-box; }
 :host([layout=phone]) header, :host([layout=two]) header { height: auto; padding: 6px 12px 10px; gap: 8px; }
 :host([layout=phone]) header .grow, :host([layout=two]) header .grow { display: none; }
 :host([layout=phone]) nav, :host([layout=two]) nav { order: 2; width: 100%; overflow-x: auto; scrollbar-width: none; }
@@ -1030,14 +1056,15 @@ button.b { cursor: pointer; border: 0; font: inherit; font-size: 10px; } .rs { f
 :host([layout=phone]) .pickrow2, :host([layout=two]) .pickrow2 { order: 3; display: flex; gap: 6px; width: 100%; }
 :host([layout=phone]) .pickrow2 select, :host([layout=two]) .pickrow2 select { flex: 1; min-width: 0; }
 :host([layout=phone]) .acts, :host([layout=two]) .acts { position: fixed; left: var(--hl, 0); right: 0; bottom: 0; z-index: 40; display: flex; align-items: center; gap: 8px;
-  padding: 10px 12px; background: var(--app-header-background-color, var(--card)); border-top: 1px solid var(--line); }
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); background: var(--app-header-background-color, var(--card)); border-top: 1px solid var(--line); }
 :host([layout=phone]) #unsaved, :host([layout=two]) #unsaved { flex: 1; }
 :host([layout=phone]) .wtxt { display: none; }
-:host([layout=phone]) .acts { gap: 6px; padding: 10px 8px; } :host([layout=phone]) .acts button { white-space: nowrap; padding: 7px 10px; flex: none; }
+:host([layout=phone]) .acts { gap: 6px; padding: 10px 8px calc(10px + env(safe-area-inset-bottom, 0px)); } :host([layout=phone]) .acts button { white-space: nowrap; padding: 7px 10px; flex: none; }
 :host([layout=phone]) #unsaved { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; }
 :host([layout=phone]) #tmenu, :host([layout=two]) #tmenu { top: auto; bottom: 44px; }
 :host([layout=phone]) #msg, :host([layout=two]) #msg { bottom: 74px; max-width: 90vw; }
-:host([layout=phone]) #body { display: flex; flex-direction: column; overflow: auto; }
+:host([layout=phone]) #root { display: block; overflow: auto; }      /* 0.9.7: the whole page scrolls: the top bar goes away, the preview stays */
+:host([layout=phone]) #body { display: flex; flex-direction: column; overflow: visible; }
 :host([layout=phone]) #stage { order: 0; flex: none; } :host([layout=phone]) #left { order: 1; flex: none; }
 :host([layout=phone]) #stage { position: sticky; top: 0; z-index: 3; padding: 8px 10px; gap: 6px; }
 :host([layout=phone]) #sizes { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; width: 100%; scrollbar-width: none; }
@@ -1045,7 +1072,7 @@ button.b { cursor: pointer; border: 0; font: inherit; font-size: 10px; } .rs { f
 :host([layout=phone]) #device, :host([layout=two]) #device { box-shadow: 0 0 0 4px #000, 0 0 0 5px #2b2b2b; border-radius: 10px; }
 :host([layout=phone]) #left { width: auto; border: 0; padding: 10px 12px 20px; overflow: visible; }
 :host([layout=phone]) .nb { padding: 12px; font-size: 15px; }
-:host([layout=phone]) #right { position: fixed; left: var(--hl, 0); right: 0; bottom: 62px; width: auto; max-height: 58vh; z-index: 30; border: 0;
+:host([layout=phone]) #right { position: fixed; left: var(--hl, 0); right: 0; bottom: calc(62px + env(safe-area-inset-bottom, 0px)); width: auto; max-height: 58vh; max-height: var(--sheetmax, 58dvh); z-index: 30; border: 0;
   border-radius: 16px 16px 0 0; box-shadow: 0 -8px 24px rgba(0,0,0,.5); transform: translateY(calc(100% + 70px)); transition: transform .2s; }
 :host([layout=phone][sheet]) #right { transform: none; }
 .grab { display: none; } :host([layout=phone]) .grab { display: block; width: 42px; height: 5px; border-radius: 3px; background: #666; margin: 0 auto 8px; padding: 6px 0; background-clip: content-box; touch-action: none; cursor: grab; }
@@ -1054,7 +1081,21 @@ button.b { cursor: pointer; border: 0; font: inherit; font-size: 10px; } .rs { f
 :host([layout=two]) #left { grid-area: 2 / 1; width: auto; border-right: 1px solid var(--line); display: grid; grid-template-columns: 1fr 1fr; gap: 0 6px; align-content: start; }
 :host([layout=two]) #left > :not(.nb) { grid-column: 1 / -1; } :host([layout=two]) #left .sep { display: none; }
 :host([layout=two]) #right { grid-area: 1 / 2 / 3 / 3; width: auto; }
-:host([layout=phone]) .pk, :host([layout=phone]) .scrim > .pk { width: 100vw; height: 100vh; border-radius: 0; }
+/* 0.9.7: Choose… popups full screen on phones and a Fold (two columns); dvh = the height you can see */
+:host([layout=phone]) .pk, :host([layout=two]) .pk { width: 100vw; height: 100vh; height: 100dvh; border-radius: 0; border: 0; }
+:host([layout=phone]) .pkf, :host([layout=two]) .pkf { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
+:host([layout=phone]) .pkc, :host([short]) .pkc { max-height: 70px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } :host([layout=phone]) .pkc .chip, :host([short]) .pkc .chip { flex: none; }
+/* 0.9.7 short screens (under 700 px you can see): no title, one-line top bar; in two columns the actions go back up top */
+:host([short]) h1 { display: none; }
+:host([short]) header { padding-top: 4px; padding-bottom: 6px; gap: 6px; }
+:host([short][layout=two]) header { flex-wrap: nowrap; }
+:host([short][layout=two]) nav { order: 0; width: auto; flex: 1 1 auto; min-width: 120px; }
+:host([short][layout=two]) .pickrow2 { order: 0; width: auto; flex: 0 1 260px; min-width: 140px; }
+:host([short][layout=two]) .acts { position: static; display: flex; padding: 0; border: 0; background: none; gap: 6px; flex: none; }
+:host([short][layout=two]) .acts button { white-space: nowrap; padding: 6px 9px; } :host([short][layout=two]) .wtxt, :host([short][layout=two]) #unsaved { display: none; }
+:host([short][layout=two]) #root { padding-bottom: 0; } :host([short][layout=two]) #tmenu { top: 40px; bottom: auto; }
+:host([short][layout=two]) #msg { bottom: 18px; }
+:host([short]) #sizes .chip { padding: 2px 10px; font-size: 12px; }
 :host([layout=phone]) .pkg { grid-template-columns: 1fr 1fr; } :host([layout=phone]) .pkg.fonts { grid-template-columns: 1fr; }
 :host([touch]) .card { padding: 7px 11px; font-size: 14px; } :host([touch]) .slot { min-height: 44px; }
 .card.picked { outline: 2px solid #ffb74d; background: #3a2a12; } .slot.tgt, .pool.tgt { border-color: var(--acc); border-style: dashed; background: rgba(3,169,244,.12); }
@@ -1073,7 +1114,7 @@ nav b[data-view] { cursor: pointer; }
 .pickrow button:disabled { background: #333; border-color: #333; }
 .wide { width: 100%; margin: 10px 0 4px; } .btns { display: flex; gap: 6px; margin-top: 8px; } .mini2 { font-size: 12px; padding: 5px 9px; }
 .dlg button.big { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px; } .dlg button.big small { font-size: 12px; opacity: .8; }
-.pk { position: relative; width: min(980px, 94vw); height: min(820px, 92vh); background: var(--card); border-radius: 14px; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line); }
+.pk { position: relative; width: min(980px, 94vw); height: min(820px, 92vh); height: min(820px, 92dvh); background: var(--card); border-radius: 14px; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line); }
 .pkh { display: flex; align-items: baseline; gap: 12px; padding: 16px 18px 8px; } .pkh h2 { font-size: 19px; font-weight: 400; margin: 0; flex: 1; }
 .pks { padding: 0 18px; } .pks input { width: 100%; box-sizing: border-box; padding: 10px 12px; font-size: 15px; }
 .pkc { display: flex; flex-wrap: wrap; gap: 5px; padding: 10px 18px 4px; max-height: 76px; overflow: auto; } .pkc .chip { padding: 3px 10px; font-size: 12px; }

@@ -2,6 +2,15 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.9.7
+- **Phones: buttons no longer under the browser's bars.** Heights follow what you can actually see (Chrome and Safari bars come and go), and the bottom bar and Use / Cancel stay above the Android gesture bar and the iPhone home bar.
+- **Short screens** (under ~700 px you can see: an iPhone Duo open or closed, a phone sideways, a short iPhone): no Studio title, a smaller preview; in two columns the top bar is one line and Show / Discard / Save go back up top.
+- **Phones:** the whole page scrolls (the top bar goes away, the preview stays pinned), and the settings sheet opens only as far as the bottom of the preview.
+- **Choose… popups** are full screen on a Fold too; on phones and short screens the categories are one row you swipe.
+- **Fixed:** on a touchscreen, scrolling over the preview or a card could leave a blue card label (like "Room Controls") floating over everything, popups included. Touchscreens now only use tap, then tap where it goes; a mouse still drags.
+- **Fixed:** the size buttons were jammed under the starter bar and the hint was cut off (the preview didn't count the room the size buttons and hint take).
+- **Fixed:** the dashed box around a part of the preview could lose pieces in Chrome.
+
 ## 0.9.6
 - **Studio on phones and tablets.** The layout follows the Studio's width (in CSS pixels, so a sharp "4K" phone still counts as a phone):
   - **Under ~600 px (phones, a Fold closed):** title, a row of tabs, the picker; the screen preview on top (stays in view while you scroll), the settings buttons under it. Tapping a button or a part of the preview slides its settings up from the bottom (✕ or swipe down to close). Show / Discard / Save are in a bar at the bottom.
