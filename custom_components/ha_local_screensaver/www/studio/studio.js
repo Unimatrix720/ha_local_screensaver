@@ -59,7 +59,7 @@ class ScreensaverStudio extends HTMLElement {
       if (!this.boxes.size) { this.$("#root").innerHTML = `<div class="empty">Nothing here for your login yet.</div>`; return; }
       if (!this.boxes.has("screensavers") && !this.boxes.has("catalog")) {
         if (this.boxes.has("templates")) { await this.setView("templates"); return; }
-        this.renderBare(); await this.setView(["devices", "schedules", "users"].find(b => this.boxes.has(b))); return;
+        this.renderBare(); await this.setView(["devices", "schedules", "users", "management"].find(b => this.boxes.has(b))); return;
       }
       const r = await this.ws({ cmd: "start" });
       this.list = r.screensavers; this.version = r.version;
@@ -324,7 +324,7 @@ class ScreensaverStudio extends HTMLElement {
         </main>
         <aside id="right"></aside>
       </div>
-      <div id="catpane" hidden></div><div id="devpane" hidden></div><div id="schedpane" hidden></div><div id="userpane" hidden></div>
+      <div id="catpane" hidden></div><div id="devpane" hidden></div><div id="schedpane" hidden></div><div id="userpane" hidden></div><div id="mgmtpane" hidden></div>
       <div id="msg" hidden></div><div id="modal"></div>`;
       this.$("#frame").onload = () => { this.fit(); setTimeout(() => this.drawPick(), 900); };
       if (st.kind === "template") this.wireTemplateBar();
@@ -529,16 +529,17 @@ class ScreensaverStudio extends HTMLElement {
   showPane() {
     const v = this.view, body = this.$("#body");
     if (body) body.hidden = !(v === "edit" || v === "templates");
-    for (const [id, on] of [["catpane", v === "catalog"], ["devpane", v === "devices"], ["schedpane", v === "schedules"], ["userpane", v === "users"]]) {
+    for (const [id, on] of [["catpane", v === "catalog"], ["devpane", v === "devices"], ["schedpane", v === "schedules"], ["userpane", v === "users"], ["mgmtpane", v === "management"]]) {
       const p = this.$("#" + id); if (p) p.hidden = !on;
     }
-    this.toggleAttribute("paneview", v === "devices" || v === "users" || v === "schedules");      // no screensaver picker or Save there
+    this.toggleAttribute("paneview", ["devices", "users", "schedules", "management"].includes(v));      // no screensaver picker or Save there
     this.$$("nav [data-view]").forEach(b => b.classList.toggle("on", b.dataset.view === v));
     clearInterval(this.dpoll); this.dpoll = null;
     if (v === "catalog") this.renderCatalog();
     else if (v === "devices") this.openDevices();
     else if (v === "users") this.openUsers();
     else if (v === "schedules") this.openSchedules();
+    else if (v === "management") this.openManage();
     else this.fit();
   }
   navHtml() {
@@ -549,12 +550,13 @@ class ScreensaverStudio extends HTMLElement {
     if (B.has("schedules")) t.push(`<b data-view="schedules">Schedules</b>`);
     if (B.has("catalog")) t.push(`<b data-view="catalog">Catalog</b>`);
     if (B.has("users")) t.push(`<b data-view="users">Users</b>`);
+    if (B.has("management")) t.push(`<b data-view="management">Management</b>`);
     return `<nav>${t.join("")}</nav>`;
   }
   /* 0.9.10: a login with only Devices / Users: no screensaver session, just those tabs */
   renderBare() {
     this.$("#root").innerHTML = `<header><ha-menu-button></ha-menu-button><h1>Screensaver Studio <span class="beta">beta</span></h1>${this.navHtml()}<span class="grow"></span></header>
-      <div id="devpane" hidden></div><div id="schedpane" hidden></div><div id="userpane" hidden></div><div id="msg" hidden></div><div id="modal"></div>`;
+      <div id="devpane" hidden></div><div id="schedpane" hidden></div><div id="userpane" hidden></div><div id="mgmtpane" hidden></div><div id="msg" hidden></div><div id="modal"></div>`;
     const mb = this.$("ha-menu-button"); if (mb) { mb.hass = this._hass; mb.narrow = this._narrow; }
     this.$$("nav [data-view]").forEach(b => b.onclick = () => this.setView(b.dataset.view));
   }
@@ -666,7 +668,7 @@ class ScreensaverStudio extends HTMLElement {
   }
   /* ---------------- tabs: Screensavers / Templates / Catalog (each keeps its own session) ---------------- */
   async setView(v, tid) {
-    if (v === "devices" || v === "users" || v === "schedules" || (v === "catalog" && !(this.st && this.st.kind === "template"))) { this.view = v; this.showPane(); return; }
+    if (v === "devices" || v === "users" || v === "schedules" || v === "management" || (v === "catalog" && !(this.st && this.st.kind === "template"))) { this.view = v; this.showPane(); return; }
     const wasTpl = this.st && this.st.kind === "template";
     if (v === "templates") {
       if (!wasTpl) { this.sst = this.st; this.stok = this.token; }
@@ -863,7 +865,7 @@ class ScreensaverStudio extends HTMLElement {
       <div class="ugh"><h2>${esc(u.name)}</h2><span class="small">${u.admin ? "Admin: always everything" : u.self ? "You can't change your own access" : `HA user${u.username ? ` · ${esc(u.username)}` : ""}${u.local_only ? " · home network only" : ""}`}</span>
       <span class="grow"></span>${fixed || !others.length ? "" : `<button id="ucopy">Copy from another user…</button>`}</div>
       <div class="utw"><table class="ugrid"><tr><th>Area</th>${U.levels.map(l => `<th>${esc(l.label)}</th>`).join("")}</tr>
-      ${U.areas.map(a => `<tr><td>${esc(a.label)}</td>${U.levels.map(l => {
+      ${U.areas.map((a, n) => `${a.group !== (U.areas[n - 1] || {}).group ? `<tr class="ugg"><td colspan="${U.levels.length + 1}">${esc(a.group)}</td></tr>` : ""}<tr><td>${esc(a.label)}</td>${U.levels.map(l => {
         if (!a.levels.includes(l.id)) return `<td class="na">—</td>`;
         const k = `${a.id}.${l.id}`;
         return `<td><input type="checkbox" aria-label="${esc(a.label)}: ${esc(l.label)}" data-p="${k}" ${has.has(k) || u.admin ? "checked" : ""} ${fixed || !mine.has(k) ? "disabled" : ""}></td>`;
@@ -1156,6 +1158,115 @@ class ScreensaverStudio extends HTMLElement {
       const r = await this.scall({ cmd: "s_new", data: { name: this.$("#n_sname").value, copy_of: this.$("#n_sfrom").value || null } });
       if (r) box.innerHTML = "";
     };
+  }
+  /* ---------------- 0.9.13 Management tab: what Configure does, a permission per section ---------------- */
+  async openManage() {
+    try { this.mg = await this.dws({ cmd: "m_list" }); } catch (e) { this.say(e.message || String(e)); return; }
+    this.renderManage();
+  }
+  async mcall(m) {
+    try {
+      const r = await this.dws(m); this.mg = r;
+      if (r.reload) { this.say("Applying…"); await this.mReload(); }
+      if (r.note) this.say(r.note);
+    } catch (e) { this.say(e.message || String(e)); }
+    this.renderManage();
+  }
+  async mReload() {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    await wait(1500);
+    for (let i = 0; i < 30; i++) { try { this.mg = await this.dws({ cmd: "m_list", value: this.mbrowse }); return; } catch (e) { await wait(1000); } }
+  }
+  mset(sec, field, value, data) { return this.mcall({ cmd: "m_set", key: sec, field, value, ...(data ? { data } : {}) }); }
+  mact(sec, value, data) { return this.mcall({ cmd: "m_act", key: sec, value, data: data || {} }); }
+  renderManage() {
+    const p = this.$("#mgmtpane"), G = this.mg; if (!p || !G) return;
+    const L = { general: ["General", "install name, templates, Trash"], calendars: ["Calendars", "which ones, online, rooms"], photos: ["Photos", "size, library, folders"],
+      alarm: ["Alarm", "panel and icons"], access: ["Access & Pairing", "open or pairing, codes"], weather: ["Weather", "for every screensaver"] };
+    if (!G.sections.includes(this.msec)) this.msec = G.sections[0];
+    if (!p.querySelector(".mv")) p.innerHTML = `<div class="dv mv"><aside class="dvl" id="ml"></aside><main class="mm" id="mm"></main></div>`;
+    p.querySelector(".mv").toggleAttribute("data-detail", !!this.mdetail);
+    p.querySelector("#ml").innerHTML = `<h3>Management</h3>` + G.sections.map(s => `<button class="dvi urow ${s === this.msec ? "on" : ""}" data-ms="${s}"><span class="un"><span>${L[s][0]}</span><small>${L[s][1]}</small></span><span class="chev">›</span></button>`).join("");
+    p.querySelectorAll("[data-ms]").forEach(b => b.onclick = () => { this.msec = b.dataset.ms; this.mdetail = true; this.renderManage(); });
+    const m = p.querySelector("#mm"), sec = this.msec, C = G.can[sec] || {}, ro = !C.save, dis = ro ? "disabled" : "";
+    const tg = (id, label, on, d) => `<label class="tg2"><span>${label}</span><input type="checkbox" id="${id}" ${on ? "checked" : ""} ${d || dis}></label>`;
+    let h = `<button class="linkbtn back" id="mback">‹ Management</button><h2>${L[sec][0]}</h2>`;
+    if (sec === "general") {
+      const D = G.general;
+      h += `<label class="f2">Install name <small>added to its devices' names, e.g. “Screensaver Editor ${esc(D.install_name || "Lobby")}”</small><input id="m_in" value="${esc(D.install_name)}" ${dis} placeholder="None"></label>
+        ${tg("m_es", "The message templates that ship with the integration can be changed", D.edit_starters)}
+        <label class="f2">Trash keeps things for (days, 7–90)<input type="number" id="m_td" min="7" max="90" value="${D.trash_days}" ${dis}></label>`;
+    } else if (sec === "calendars") {
+      const D = G.calendars;
+      h += `<h3>Calendars the screensavers can use</h3><p class="small">Each screensaver then picks which of these it shows.</p>
+        ${D.all.map(c => `<label class="pkd"><input type="checkbox" data-cal="${esc(c.id)}" ${c.on ? "checked" : ""} ${dis}><span class="dn">${esc(c.name)}</span><small>${esc(c.id)}</small></label>`).join("") || `<p class="small">No calendars in Home Assistant yet.</p>`}
+        <h3>Online calendars</h3>${D.online.map(o => `<div class="addr">${esc(o.name)} <small>${esc(o.entity || "loading…")}</small>${C.delete ? `<button class="x" data-orm="${esc(o.id)}" aria-label="Remove ${esc(o.name)}">✕</button>` : ""}</div>`).join("") || `<p class="small">None added here.</p>`}
+        ${C.new ? `<div class="addrow"><input id="m_on" placeholder="Name (Family, Venue events)"><input id="m_ol" placeholder="Link (https:// or webcal://)" type="password" autocomplete="off"><button id="m_oa">Add</button></div>
+          <p class="small">The link is like a password: anyone with it can see the calendar. Google: calendar settings › Secret address in iCal format.</p>` : ""}
+        ${C.new && D.rooms_ok ? `<h3>Rooms from calendars</h3><p class="small">One screensaver per calendar, named after it, showing just that calendar.</p>
+          <div class="rooms">${D.all.map(c => `<label class="pkd"><input type="checkbox" data-room="${esc(c.id)}"><span class="dn">${esc(c.name)}</span></label>`).join("")}</div><button id="m_rooms" class="wide">Add rooms</button>` : ""}`;
+    } else if (sec === "photos") {
+      const D = G.photos;
+      h += `<h3>Photo size</h3><div class="seg">${D.sizes.map(s => `<button data-psz="${s}" class="${s === D.size ? "on" : ""}" ${dis}>${s}</button>`).join("")}</div>
+        <p class="small">The screensavers show copies made at this size; changing it remakes them (the originals are never touched).</p>
+        <h3>Photo library</h3><p class="small">The folder whose folders the screensavers' Photo folder list offers. Now: <b>/media/${esc(D.library)}</b></p>
+        ${ro ? "" : `<div class="info">/media/${esc(D.browse)}
+          <div class="btns">${D.browse ? `<button id="m_up">↑ Up</button>` : ""}${D.browse && D.browse !== D.library ? `<button class="primary" id="m_use">Use this folder</button>` : ""}</div>
+          ${D.subfolders.map(f => `<button class="dvi" data-open="${esc(f)}"><span class="dn">📁 ${esc(f)}</span><small>open</small></button>`).join("") || `<p class="small">No folders inside.</p>`}</div>`}
+        ${C.new ? `<h3>New photo folder</h3><div class="addrow"><input id="m_nf" placeholder="Folder name (Lobby photos)"><button id="m_nfb">Make it in ${esc((this.mbrowse ?? D.library) || "media")}</button></div>` : ""}`;
+    } else if (sec === "alarm") {
+      const D = G.alarm, pn = (D.panels.find(x => x.id === D.panel) || { name: "None" }).name;
+      h += `<div class="f2">Alarm panel${this.pkBtn("m_ap", pn, "Alarm panel", ro)}</div><p class="small">The screensavers' alarm card and controls use it. None: no alarm anywhere.</p>
+        ${D.modes.length ? `<h3>Icons</h3>${D.modes.map(x => `<div class="f2">${esc(x.name)}${this.pkBtn("m_ic_" + x.id, (D.icons.find(i => i.id === x.icon) || {}).name || x.icon, x.name + " icon", ro)}</div>`).join("")}` : ""}`;
+    } else if (sec === "access") {
+      const D = G.access;
+      h += `<h3>Access</h3><div class="seg"><button data-acc="open" class="${D.mode === "open" ? "on" : ""}" ${dis}>Open</button><button data-acc="pairing" class="${D.mode === "pairing" ? "on" : ""}" ${dis}>Pairing</button></div>
+        <p class="small">${D.mode === "open" ? "Any device on the home network can show a screensaver; the address picks which one." : "Each tablet is approved once (Devices tab), and you pick its screensaver there."}</p>
+        ${tg("m_dp", "Tablets can be paired on the old Screensaver dashboard too", D.dashboard_pairing)}
+        ${tg("m_sc", "Show pairing codes on the old dashboard", D.show_codes)}
+        <h3>Screensaver User password</h3>${D.user_login ? `${D.password_link ? `<p class="small">Open within 5 minutes (once): <a href="${esc(D.password_link)}" target="_blank" rel="noopener">Set the password</a></p>` : ""}
+          ${ro ? "" : `<button id="m_pw">Make a one-use link</button>`}` : `<p class="small">The Screensaver User login isn't set up.</p>`}`;
+    } else if (sec === "weather") {
+      const D = G.weather, wn = (D.choices.find(x => x.id === D.default) || { name: "None" }).name;
+      h += `<div class="f2">Weather for every screensaver${this.pkBtn("m_wx", wn, "Weather", ro)}</div>
+        <p class="small">${D.own.length ? `These picked their own and keep it: ${esc(D.own.join(", "))}.` : "No screensaver picked its own."}</p>`;
+    }
+    m.innerHTML = h;
+    const $ = id => m.querySelector("#" + id);
+    $("mback").onclick = () => { this.mdetail = false; this.renderManage(); };
+    if (ro) return;
+    if (sec === "general") {
+      $("m_in").onchange = () => this.mset("general", "install_name", $("m_in").value);
+      $("m_es").onchange = () => this.mset("general", "edit_starters", $("m_es").checked);
+      $("m_td").onchange = () => this.mset("general", "trash_days", +$("m_td").value);
+    } else if (sec === "calendars") {
+      m.querySelectorAll("[data-cal]").forEach(c => c.onchange = () => this.mset("calendars", "use", null, { id: c.dataset.cal, on: c.checked }));
+    } else if (sec === "photos") {
+      m.querySelectorAll("[data-psz]").forEach(b => b.onclick = () => { if (b.dataset.psz !== G.photos.size && confirm(`Remake every photo copy at ${b.dataset.psz}? This can take a while on a big library.`)) this.mset("photos", "size", b.dataset.psz); });
+      const go = async f => { this.mbrowse = f; this.mg = await this.dws({ cmd: "m_list", value: f }); this.renderManage(); };
+      m.querySelectorAll("[data-open]").forEach(b => b.onclick = () => go([G.photos.browse, b.dataset.open].filter(Boolean).join("/")));
+      if ($("m_up")) $("m_up").onclick = () => go(G.photos.browse.split("/").slice(0, -1).join("/"));
+      if ($("m_use")) $("m_use").onclick = () => this.mset("photos", "library", G.photos.browse);
+    } else if (sec === "alarm") {
+      const D = G.alarm;
+      $("m_ap").onclick = () => this.pick({ title: "Alarm panel", cur: D.panel || "", items: [{ id: "", name: "None", detail: "no alarm on the screensavers" }, ...D.panels.map(x => ({ id: x.id, name: x.name, detail: x.id }))], onPick: v => this.mset("alarm", "panel", v) });
+      D.modes.forEach(x => { $("m_ic_" + x.id).onclick = () => this.pick({ title: `${x.name} icon`, cur: x.icon, items: D.icons.map(i => ({ id: i.id, name: i.name })), onPick: v => this.mset("alarm", "icon", null, { mode: x.id, icon: v }) }); });
+    } else if (sec === "access") {
+      m.querySelectorAll("[data-acc]").forEach(b => b.onclick = () => { if (b.dataset.acc !== G.access.mode && confirm(b.dataset.acc === "pairing" ? "Switch to Pairing? Tablets that aren't paired yet show a code until you approve them in Devices." : "Switch to Open? Any device on the home network can show a screensaver, and paired tablets are forgotten.")) this.mset("access", "mode", b.dataset.acc); });
+      $("m_dp").onchange = () => this.mset("access", "dashboard_pairing", $("m_dp").checked);
+      $("m_sc").onchange = () => this.mset("access", "show_codes", $("m_sc").checked);
+      if ($("m_pw")) $("m_pw").onclick = () => this.mact("access", "password_link");
+    } else if (sec === "weather") {
+      $("m_wx").onclick = () => this.pick({ title: "Weather", cur: G.weather.default, items: [{ id: "", name: "None" }, ...G.weather.choices.map(x => ({ id: x.id, name: x.name, detail: x.id }))], onPick: v => this.mset("weather", "default", v) });
+    }
+    if (sec === "calendars" || sec === "photos") this.wireManageNew(m, sec, $);
+  }
+  wireManageNew(m, sec, $) {
+    if (sec === "calendars") {
+      if ($("m_oa")) $("m_oa").onclick = () => this.mact("calendars", "online_add", { name: $("m_on").value, link: $("m_ol").value });
+      m.querySelectorAll("[data-orm]").forEach(b => b.onclick = () => { if (confirm("Remove this online calendar? Screensavers stop showing it.")) this.mact("calendars", "online_remove", { id: b.dataset.orm }); });
+      if ($("m_rooms")) $("m_rooms").onclick = () => { const ids = [...m.querySelectorAll("[data-room]:checked")].map(c => c.dataset.room); if (ids.length) this.mact("calendars", "rooms", { ids }); else this.say("Pick calendars first."); };
+    } else if ($("m_nfb")) $("m_nfb").onclick = () => this.mact("photos", "folder", { name: $("m_nf").value, in: this.mbrowse ?? this.mg.photos.library });
   }
   /* ---------------- 0.9.2 Catalog tab: the catalog page in a frame, for the open screensaver ---------------- */
   renderCatalog() {
@@ -1890,7 +2001,13 @@ button.b { cursor: pointer; border: 0; font: inherit; font-size: 10px; } .rs { f
 /* 0.9.2 */
 #catpane { flex: 1; display: flex; flex-direction: column; min-height: 0; } #catpane[hidden], #body[hidden] { display: none; }
 /* 0.9.10 Devices / Users */
-#devpane, #userpane, #schedpane { flex: 1; min-height: 0; } #devpane[hidden], #userpane[hidden], #schedpane[hidden] { display: none; }
+#devpane, #userpane, #schedpane, #mgmtpane { flex: 1; min-height: 0; } #devpane[hidden], #userpane[hidden], #schedpane[hidden], #mgmtpane[hidden] { display: none; }
+.mv { grid-template-columns: 300px minmax(0, 1fr); } .mm { padding: 22px 30px; overflow: auto; max-width: 760px; } .mm h2 { font-weight: 400; font-size: 24px; margin: 0 0 8px; }
+.mm h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--tx2); font-weight: 500; margin: 20px 0 8px; } .mm .info { margin-top: 6px; } .mm .info .dvi { margin-top: 5px; }
+.rooms { max-height: 260px; overflow: auto; margin-bottom: 8px; } .ugg td { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--tx2); padding-top: 18px !important; border-top: 0 !important; }
+:host([layout=phone]) .mv:not([data-detail]) .mm { display: none; } :host([layout=phone]) .mv[data-detail] .dvl { display: none; }
+:host([layout=phone]) .mv .back { display: block; } :host([layout=phone]) .mm { padding: 12px 14px 30px; } :host([layout=phone]) #mgmtpane, :host([layout=two]) #mgmtpane { overflow: auto; }
+:host([layout=two]) .mv { display: grid; grid-template-columns: 240px minmax(0, 1fr); }
 :host([paneview]) .pickrow2, :host([paneview]) .acts, :host([paneview]) #lock { display: none !important; }
 :host([paneview]) #root { padding-bottom: 0 !important; }
 .dv { display: grid; grid-template-columns: 300px minmax(0, 1fr) 370px; height: 100%; min-height: 0; }

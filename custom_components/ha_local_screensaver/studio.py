@@ -993,6 +993,9 @@ async def api(hass: HomeAssistant, user, msg: dict) -> dict:
         if cmd == "u_remove":
             return await sd.users_remove(mgr, user, uid)
         raise ValueError(f"Unknown command {cmd}")
+    if cmd.startswith("m_"):                          # 0.9.13 the Management tab
+        from . import studio_manage as sm  # noqa: PLC0415
+        return await sm.api(mgr, can, cmd, msg)
     if cmd.startswith(("ss_", "t_")):                 # 0.9.12 make / delete / export / import
         from . import studio_library as sl  # noqa: PLC0415
         return await sl.api(mgr, can, cmd, msg)

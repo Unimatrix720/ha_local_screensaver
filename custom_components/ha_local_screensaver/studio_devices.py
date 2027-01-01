@@ -19,18 +19,24 @@ from .const import DOMAIN
 from . import schedules, upkeep
 from .upkeep import setting, tablet_key, uses_fully
 
-AREAS = ("screensavers", "templates", "catalog", "devices", "schedules", "users")
+AREAS = ("screensavers", "templates", "catalog", "devices", "schedules", "users",
+         "general", "calendars", "photos", "alarm", "access", "weather")        # 0.9.13: Management's sections
+MANAGEMENT = ("general", "calendars", "photos", "alarm", "access", "weather")
 LABELS = {"screensavers": "Screensavers", "templates": "Templates", "catalog": "Catalog", "devices": "Devices",
-          "schedules": "Schedules", "users": "Users"}
+          "schedules": "Schedules", "users": "Users", "general": "General", "calendars": "Calendars",
+          "photos": "Photos", "alarm": "Alarm", "access": "Access & Pairing", "weather": "Weather"}
 LEVELS = ("view", "save", "new", "delete", "setup")
 LEVEL_LABELS = {"view": "View", "save": "Save", "new": "New", "delete": "Delete", "setup": "Setup"}
 # What each area offers (0.9.12: every area has all four; Users has no Setup)
 AREA_LEVELS = {"screensavers": ("view", "save", "new", "delete"), "templates": ("view", "save", "new", "delete"),
                "catalog": ("view", "save", "new", "delete"), "devices": ("view", "save", "new", "delete", "setup"),
-               "schedules": ("view", "save", "new", "delete"), "users": ("view", "save", "new", "delete")}
+               "schedules": ("view", "save", "new", "delete"), "users": ("view", "save", "new", "delete"),
+               "general": ("view", "save"), "calendars": ("view", "save", "new", "delete"),
+               "photos": ("view", "save", "new"), "alarm": ("view", "save"), "access": ("view", "save"),
+               "weather": ("view", "save")}
 NEEDS = {"view": (), "save": ("view",), "new": ("view", "save"), "delete": ("view", "save"), "setup": ("view", "save")}
 ALL = tuple(f"{a}.{lv}" for a in AREAS for lv in AREA_LEVELS[a])
-BOXES = AREAS + ("device_setup",)           # 0.9.10's tabs, still what the page's tabs go by
+BOXES = AREAS + ("device_setup", "management")   # the page's tabs (management: any Management section)
 IDENTIFY_SECONDS = 10
 AWAKE_MINUTES = 10
 ROLE_NAMES = {"Screensaver User": "login", "Screensaver Manager": "login"}
@@ -94,6 +100,8 @@ def boxes(mgr, user) -> set[str]:
     out = {a for a in AREAS if f"{a}.view" in mine}
     if "devices.setup" in mine:
         out.add("device_setup")
+    if any(f"{m}.view" in mine for m in MANAGEMENT):
+        out.add("management")
     return out
 
 
@@ -125,7 +133,8 @@ async def users_list(mgr, user) -> dict:
                      "username": _username(u), "perms": sorted(p, key=ALL.index),
                      "summary": "Everything" if u.is_admin else _summary(p)})
     rows.sort(key=lambda r: (not r["admin"], not r["self"], r["name"].lower()))
-    return {"users": rows, "areas": [{"id": a, "label": LABELS[a], "levels": list(AREA_LEVELS[a])} for a in AREAS],
+    return {"users": rows, "areas": [{"id": a, "label": LABELS[a], "levels": list(AREA_LEVELS[a]),
+                                      "group": "Management" if a in MANAGEMENT else "Studio"} for a in AREAS],
             "levels": [{"id": lv, "label": LEVEL_LABELS[lv]} for lv in LEVELS], "mine": sorted(mine, key=ALL.index)}
 
 

@@ -2,6 +2,17 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.9.13
+- **Management tab in the Studio**, with its own permissions per section (a Management group in the Users grid). It does what Configure does, so you don't have to go there:
+  - **General** (View / Save): install name, whether the message templates that ship with the integration can be changed, and how many days Trash keeps things (7–90).
+  - **Calendars** (View / Save / New / Delete): tick the calendars the screensavers can use (Save); add an online calendar by name and link (New), remove one (Delete); **Rooms from calendars** makes one screensaver per picked calendar (New, plus Screensavers › New).
+  - **Photos** (View / Save / New): photo size (1080p / 1440p / 4K; the copies are remade) and the photo library folder, browsed one level at a time (Save); make a new photo folder (New).
+  - **Alarm** (View / Save): the alarm panel (or None) and the icon for each of its modes.
+  - **Access & Pairing** (View / Save): Open or Pairing, pairing from the old dashboard, show pairing codes on it, and a one-use link to set the Screensaver User's password.
+  - **Weather** (View / Save): the weather every screensaver shows unless it picked its own (those are listed).
+- Changes that add or remove things in Home Assistant (access mode, alarm on or off, install name, new rooms) restart the integration for a moment; the Studio waits and shows the section again.
+- Nobody but admins gets Management until it's given on the Users tab.
+
 ## 0.9.12
 - **One picker everywhere.** Picking a screensaver, template or schedule is now a button that opens a searchable list (full screen on phones), with a detail on each row (its devices, who uses it, who's editing it) and **+ New** at the bottom. It's at the top of Screensavers, Templates and Schedules (same spot on each), and in Devices (Assigned screensaver, Schedule, a pairing request's screensaver, All devices' schedule) and Schedules (Schedule for new devices). The Schedules tab's list on the left is gone: the picker replaces it.
 - **Screensavers: New, Rename, Export, Delete, Import.**
