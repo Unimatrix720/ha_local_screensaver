@@ -174,6 +174,7 @@ class ConfigView(_Base):
             "alarm": (alarm := mgr.alarm_state(key)),
             "alarm_icon": mgr.alarm_icon(key, alarm),
             "messages": messages,
+            "identify": mgr.identify_for(viewer),            # 0.9.10: the Studio's Identify
             "now": int(time.time() * 1000),                  # HA's clock, for Photo sync
         }, headers=NO_STORE)
 

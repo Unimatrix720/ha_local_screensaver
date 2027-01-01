@@ -281,6 +281,8 @@ class ScreensaverManager:
         self.starter_templates: list[str] = []       # starter templates added once (by name)
         self.starter_looks: dict[str, dict] = {}     # 0.9.8: each starter template's look as it ships now
         self.starter_base: dict[str, dict] = {}      # 0.9.8: the shipped look each starter last matched (unedited = same)
+        self.studio_access: dict[str, list[str]] = {}   # 0.9.10: {HA user id: Studio boxes}; admins always everything
+        self.identify: dict[str, tuple[str, float]] = {}  # 0.9.10: {tablet key: (name, until)} Identify on the screen
         self.starter_image_names: set[str] = set()   # the starter images that come with the integration
         self.exports: dict[str, dict] = {}           # Configure export download links: {token: {"data", "until"}}
         self.rename_ids_051 = False
@@ -458,6 +460,7 @@ class ScreensaverManager:
         self.starter_copied = list(data.get("starter_copied", []))
         self.starter_templates = list(data.get("starter_templates", []))
         self.starter_base = {k: v for k, v in data.get("starter_base", {}).items() if isinstance(v, dict)}
+        self.studio_access = {k: list(v) for k, v in data.get("studio_access", {}).items() if isinstance(v, list)}
         self.preview_cards = bool(data.get("preview_cards", False))
         self.dash.update({k: bool(v) for k, v in data.get("dash", {}).items() if k in self.dash})
         for new in ("devices", "device_schedules"):        # 0.8.0: split from Screensavers and tablets
@@ -1159,7 +1162,7 @@ class ScreensaverManager:
                 "checkin": self.checkin,
                 "seen_once": sorted(self.seen_once), "templates": self.templates,
                 "starter_copied": self.starter_copied, "starter_templates": self.starter_templates,
-                "starter_base": self.starter_base,
+                "starter_base": self.starter_base, "studio_access": self.studio_access,
                 "samples": self.samples, "preview_cards": self.preview_cards,
                 "dash": self.dash, "online": self.online, "trash": self.trash, "accounts": self.accounts,
                 "ids": 0 if self.ids_080 else 80, "pickers_085": True, "colorbg_091": True,
@@ -1569,8 +1572,10 @@ class ScreensaverManager:
         dev_reg = dr.async_get(self.hass)
         fully = self._fully_devices()
         for tid in self.tablets:
-            addr = self.tablet_address(tid)
-            match = next(((d, ssl) for a, d, ssl in fully if addr and a == addr), None)
+            rec = self.tablets[tid]
+            # 0.9.10: a Fully device picked by hand sticks; else any of its addresses (Wi-Fi and Ethernet) matches
+            pin, addrs = rec.get("fully_pin"), {a for a in [self.tablet_address(tid), *rec.get("addrs", [])] if a}
+            match = next(((d, ssl) for a, d, ssl in fully if (d.id == pin if pin else a in addrs)), None)
             info = {"id": match[0].id, "name": match[0].name_by_user or match[0].name, "ssl": match[1]} if match else {}
             if self.fully.get(tid, {}) != info:
                 self.fully[tid] = info
@@ -2887,6 +2892,17 @@ class ScreensaverManager:
             ir.async_create_issue(self.hass, DOMAIN, OFFLINE_ISSUE, is_fixable=False,
                                   severity=ir.IssueSeverity.WARNING, translation_key="offline",
                                   translation_placeholders={"screens": text})
+
+    def identify_for(self, viewer: str | None) -> dict | None:
+        """0.9.10 Identify: the tablet's name, big, for the seconds left."""
+        rec = self.identify.get(viewer or "")
+        if not rec:
+            return None
+        left = rec[1] - time.monotonic()
+        if left <= 0:
+            self.identify.pop(viewer, None)
+            return None
+        return {"name": rec[0], "s": round(left, 1)}
 
     def counter(self, screen: str, viewer: str | None, what: str) -> int:
         keys = {DEFAULT_KEY, screen} | ({viewer} if viewer else set())

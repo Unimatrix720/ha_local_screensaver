@@ -143,10 +143,10 @@ async def test_090_admin_only_command(hass, media, hass_ws_client, hass_admin_us
     await ws.send_json({"id": 2, "type": "ha_local_screensaver/studio", "cmd": "state", "token": "nope"})
     r = await ws.receive_json()
     assert not r["success"] and r["error"]["code"] == "expired"
-    hass_admin_user.groups = []                       # not an admin any more
+    hass_admin_user.groups = []                       # not an admin any more: 0.9.10 only the boxes given
     await ws.send_json({"id": 3, "type": "ha_local_screensaver/studio", "cmd": "start"})
     r = await ws.receive_json()
-    assert not r["success"] and r["error"]["code"] == "unauthorized"
+    assert not r["success"] and "isn't available" in r["error"]["message"]
 
 
 def _part(st, sid, pid):

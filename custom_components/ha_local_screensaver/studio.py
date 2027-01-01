@@ -108,6 +108,7 @@ class Session:
     note: str = ""
     tpl_mode: bool = False             # 0.9.2 Modify › Change the template: look changes go to the template
     kind: str = "screensaver"          # 0.9.5: "template" = a Templates tab session (key "tpl:<id>")
+    look_only: bool = False            # 0.9.10: a login with Catalog but not Screensavers: never holds the lock
     tdraft: dict = field(default_factory=dict)   # 0.9.5: the template being edited: {"id", "name", look…}
     sample: dict = field(default_factory=dict)   # 0.9.5: Try it with: {"text", "sub"}
     cards: bool = False                # 0.9.5: show sample cards on the board
@@ -141,7 +142,7 @@ class Studio:
     def get(self, token: str | None) -> Session | None:
         return self.sessions.get(token or "")
 
-    def open(self, user, key: str, token: str | None = None) -> Session:
+    def open(self, user, key: str, token: str | None = None, look_only: bool = False) -> Session:
         """A session for this tab on screensaver key (a tab that switches screensavers keeps its token; its draft
         of the old one is dropped)."""
         self._tidy()
@@ -157,7 +158,8 @@ class Studio:
             s.key, s.edits, s.resets, s.tpl_id, s.tpl_edits, s.note = key, {}, set(), None, {}, ""
             s.tpl_mode = False
         s.seen = time.monotonic()
-        if key not in self.locks:
+        s.look_only = look_only
+        if key not in self.locks and not look_only:
             self.locks[key] = s.token
         return s
 
@@ -171,6 +173,8 @@ class Studio:
 
     def heartbeat(self, s: Session) -> None:
         s.seen = time.monotonic()
+        if s.look_only:
+            return
         if s.key not in self.locks or self.holder(s.key) is None:
             self.locks[s.key] = s.token
 
@@ -947,6 +951,37 @@ async def api(hass: HomeAssistant, user, msg: dict) -> dict:
         raise ValueError("HA Local Screensaver isn't set up.")
     mgr = st.mgr
     cmd = msg["cmd"]
+    from . import studio_devices as sd  # noqa: PLC0415
+    mine = sd.boxes(mgr, user)                       # 0.9.10: only what this login was given (admins: all)
+    if cmd == "me":
+        return {"boxes": sorted(mine, key=sd.BOXES.index), "admin": bool(user and user.is_admin),
+                "name": user.name if user else "", "version": VERSION}
+    if not mine:
+        raise ValueError("The Studio isn't available for your login.")
+    if cmd.startswith("d_"):                          # the Devices tab
+        sd.need(mgr, user, "devices")
+        if cmd == "d_list":
+            return sd.devices_list(mgr, user)
+        if cmd == "d_view":
+            return sd.device_view(mgr, user, msg.get("key") or DEFAULT_KEY, msg.get("token"))
+        if cmd == "d_set":
+            await sd.device_set(mgr, user, msg)
+            return sd.devices_list(mgr, user)
+        if cmd == "d_act":
+            note = await sd.device_act(mgr, user, msg)
+            return {**sd.devices_list(mgr, user), "note": note}
+        raise ValueError(f"Unknown command {cmd}")
+    if cmd.startswith("u_"):                          # the Users tab
+        sd.need(mgr, user, "users")
+        if cmd == "u_list":
+            return await sd.users_list(mgr, user)
+        if cmd == "u_set":
+            return await sd.users_set(mgr, user, msg.get("key") or "", msg.get("field") or "", bool(msg.get("on")))
+        raise ValueError(f"Unknown command {cmd}")
+    if cmd in ("tstart", "topen"):
+        sd.need(mgr, user, "templates")
+    elif cmd in ("start", "open") and not mine & {"screensavers", "catalog"}:
+        sd.need(mgr, user, "screensavers")
     if cmd == "start":
         return {"screensavers": [{"key": k, "name": mgr.screen_label(k), "editing": (h.user_name if (
                     h := st.holder(k)) and h.user_id != user.id else None)} for k in mgr.screen_keys()],
@@ -963,7 +998,7 @@ async def api(hass: HomeAssistant, user, msg: dict) -> dict:
         key = msg.get("key") or DEFAULT_KEY
         if key not in mgr.screen_keys():
             raise ValueError("That screensaver is gone.")
-        s = st.open(user, key, msg.get("token"))
+        s = st.open(user, key, msg.get("token"), look_only="screensavers" not in mine)
         mgr._refresh_images()
         return st.state(s)
     s = st.get(msg.get("token"))
@@ -974,12 +1009,15 @@ async def api(hass: HomeAssistant, user, msg: dict) -> dict:
         return st.state(s)
     if cmd == "heartbeat":
         s.seen = time.monotonic()
-        if st.holder(s.key) is None:
+        if st.holder(s.key) is None and not s.look_only:
             st.locks[s.key] = s.token
         return {"can_edit": st.can_edit(s), "locked_by": (h.user_name if (h := st.holder(s.key)) and h.token != s.token
                                                           else None), "note": s.note or None}
     if s.kind == "template":
+        sd.need(mgr, user, "templates")
         return await _tapi(st, s, cmd, msg)
+    if cmd not in ("choices", "close") and "screensavers" not in mine:   # Catalog only: look, don't change
+        raise ValueError("That isn't available for your login.")
     if cmd == "take_over":
         st.take_over(s)
     elif cmd == "set":
@@ -1057,14 +1095,13 @@ async def _tapi(st: Studio, s: Session, cmd: str, msg: dict) -> dict:
         raise ValueError(f"Unknown command {cmd}")
     if cmd == "heartbeat":
         s.seen = time.monotonic()
-        if st.holder(s.key) is None:
+        if st.holder(s.key) is None and not s.look_only:
             st.locks[s.key] = s.token
         return {"can_edit": st.can_edit(s), "locked_by": (h.user_name if (h := st.holder(s.key)) and
                                                           h.token != s.token else None), "note": s.note or None}
     return {**st.state(s), **out}
 
 
-@websocket_api.require_admin
 @websocket_api.websocket_command({vol.Required("type"): "ha_local_screensaver/studio", vol.Required("cmd"): str,
                                   vol.Optional("token"): str, vol.Optional("key"): str, vol.Optional("field"): str,
                                   vol.Optional("value"): vol.Any(None, str, int, float, bool),
@@ -1104,7 +1141,7 @@ async def async_setup(hass: HomeAssistant, mgr) -> None:
             await panel_custom.async_register_panel(
                 hass, frontend_url_path=PANEL_URL, webcomponent_name="screensaver-studio",
                 sidebar_title="Screensaver Studio", sidebar_icon="mdi:monitor-edit",
-                module_url=f"{STATIC_URL}/studio.js?v={VERSION}", require_admin=True, config={"version": VERSION})
+                module_url=f"{STATIC_URL}/studio.js?v={VERSION}", require_admin=False, config={"version": VERSION})
     except Exception as err:  # noqa: BLE001 - the panel is extra: the integration works without it
         _LOGGER.warning("Couldn't add the Screensaver Studio panel: %s", err)
 

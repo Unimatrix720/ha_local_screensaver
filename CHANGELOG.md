@@ -2,6 +2,15 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.9.10
+- **Studio for more than admins: Users tab.** Each Home Assistant user gets only the Studio parts they're given: Screensavers, Templates, Catalog, Devices, Device setup, Schedules, Users. Admins always get everything; nobody else gets anything until given it. Someone with **Users** sets other people's access, but can give only what they have themselves and can't change their own. The Studio now shows in the sidebar for every user; with nothing given it just says so.
+- **Devices tab.** Every paired tablet with search (name, screensaver, area, address) and Group by Screensaver / Area / Status / None, its status (showing / awake / offline, last check-in), and a live preview of what it shows at its own screen size.
+  - **Devices:** change its screensaver and schedule (with the schedule's steps shown), **Identify** (its name shows big on the screensaver page for 10 seconds) and **Refresh now**.
+  - **Device setup:** approve or turn down tablets waiting to pair, rename, unpair, Uses Fully Kiosk, check-in alerts, page refresh, a screen size of its own, and **All devices** (refresh after HA restart, include non-Fully devices, new-device defaults).
+  - **Device controls (Fully Kiosk):** pick its Fully device by hand (or Auto by address), add the other addresses it uses (Wi-Fi and Ethernet), screenshot, screen, battery, Fully's screensaver and timer, motion detection, Load start URL, Restart app, and Kiosk Mode (admins).
+  - Changes on the Devices tab apply right away, like the Management dashboard.
+- Studio: a little more room around the Screen / Message switch and the screen size buttons: between the two, and between them and the screen frame below.
+
 ## 0.9.9
 - **Card layout pushes down, everywhere.** Dropping a card on a spot that has one puts it there and moves that card (and the ones below) down one, in the card stack and in each bottom corner. No more swaps. Within the same column it's a reorder. A full column pushes its last card to Not on the screen (the Studio says which).
 - **No gaps.** Cards fill from Card 1, corners from slot 1: a drop on an empty spot lands right after the last card, and taking one off moves the rest up. A gap from before closes at the next change in that column.

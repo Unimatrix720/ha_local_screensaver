@@ -53,10 +53,18 @@ class ScreensaverStudio extends HTMLElement {
   async start() {
     this.shell();
     try {
+      const me = await this.ws({ cmd: "me" });      // 0.9.10: only the tabs this login was given
+      this.boxes = new Set(me.boxes); this.admin = me.admin;
+      if (!this.boxes.size) { this.$("#root").innerHTML = `<div class="empty">Nothing here for your login yet.</div>`; return; }
+      if (!this.boxes.has("screensavers") && !this.boxes.has("catalog")) {
+        if (this.boxes.has("templates")) { await this.setView("templates"); return; }
+        this.renderBare(); await this.setView(this.boxes.has("devices") ? "devices" : "users"); return;
+      }
       const r = await this.ws({ cmd: "start" });
       this.list = r.screensavers; this.version = r.version;
       const want = sessionStorage.getItem("hals_studio_key");
       await this.load(this.list.find(s => s.key === want) ? want : this.list[0].key);
+      if (!this.boxes.has("screensavers")) await this.setView("catalog");
     } catch (e) { this.fail(e); }
   }
   async load(key) {
@@ -141,7 +149,7 @@ class ScreensaverStudio extends HTMLElement {
     if (this.ro && this._obs !== stage) { this.ro.observe(stage); this._obs = stage; }   // the starter bar changes the room left
     // 0.9.7: the room the size buttons, the hint, the gaps and the frame take (was a guess of 70 px, too small)
     const sz = this.$("#sizes"), hint = this.$("#stage > .hint");
-    const used = 24 + (sz ? sz.offsetHeight + 12 : 0) + (hint && hint.offsetParent ? hint.offsetHeight + 12 : 0) + 26;
+    const used = 24 + (sz ? sz.offsetHeight + 24 : 0) + (hint && hint.offsetParent ? hint.offsetHeight + 12 : 0) + 26;
     const aw = stage.clientWidth - (narrow ? 20 : 60);
     const ah = !narrow ? stage.clientHeight - used : lay === "phone" ? vh * (short ? 0.3 : 0.4) : vh * (short ? 0.5 : 0.42);
     const k = Math.min(aw / cw, ah / ch, 1.5);
@@ -295,7 +303,7 @@ class ScreensaverStudio extends HTMLElement {
       <header>
         <ha-menu-button></ha-menu-button>
         <h1>Screensaver Studio <span class="beta">beta</span></h1>
-        <nav><b data-view="edit">Screensavers</b><b data-view="templates">Templates</b><span title="Coming in a later build">Devices</span><span title="Coming in a later build">Schedules</span><b data-view="catalog">Catalog</b></nav>
+        ${this.navHtml()}
         <span class="grow"></span>
         ${st.kind === "template" ? `<span class="pickrow2"><select id="tpick" aria-label="Template">${st.templates.map(t => `<option value="${esc(t.id)}">${esc(t.name)}${t.starter ? " 🔒" : ""}</option>`).join("")}${st.is_new ? `<option value="" selected>New template (not saved)</option>` : ""}</select>
         <button id="tbrowse" title="Browse templates">▦<span class="wtxt"> Browse</span></button><button id="tnew" title="New template">+<span class="wtxt"> New</span></button></span>
@@ -317,7 +325,7 @@ class ScreensaverStudio extends HTMLElement {
         </main>
         <aside id="right"></aside>
       </div>
-      <div id="catpane" hidden></div>
+      <div id="catpane" hidden></div><div id="devpane" hidden></div><div id="userpane" hidden></div>
       <div id="msg" hidden></div><div id="modal"></div>`;
       this.$("#frame").onload = () => { this.fit(); setTimeout(() => this.drawPick(), 900); };
       if (st.kind === "template") this.wireTemplateBar();
@@ -362,10 +370,35 @@ class ScreensaverStudio extends HTMLElement {
   }
   /* ---------------- 0.9.5 Templates tab ---------------- */
   showPane() {
-    const body = this.$("#body"), pane = this.$("#catpane"); if (!body) return;
-    body.hidden = this.view === "catalog"; pane.hidden = this.view !== "catalog";
-    this.$$("nav [data-view]").forEach(b => b.classList.toggle("on", b.dataset.view === this.view));
-    if (this.view === "catalog") this.renderCatalog(); else this.fit();
+    const v = this.view, body = this.$("#body");
+    if (body) body.hidden = !(v === "edit" || v === "templates");
+    for (const [id, on] of [["catpane", v === "catalog"], ["devpane", v === "devices"], ["userpane", v === "users"]]) {
+      const p = this.$("#" + id); if (p) p.hidden = !on;
+    }
+    this.toggleAttribute("paneview", v === "devices" || v === "users");      // no screensaver picker or Save there
+    this.$$("nav [data-view]").forEach(b => b.classList.toggle("on", b.dataset.view === v));
+    clearInterval(this.dpoll); this.dpoll = null;
+    if (v === "catalog") this.renderCatalog();
+    else if (v === "devices") this.openDevices();
+    else if (v === "users") this.openUsers();
+    else this.fit();
+  }
+  navHtml() {
+    const B = this.boxes || new Set(), t = [];
+    if (B.has("screensavers")) t.push(`<b data-view="edit">Screensavers</b>`);
+    if (B.has("templates")) t.push(`<b data-view="templates">Templates</b>`);
+    if (B.has("devices")) t.push(`<b data-view="devices">Devices</b>`);
+    if (B.has("schedules")) t.push(`<span title="Coming in a later build">Schedules</span>`);
+    if (B.has("catalog")) t.push(`<b data-view="catalog">Catalog</b>`);
+    if (B.has("users")) t.push(`<b data-view="users">Users</b>`);
+    return `<nav>${t.join("")}</nav>`;
+  }
+  /* 0.9.10: a login with only Devices / Users: no screensaver session, just those tabs */
+  renderBare() {
+    this.$("#root").innerHTML = `<header><ha-menu-button></ha-menu-button><h1>Screensaver Studio <span class="beta">beta</span></h1>${this.navHtml()}<span class="grow"></span></header>
+      <div id="devpane" hidden></div><div id="userpane" hidden></div><div id="msg" hidden></div><div id="modal"></div>`;
+    const mb = this.$("ha-menu-button"); if (mb) { mb.hass = this._hass; mb.narrow = this._narrow; }
+    this.$$("nav [data-view]").forEach(b => b.onclick = () => this.setView(b.dataset.view));
   }
   async editTemplate(id) { await this.setView("templates", id); }
   async openTemplate(id, copyOf) {
@@ -468,6 +501,7 @@ class ScreensaverStudio extends HTMLElement {
   }
   /* ---------------- tabs: Screensavers / Templates / Catalog (each keeps its own session) ---------------- */
   async setView(v, tid) {
+    if (v === "devices" || v === "users" || (v === "catalog" && !(this.st && this.st.kind === "template"))) { this.view = v; this.showPane(); return; }
     const wasTpl = this.st && this.st.kind === "template";
     if (v === "templates") {
       if (!wasTpl) { this.sst = this.st; this.stok = this.token; }
@@ -482,6 +516,163 @@ class ScreensaverStudio extends HTMLElement {
     }
     if (wasTpl) { this.tst = this.st; this.ttok = this.token; this.st = this.sst; this.token = this.stok; this.view = v; this.sel = null; this.render(true); this.refreshFrame(); return; }
     this.view = v; this.showPane();
+  }
+  /* ---------------- 0.9.10 Devices tab ---------------- */
+  dws(m) { return this._hass.callWS(Object.assign({ type: "ha_local_screensaver/studio" }, m)); }
+  async openDevices() {
+    if (!this.dgroup) { try { this.dgroup = localStorage.getItem("hals_dev_group") || "screensaver"; } catch (e) { this.dgroup = "screensaver"; } }
+    await this.loadDevices();
+    this.dpoll = setInterval(() => { if (!document.hidden && this.view === "devices") this.loadDevices(true); }, 10000);
+  }
+  async loadDevices(quiet) {
+    try { this.dev = await this.dws({ cmd: "d_list" }); }
+    catch (e) { if (!quiet) this.say(e.message || String(e)); return; }
+    const pane = this.$("#devpane");
+    const typing = pane && pane.contains(this.shadowRoot.activeElement) && /INPUT|SELECT/.test(this.shadowRoot.activeElement.tagName);
+    if (quiet && typing) { this.renderDevList(); return; }
+    this.renderDevices();
+  }
+  async dcall(m) {
+    try {
+      const r = await this.dws(m); this.dev = r; if (r.note) this.say(r.note);
+      this.renderDevices(); return r;
+    } catch (e) { this.say(e.message || String(e)); this.renderDevices(); return null; }
+  }
+  dsetv(field, value, key) { return this.dcall({ cmd: "d_set", key: key || this.dsel, field, value }); }
+  curDev() { return this.dev && this.dev.devices.find(d => d.id === this.dsel); }
+  renderDevices() {
+    const pane = this.$("#devpane"), D = this.dev; if (!pane || !D) return;
+    if (this.dsel !== "all" && !this.curDev()) this.dsel = D.devices.length ? D.devices[0].id : (D.setup ? "all" : null);
+    if (!pane.querySelector(".dv")) {
+      pane.innerHTML = `<div class="dv"><aside class="dvl"><input id="dq" type="search" placeholder="🔍 Search tablets (name, screensaver, area, address)" aria-label="Search tablets">
+        <label class="fl2">Group by <select id="dgroup"><option value="screensaver">Screensaver</option><option value="area">Area</option><option value="status">Status</option><option value="none">None (A–Z)</option></select></label>
+        <div id="dreq"></div><div id="dlist"></div></aside>
+        <main class="dvm" id="dvm"></main><aside class="dvr" id="dvr"></aside></div>`;
+      const q = pane.querySelector("#dq"); q.value = this.dq || ""; q.oninput = () => { this.dq = q.value; this.renderDevList(); };
+      const g = pane.querySelector("#dgroup"); g.value = this.dgroup; g.onchange = () => { this.dgroup = g.value; try { localStorage.setItem("hals_dev_group", g.value); } catch (e) { /* private */ } this.renderDevList(); };
+    }
+    this.renderDevList(); this.renderDevMain(); this.renderDevRight();
+  }
+  renderDevList() {
+    const D = this.dev, box = this.$("#dlist"), rq = this.$("#dreq"); if (!box) return;
+    const q = (this.dq || "").trim().toLowerCase();
+    const hit = d => !q || [d.name, d.screensaver_name, d.area, d.address, ...(d.addrs || []).map(a => a.address)].some(x => x && String(x).toLowerCase().includes(q));
+    const list = D.devices.filter(hit).sort((a, b) => a.name.localeCompare(b.name));
+    const gname = d => this.dgroup === "screensaver" ? d.screensaver_name : this.dgroup === "area" ? (d.area || "No area")
+      : this.dgroup === "status" ? ({ showing: "Showing", awake: "Awake", offline: "Offline" }[d.status]) : "";
+    const groups = new Map();
+    for (const d of list) { const g = gname(d); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(d); }
+    const order = this.dgroup === "status" ? ["Showing", "Awake", "Offline"] : [...groups.keys()].sort((a, b) => a.localeCompare(b));
+    const row = d => `<button class="dvi ${d.id === this.dsel ? "on" : ""}" data-dev="${esc(d.id)}"><span class="sd ${d.status}"></span><span class="dn">${esc(d.name)}</span><small>${d.status === "offline" ? `offline · ${esc(d.last_seen.replace(" ago", ""))}` : d.status}${d.uses_fully && !d.fully && D.setup ? " · no Fully" : ""}</small></button>`;
+    box.innerHTML = (D.setup ? `<button class="dvi ${this.dsel === "all" ? "on" : ""}" data-dev="all"><span class="dn">⚙ All devices</span><small>upkeep · new devices</small></button>` : "") +
+      (list.length ? order.filter(g => groups.has(g)).map(g => (g ? `<h3>${esc(g)}</h3>` : "") + groups.get(g).map(row).join("")).join("")
+        : `<p class="small">${D.devices.length ? "No tablets match." : "No tablets paired yet."}</p>`);
+    box.querySelectorAll("[data-dev]").forEach(b => b.onclick = () => { this.dsel = b.dataset.dev; this.renderDevices(); });
+    if (rq) rq.innerHTML = D.setup ? ((D.requests || []).map(r => `<div class="dreq">New tablet wants to pair · <b>code ${esc(r.code)}</b><div class="small">${esc(r.ip)} · ${esc(r.ago)}</div>
+        <input data-rn="${esc(r.id)}" placeholder="Tablet name" aria-label="Tablet name"><select data-rs="${esc(r.id)}" aria-label="Screensaver">${D.screensavers.map(s => `<option value="${esc(s.key)}">${esc(s.name)}</option>`).join("")}</select>
+        <div class="btns"><button class="primary" data-ra="${esc(r.id)}">Approve</button><button data-rd="${esc(r.id)}">Deny</button></div></div>`).join("") ||
+        (D.pairing ? `<p class="small">To pair a tablet, open the screensaver page on it: its code shows up here to approve.</p>` : "")) : "";
+    if (rq) {
+      rq.querySelectorAll("[data-ra]").forEach(b => b.onclick = () => { const id = b.dataset.ra;
+        this.dcall({ cmd: "d_act", value: "approve", key: id, name: rq.querySelector(`[data-rn="${id}"]`).value, field: rq.querySelector(`[data-rs="${id}"]`).value }); });
+      rq.querySelectorAll("[data-rd]").forEach(b => b.onclick = () => this.dcall({ cmd: "d_act", value: "deny", key: b.dataset.rd }));
+    }
+  }
+  async renderDevMain() {
+    const m = this.$("#dvm"), d = this.curDev(); if (!m) return;
+    if (!d) { m.innerHTML = this.dsel === "all" ? `<div class="empty">Settings for every device, and for new ones.</div>` : `<div class="empty">No tablet picked.</div>`; return; }
+    const w = d.size.w || 1920, h = d.size.h || 1200, dpr = d.size.dpr || 1, cw = Math.round(w / dpr), ch = Math.round(h / dpr);
+    if (!m.querySelector("#dframe") || m.dataset.key !== d.screensaver || m.dataset.id !== d.id) {
+      m.dataset.key = d.screensaver; m.dataset.id = d.id;
+      m.innerHTML = `<div class="small">${esc(d.name)} · ${d.size.w ? `${d.size.w}×${d.size.h} @ ${dpr}×` : "screen size not reported yet"}</div>
+        <div class="dvdev" id="dvdev"><iframe id="dframe" title="What it shows"></iframe></div><div class="dstat" id="dstat"></div>`;
+      try { const r = await this.dws({ cmd: "d_view", key: d.screensaver, token: this.dtok }); this.dtok = r.token; } catch (e) { return; }
+      const f = m.querySelector("#dframe"); if (!f) return;
+      f.style.width = cw + "px"; f.style.height = ch + "px";
+      f.src = `/ha_local_screensaver/?editor=${encodeURIComponent(this.dtok)}&studio=1`;
+    } else if (this.dtok) this.dws({ cmd: "d_view", key: d.screensaver, token: this.dtok }).catch(() => {});   // keeps it open
+    const dev = m.querySelector("#dvdev"), f = m.querySelector("#dframe");
+    const lay = this.getAttribute("layout"), aw = m.clientWidth - 40;
+    const ah = Math.max(160, !lay || lay === "wide" ? m.clientHeight - 110 : this.visH() * (lay === "phone" ? 0.32 : 0.4));
+    const k = Math.min(aw / cw, ah / ch);
+    dev.style.width = Math.round(cw * k) + "px"; dev.style.height = Math.round(ch * k) + "px"; f.style.transform = `scale(${k})`;
+    const dot = { showing: "🟢", awake: "🟡", offline: "🔴" }[d.status];
+    m.querySelector("#dstat").textContent = `${dot} ${d.status === "showing" ? `Showing ${d.screensaver_name}` : d.status === "awake" ? "Awake" : "Offline"} · checked in ${d.last_seen}` +
+      (d.address ? ` · ${d.address}` : "") + (d.fully ? ` · via Fully Kiosk: ${d.fully}` : "");
+  }
+  renderDevRight() {
+    const r = this.$("#dvr"), D = this.dev; if (!r) return;
+    const tg = (id, label, on, dis) => `<label class="tg2"><span>${label}</span><input type="checkbox" id="${id}" ${on ? "checked" : ""} ${dis ? "disabled" : ""}></label>`;
+    if (this.dsel === "all" && D.setup) {
+      const A = D.all;
+      r.innerHTML = `<h2>All devices</h2><h3>Device upkeep</h3>${tg("a_restart", "Refresh after HA restart", A.restart)}${tg("a_non", "Include non-Fully devices", A.non_fully)}
+        <h3>New devices</h3>${tg("a_ck", "Check-in alerts", A.new_checkin)}<label class="f2">Alert after (minutes)<input type="number" id="a_min" min="5" step="5" value="${A.new_minutes}"></label>
+        ${tg("a_rf", "Page refresh", A.new_refresh)}<label class="f2">Refresh every (hours of screensaver)<input type="number" id="a_hr" min="1" value="${A.new_hours}"></label>
+        <label class="f2">Schedule<select id="a_sch">${D.schedules.map(s => `<option value="${esc(s.id)}" ${s.id === A.new_schedule ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label>`;
+      const on = (id, f) => { const e = r.querySelector("#" + id); e.onchange = () => this.dsetv(f, e.type === "checkbox" ? e.checked : e.value, "all"); };
+      on("a_restart", "restart"); on("a_non", "non_fully"); on("a_ck", "new_checkin"); on("a_min", "new_minutes"); on("a_rf", "new_refresh"); on("a_hr", "new_hours"); on("a_sch", "new_schedule");
+      return;
+    }
+    const d = this.curDev(); if (!d) { r.innerHTML = ""; return; }
+    const S = D.setup, C = d.controls;
+    const sched = d.schedule ? `<label class="f2">Schedule<select id="d_sch">${D.schedules.map(s => `<option value="${esc(s.id)}" ${s.id === d.schedule.id ? "selected" : ""}>${esc(s.name)}</option>`).join("")}<option value="None" ${d.schedule.id === "None" ? "selected" : ""}>None</option></select></label>
+      ${d.schedule.steps.length ? `<div class="dsteps">${d.schedule.steps.map(x => `<div>${esc(x)}</div>`).join("")}</div>` : ""}` : "";
+    r.innerHTML = `<h2>${esc(d.name)}</h2><div class="small">${d.paired ? `Paired ${esc(d.paired)}` : ""}${d.area ? ` · Area: ${esc(d.area)}` : ""}</div>
+      <h3>Device</h3>
+      ${S ? `<label class="f2">Name<input id="d_name" value="${esc(d.name)}"></label>` : ""}
+      <label class="f2">Assigned screensaver<select id="d_scr">${D.screensavers.map(s => `<option value="${esc(s.key)}" ${s.key === d.screensaver ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label>
+      ${S ? tg("d_uf", "Uses Fully Kiosk", d.uses_fully) : ""}
+      ${sched}
+      ${S ? `${tg("d_ck", "Check-in alerts", d.checkin.on)}<label class="f2">Alert after (minutes)<input type="number" id="d_min" min="5" step="5" value="${d.checkin.minutes}"></label>
+        ${tg("d_rf", "Page refresh", d.refresh.on)}<label class="f2">Refresh every (hours of screensaver)<input type="number" id="d_hr" min="1" value="${d.refresh.hours}"></label>
+        <label class="f2">Screen size <small>${d.size.w ? `reported ${d.size.w}×${d.size.h} @ ${d.size.dpr}×` : ""}</small><input id="d_size" placeholder="As reported (or type 1920x1200)" value="${d.size.override ? d.size.override.join("x") : ""}"></label>`
+        : `<p class="small">Last check-in ${esc(d.last_seen)}</p>`}
+      <div class="btns"><button id="d_refresh">⟳ Refresh now</button><button id="d_ident">◎ Identify</button>${S ? `<button id="d_unpair" class="danger">Unpair…</button>` : ""}</div>
+      ${S ? `<h3>Device controls (Fully Kiosk)</h3>
+        <label class="f2">Fully Kiosk device<select id="d_pin"><option value="">Auto (matched by address)${!d.fully_pin && d.fully ? ": " + esc(d.fully) : ""}</option>${(D.fully_devices || []).map(f => `<option value="${esc(f.id)}" ${f.id === d.fully_pin ? "selected" : ""}>${esc(f.name)}${f.address ? ` (${esc(f.address)})` : ""}</option>`).join("")}</select></label>
+        <div class="fl2">Its addresses</div>${d.addrs.map(a => `<div class="addr">${esc(a.address)} <small>${a.own ? "checks in from here" : "also this device"}</small>${a.own ? "" : `<button class="x" data-rm="${esc(a.address)}" aria-label="Remove">✕</button>`}</div>`).join("")}
+        <div class="addrow"><input id="d_addr" placeholder="Add an address (192.168.1.50)"><button id="d_add">Add</button></div>
+        ${C ? `${C.shot ? `<img class="shot" alt="Screenshot" src="${esc(this.shotUrl(C.shot))}">` : ""}
+          <p class="small">Screen ${C.screen === null ? "?" : C.screen ? "on" : "off"}${C.battery !== null ? ` · Battery ${C.battery}%${C.charging ? " · charging" : ""}` : ""}${C.reachable ? "" : " · not reachable right now"}</p>
+          ${tg("d_fss", "Screensaver", C.screensaver)}<label class="f2">Screensaver timer (seconds)<input type="number" id="d_ftm" min="10" step="5" value="${C.timer ?? ""}"></label>
+          ${tg("d_fmo", "Motion detection", C.motion)}
+          <div class="btns"><button id="d_fls">Load start URL</button><button id="d_frs">Restart app…</button></div>
+          ${D.admin ? tg("d_fki", "Kiosk Mode", C.kiosk) + `<p class="small">Kiosk Mode needs Fully Plus and a Kiosk PIN set on the tablet.</p>` : ""}`
+        : `<p class="small">${d.uses_fully ? "No Fully Kiosk device matched yet: pick one above or add the address it uses." : "Set not to use Fully Kiosk."}</p>`}` : ""}`;
+    const $ = id => r.querySelector("#" + id);
+    const bind = (id, f, conv) => { const e = $(id); if (e) e.onchange = () => this.dsetv(f, conv ? conv(e) : (e.type === "checkbox" ? e.checked : e.value)); };
+    bind("d_name", "name"); bind("d_scr", "screensaver"); bind("d_uf", "uses_fully"); bind("d_sch", "schedule"); bind("d_ck", "checkin");
+    bind("d_min", "checkin_minutes"); bind("d_rf", "refresh"); bind("d_hr", "refresh_hours"); bind("d_size", "size"); bind("d_pin", "fully_pin");
+    bind("d_fss", "fully_screensaver"); bind("d_ftm", "fully_timer"); bind("d_fmo", "fully_motion"); bind("d_fki", "fully_kiosk");
+    const act = (id, v, ask) => { const e = $(id); if (e) e.onclick = () => { if (ask && !confirm(ask)) return; this.dcall({ cmd: "d_act", key: d.id, value: v }); }; };
+    act("d_refresh", "refresh"); act("d_ident", "identify"); act("d_unpair", "unpair", `Unpair ${d.name}? It shows the pairing code again until someone approves it.`);
+    act("d_fls", "load_start"); act("d_frs", "restart", `Restart Fully Kiosk on ${d.name}?`);
+    const add = $("d_add"); if (add) add.onclick = () => this.dsetv("add_address", $("d_addr").value);
+    r.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => this.dsetv("remove_address", b.dataset.rm));
+  }
+  shotUrl(ent) {
+    const st = this._hass && this._hass.states[ent];
+    return st && st.attributes.access_token ? `/api/image_proxy/${ent}?token=${st.attributes.access_token}&t=${Date.now() >> 14}` : "";
+  }
+  /* ---------------- 0.9.10 Users tab ---------------- */
+  async openUsers() {
+    try { this.users = await this.dws({ cmd: "u_list" }); } catch (e) { this.say(e.message || String(e)); return; }
+    this.renderUsers();
+  }
+  renderUsers() {
+    const p = this.$("#userpane"), U = this.users; if (!p || !U) return;
+    const mine = new Set(U.mine);
+    p.innerHTML = `<div class="ut"><h2>Studio access</h2>
+      <p class="small">Who gets which tabs. A user with no boxes gets no Studio. <b>Devices</b>: see tablets, change their screensaver and schedule, Identify, Refresh now. <b>Device setup</b>: pairing, renaming, check-ins, refresh, Fully Kiosk controls and addresses.</p>
+      <div class="utw"><table><tr><th>User</th>${U.boxes.map(b => `<th>${esc(b.label)}</th>`).join("")}</tr>
+      ${U.users.map(u => `<tr class="${u.admin || u.self ? "fixed" : ""}"><td>${esc(u.name)}${u.admin ? ` <span class="b ship">admin</span>` : u.login ? ` <span class="b ship">login</span>` : ""}${u.self ? ` <span class="small">· you</span>` : ""}</td>
+        ${U.boxes.map(b => `<td><input type="checkbox" aria-label="${esc(u.name)}: ${esc(b.label)}" data-u="${esc(u.id)}" data-b="${b.id}" ${u.boxes.includes(b.id) ? "checked" : ""} ${u.admin || u.self || !mine.has(b.id) ? "disabled" : ""}></td>`).join("")}</tr>`).join("")}
+      </table></div></div>`;
+    p.querySelectorAll("[data-u]").forEach(c => c.onchange = async () => {
+      try { this.users = await this.dws({ cmd: "u_set", key: c.dataset.u, field: c.dataset.b, on: c.checked }); }
+      catch (e) { this.say(e.message || String(e)); }
+      this.renderUsers();
+    });
   }
   /* ---------------- 0.9.2 Catalog tab: the catalog page in a frame, for the open screensaver ---------------- */
   renderCatalog() {
@@ -1089,7 +1280,7 @@ h4 { font-size: 12px; color: var(--tx2); font-weight: 500; margin: 14px 0 6px; }
 .linkbtn { display: block; width: 100%; text-align: left; margin-bottom: 6px; background: transparent; }
 .linkbtn.danger { color: #ef9a9a; }
 #stage { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 12px; padding: 12px; min-width: 0; background: #0b0b0b; position: relative; }
-#sizes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; }
+#sizes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; margin-bottom: 12px; }   /* 0.9.10: clear of the frame */
 .chip { border-radius: 16px; padding: 4px 12px; font-size: 13px; } .chip small { color: var(--tx2); } .chip.on small { color: #e3f2fd; }
 .lbl { font-size: 12px; color: var(--tx2); } .sep { width: 10px; } .custom input { width: 80px; padding: 4px 6px; } .custom select { padding: 3px; }
 #device { position: relative; border-radius: 14px; box-shadow: 0 0 0 10px #000, 0 0 0 12px #2b2b2b; overflow: hidden; flex: none; background: #000; }
@@ -1206,7 +1397,7 @@ button.b { cursor: pointer; border: 0; font: inherit; font-size: 10px; } .rs { f
 #tmenu[hidden] { display: none; } #tmenu .danger, .dangerbtn { color: #ef9a9a; } .dangerbtn { background: #c62828; color: #fff; border-color: #c62828; }
 .info { font-size: 13px; line-height: 1.5; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: #161616; } .info small { color: var(--tx2); }
 #left input { width: 100%; box-sizing: border-box; } .tplnote.starter { color: #ffe2b0; background: #3a2a12; }
-.mvsw { display: inline-flex; background: #222; border: 1px solid #333; border-radius: 18px; padding: 2px; margin-right: 10px; }
+.mvsw { display: inline-flex; background: #222; border: 1px solid #333; border-radius: 18px; padding: 2px; margin-right: 22px; }
 .mvsw button { border: 0; background: none; border-radius: 15px; padding: 4px 14px; font-size: 13px; color: var(--tx2); } .mvsw button.on { background: var(--acc); color: #fff; }
 #mstep { display: flex; align-items: center; gap: 10px; background: #1f2a35; color: #cfe8ff; border-radius: 10px; padding: 4px 8px; font-size: 13px; } #mstep[hidden] { display: none; }
 #mstep button { padding: 2px 12px; }
@@ -1216,6 +1407,42 @@ button.b { cursor: pointer; border: 0; font: inherit; font-size: 10px; } .rs { f
 .b.ship { color: #a5d6a7; border: 1px solid #2e5a33; } .shipline { margin: 0 0 6px; }
 /* 0.9.2 */
 #catpane { flex: 1; display: flex; flex-direction: column; min-height: 0; } #catpane[hidden], #body[hidden] { display: none; }
+/* 0.9.10 Devices / Users */
+#devpane, #userpane { flex: 1; min-height: 0; } #devpane[hidden], #userpane[hidden] { display: none; }
+:host([paneview]) .pickrow2, :host([paneview]) .acts, :host([paneview]) #lock { display: none !important; }
+:host([paneview]) #root { padding-bottom: 0 !important; }
+.dv { display: grid; grid-template-columns: 300px minmax(0, 1fr) 370px; height: 100%; min-height: 0; }
+.dvl, .dvr { overflow: auto; padding: 12px 14px; background: var(--card); width: auto !important; min-width: 0; box-sizing: border-box; }
+#body[hidden], #catpane[hidden] { display: none !important; } .dvl { border-right: 1px solid var(--line); } .dvr { border-left: 1px solid var(--line); }
+.dvl #dq { width: 100%; box-sizing: border-box; margin-bottom: 10px; } .fl2 { display: block; font-size: 12px; color: var(--tx2); margin: 6px 0; }
+.fl2 select { width: 100%; margin-top: 4px; }
+.dvl h3, .dvr h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--tx2); font-weight: 500; margin: 14px 0 8px; }
+.dvr h2 { font-size: 18px; font-weight: 500; margin: 4px 0 2px; }
+.dvi { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; margin-bottom: 5px; border-radius: 10px; background: #222; }
+.dvi small { margin-left: auto; color: var(--tx2); font-size: 12px; white-space: nowrap; } .dvi.on { border-color: var(--acc); background: #1f3550; }
+.dvi .dn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sd { width: 9px; height: 9px; border-radius: 50%; flex: none; } .sd.showing { background: #66bb6a; } .sd.awake { background: #ffb74d; } .sd.offline { background: #e57373; }
+.dreq { border: 1px solid #6b4e1f; background: #2a2113; border-radius: 10px; padding: 9px 10px; margin: 8px 0; font-size: 13px; } .dreq b { color: #ffcc80; }
+.dreq input, .dreq select { width: 100%; box-sizing: border-box; margin-top: 6px; }
+.dvm { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: #0b0b0b; padding: 12px; min-width: 0; overflow: hidden; }
+.dvdev { position: relative; overflow: hidden; border-radius: 12px; box-shadow: 0 0 0 8px #000, 0 0 0 10px #2b2b2b; margin: 10px; }
+#dframe { border: 0; transform-origin: 0 0; position: absolute; top: 0; left: 0; pointer-events: none; background: #000; }
+.dstat { background: #1f2a35; color: #cfe8ff; border-radius: 10px; padding: 7px 12px; font-size: 13px; text-align: center; }
+.f2 { display: block; font-size: 12px; color: var(--tx2); margin: 10px 0; } .f2 input, .f2 select { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; font-size: 14px; }
+.tg2 { display: flex; align-items: center; justify-content: space-between; margin: 10px 0; font-size: 14px; } .tg2 input { width: 20px; height: 20px; }
+.dsteps { background: #1a2230; border: 1px solid #26344a; border-radius: 8px; padding: 8px 10px; font-size: 12px; color: #b0c4de; line-height: 1.7; margin-top: -4px; }
+.addr { display: flex; align-items: center; gap: 8px; background: #222; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin-bottom: 5px; font-size: 13px; }
+.addr small { color: var(--tx2); } .addr .x { margin-left: auto; padding: 1px 8px; } .addrow { display: flex; gap: 6px; margin: 6px 0 10px; } .addrow input { flex: 1; min-width: 0; }
+.shot { width: 100%; border-radius: 8px; margin: 8px 0; background: #000; }
+.ut { padding: 22px 30px; overflow: auto; height: 100%; box-sizing: border-box; } .ut h2 { font-weight: 400; margin: 0 0 4px; }
+.utw { overflow-x: auto; } .ut table { border-collapse: collapse; width: 100%; max-width: 1100px; margin-top: 14px; }
+.ut th { font-size: 12px; font-weight: 500; color: var(--tx2); padding: 8px; text-align: center; } .ut th:first-child, .ut td:first-child { text-align: left; }
+.ut td { padding: 10px 8px; border-top: 1px solid var(--line); text-align: center; white-space: nowrap; } .ut tr.fixed td { opacity: .6; }
+.ut input[type=checkbox] { width: 18px; height: 18px; }
+:host([layout=phone]) .dv, :host([layout=two]) .dv { display: flex; flex-direction: column; height: auto; }
+:host([layout=phone]) #devpane, :host([layout=two]) #devpane, :host([layout=phone]) #userpane { overflow: auto; }
+:host([layout=phone]) .dvm { order: -1; } :host([layout=phone]) .dvl, :host([layout=phone]) .dvr, :host([layout=two]) .dvl, :host([layout=two]) .dvr { border: 0; overflow: visible; }
+:host([layout=phone]) .ut { padding: 14px; }
 .using { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 10px 14px 0; padding: 8px 12px; background: #0b2a3a; border: 1px solid #1e5a85; border-radius: 10px; }
 .using .small { max-width: 900px; } #catframe { flex: 1; border: 0; width: 100%; min-height: 0; }
 nav b[data-view] { cursor: pointer; }

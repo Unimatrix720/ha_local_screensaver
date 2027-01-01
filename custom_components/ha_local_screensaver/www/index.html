@@ -337,7 +337,7 @@
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.9.9";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.9.10";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const SCREEN = (P.get("screensaver") || P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
@@ -583,6 +583,7 @@ async function pollSettingsOnce() {
       if (r.version && r.version !== PAGE_VERSION) { safeReload(); return; }   // integration was updated
       n = r.settings; c = { reload: r.reload, next: r.next }; ALARM = r.alarm || null; ALARM_ICON = r.alarm_icon || null;
       MESSAGES = r.messages || [];
+      if (r.identify) Identify.show(r.identify);      // 0.9.10: the Studio's Identify
       if (MSGVIEW) {                                 // 0.9.8: the board full screen, with its messages (or a sample)
         n = Object.assign({}, n, MV_S);
         if (!MESSAGES.length) MESSAGES = [(n.board || {}).default && n.board.default.text ? n.board.default
@@ -1835,6 +1836,21 @@ async function start() {
   document.addEventListener("visibilitychange", () => { if (document.hidden) bye(); else safe(pollSettings)(); });
   setTimeout(safeReload, 6 * 3600 * 1000);
 }
+/* 0.9.10 Identify: the tablet's name, big, for a few seconds */
+const Identify = {
+  el: null, t: 0,
+  show(d) {
+    if (!this.el) {
+      this.el = document.createElement("div");
+      this.el.style.cssText = "position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;" +
+        "background:rgba(0,0,0,.72);color:#fff;font:700 min(14vw,16vh) system-ui,sans-serif;text-align:center;padding:4vw;" +
+        "text-shadow:0 4px 24px rgba(0,0,0,.6);pointer-events:none";
+      document.body.appendChild(this.el);
+    }
+    this.el.textContent = d.name; this.el.hidden = false;
+    clearTimeout(this.t); this.t = setTimeout(() => { this.el.hidden = true; }, Math.max(1, d.s) * 1000);
+  },
+};
 if (MSGVIEW) window.addEventListener("message", e => {   // 0.9.8: ‹ › in the Studio's Message view
   if (e.origin !== location.origin || !e.data || e.data.hals !== "msgstep" || !Board.items.length) return;
   const n = Board.items.length; Board.prev = Board.idx; Board.idx = (Board.idx + (e.data.d || 0) + n) % n; Board.show(false);

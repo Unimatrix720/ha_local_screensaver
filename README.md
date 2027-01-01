@@ -280,6 +280,7 @@ An admin-only page in Home Assistant's sidebar (**Screensaver Studio**, `/screen
 - **Fonts** (0.9.3): Title font and Content font show the font itself; Choose… shows every font drawn with your message's title.
 - **Card layout:** dropping something from *Not on the screen* or a corner onto a card slot moves that card and the ones below down one (0.9.3); with all five full, the last one goes off the screen. Card onto card swaps.
 - Template badges ("from Event - Wedding") open Message › How it looks.
+- **Devices and Users tabs** (0.9.10): the paired tablets with search, grouping, a preview, Identify, Refresh now, pairing and Fully Kiosk controls; and per-user Studio access (only what each user is given; admins everything).
 - **Message view** (0.9.8): a Screen / Message switch above the preview; the message board full size, edited like a template (click its parts), with What it says, Shows as and the template it comes from.
 - **Default message templates** (0.9.8): the templates that ship with the integration can be changed unless Configure › Message templates › Edit default message templates is off; Reset to original puts back the shipped look.
 - **Phones and tablets** (0.9.6): under ~600 px wide the preview is on top and settings slide up from the bottom; 600–1100 px shows two columns; Save is in a bar at the bottom. On a touchscreen, Card layout is tap a card, then tap where it goes.
