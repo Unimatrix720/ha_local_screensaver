@@ -296,6 +296,7 @@ class ScreensaverManager:
         # ed_note (a property): e.g. unsaved changes thrown away by picking another screensaver; kept in hass.data so
         # 0.8.4's "Renamed X to Y" survives the reloads a rename makes
         self.ed_token = secrets.token_urlsafe(12)    # Screensaver preview link (changes when HA restarts)
+        self.ed_show_samples = True                  # 0.9.15: Show on a screen includes the sample messages (the Studio sets it)
         self.ed_show: dict | None = None             # {"key", "until"}: that screensaver's tablets show the editor's draft
         self._ed_show_unsub: Callable[[], None] | None = None
         self.pair_form = {"code": "", "name": "", "screensaver": DEFAULT_KEY}   # dashboard pairing (0.5.7)
@@ -2438,12 +2439,13 @@ class ScreensaverManager:
     def sample_messages(self) -> list[dict] | None:
         """The sample messages (with their templates' looks) for the editor's previews, or None if none are typed."""
         out = []
-        for smp in self.samples:
+        for n, smp in enumerate(self.samples, 1):
             if not (smp["text"].strip() or smp["sub"].strip()):
                 continue
-            msg = {"text": smp["text"].strip(), "sub": smp["sub"].strip()}
+            msg = {"text": smp["text"].strip(), "sub": smp["sub"].strip(), "kind": "sample", "n": n}
             if smp["template"] in self.templates:
                 msg["look"] = self.page_board(self.look(EDITOR_KEY, smp["template"]))
+                msg.update(tid=smp["template"], template=self.templates[smp["template"]]["name"])
             out.append(msg)
         return out or None
 
@@ -2853,12 +2855,13 @@ class ScreensaverManager:
         self._data_cache["msg:" + cal] = (now, out)
         return out
 
-    async def async_messages(self, key: str) -> list[dict]:
-        """Messages showing right now: the screensaver's own (text, then calendar), then the Default's."""
-        if self.get(key, "message_position") == NOT_SHOWN and self.get(key, "background") != MESSAGE_BOARD:
+    async def async_messages(self, key: str, samples: bool | None = None, first: bool = False) -> list[dict]:
+        """Messages showing right now: the screensaver's own (text, then calendar), then the Default's.
+        The editor (0.9.15): the sample messages come after these, when they're on (samples; None: the Studio's
+        Show setting). first: the Studio's Message view, where message 1 is always the edited screensaver's own
+        (a placeholder when nothing is typed). Each message says where it's from (kind, template)."""
+        if not first and self.get(key, "message_position") == NOT_SHOWN and self.get(key, "background") != MESSAGE_BOARD:
             return []
-        if key == EDITOR_KEY and (samples := self.sample_messages()):
-            return samples                       # the editor's previews rotate the sample messages
         now = dt_util.utcnow()
         out: list[dict] = []
         edits_default = key == EDITOR_KEY and self.ed_key == DEFAULT_KEY
@@ -2867,15 +2870,24 @@ class ScreensaverManager:
             text = (own.get("message_text") or "").strip()
             sub = (own.get("message_content") or "").strip()
             ends = dt_util.parse_datetime(own.get("message_ends") or "")
-            if (text or sub) and (not ends or ends > now):
-                out.append({"text": text, "sub": sub})
+            if (text or sub) and (first and src == key or not ends or ends > now):
+                out.append({"text": text, "sub": sub, "kind": "own" if src == key else "default"})
+            elif first and src == key:
+                out.append({"text": "", "sub": "", "kind": "placeholder"})
             if cal := own.get("message_calendar"):
                 for m in await self._calendar_messages(cal):
-                    msg = {"text": m["text"], "sub": m["sub"]}
-                    shows_look = self.get(key, "background") == MESSAGE_BOARD or self.get(key, "message_card") == "Rotate"
+                    msg = {"text": m["text"], "sub": m["sub"], "kind": "calendar"}
+                    shows_look = first or self.get(key, "background") == MESSAGE_BOARD or self.get(key, "message_card") == "Rotate"
                     if (tid := self.template_id(m.get("template"))) and shows_look:
                         msg["look"] = self.page_board(self.look(key, tid))   # this event's own template
+                        msg.update(tid=tid, template=self.templates[tid]["name"])
                     out.append(msg)
+        if samples is None:                      # a Studio session's Show follows its Samples switch
+            samples = getattr(ss, "samples", True) if (ss := STUDIO.get()) else self.ed_show_samples
+        if key != EDITOR_KEY:                    # a screen needs just the words and the look
+            return [{k: v for k, v in m.items() if k in ("text", "sub", "look")} for m in out]
+        if samples:
+            out += self.sample_messages() or []
         return out
 
     def preview_config(self, key: str, settings: dict) -> tuple[dict, list[dict]]:

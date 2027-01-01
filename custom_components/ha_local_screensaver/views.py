@@ -152,7 +152,12 @@ class ConfigView(_Base):
         if viewer and "sw" in request.query:              # 0.9.0: the screen size, for the Studio's frame
             q = request.query
             mgr.note_screen(viewer, q.get("sw"), q.get("sh"), q.get("dpr", "1"))
-        settings, messages = mgr.page_settings(key), await mgr.async_messages(key)
+        q = request.query
+        if key == EDITOR_KEY and "msgview" in q:          # 0.9.15: the Studio's Message view (message 1 = its own)
+            messages = await mgr.async_messages(key, samples=q.get("samples") == "1", first=True)
+        else:
+            messages = await mgr.async_messages(key)
+        settings = mgr.page_settings(key)
         real = key                                        # the screensaver itself (counters, its name)
         if key == EDITOR_KEY:
             if "editor" in request.query:

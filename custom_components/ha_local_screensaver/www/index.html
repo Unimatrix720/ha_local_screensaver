@@ -337,7 +337,7 @@
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.9.14";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.9.15";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const SCREEN = (P.get("screensaver") || P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
@@ -579,15 +579,17 @@ async function pollSettingsOnce() {
   else {
     try {
       // 0.9.0: a screen's size goes with its check-in (the Screensaver Studio draws its frame that size)
-      const r = await getJSON("config", EDITOR ? null : { sw: innerWidth, sh: innerHeight, dpr: devicePixelRatio || 1 });
+      const r = await getJSON("config", EDITOR ? (MSGVIEW ? { msgview: 1, samples: P.get("samples") === "1" ? 1 : 0 } : null) : { sw: innerWidth, sh: innerHeight, dpr: devicePixelRatio || 1 });
       if (r.version && r.version !== PAGE_VERSION) { safeReload(); return; }   // integration was updated
       n = r.settings; c = { reload: r.reload, next: r.next }; ALARM = r.alarm || null; ALARM_ICON = r.alarm_icon || null;
       MESSAGES = r.messages || [];
       if (r.identify) Identify.show(r.identify);      // 0.9.10: the Studio's Identify
       if (MSGVIEW) {                                 // 0.9.8: the board full screen, with its messages (or a sample)
         n = Object.assign({}, n, MV_S);
-        if (!MESSAGES.length) MESSAGES = [(n.board || {}).default && n.board.default.text ? n.board.default
-          : { text: "Your message", sub: "Type it under What it says, or it comes from a calendar" }];
+        const ph = (n.board || {}).default && n.board.default.text ? n.board.default
+          : { text: "Your message", sub: "Type it under What it says, or it comes from a calendar" };
+        MESSAGES = MESSAGES.map(m => m.kind === "placeholder" ? Object.assign({}, ph, { kind: "placeholder" }) : m);   // 0.9.15: message 1
+        if (!MESSAGES.length) MESSAGES = [Object.assign({}, ph, { kind: "placeholder" })];
       }
       status.set("conn", "");
       if (EDITOR && r.editor) EditorBar.show(r.editor);
@@ -938,7 +940,11 @@ const Board = {
         ? this.items.map((_, i) => `<i class="${i === this.idx ? "on" : ""}"></i>`).join("") : "";
       this.fit();
       el.classList.remove("out");
-      if (MSGVIEW) window.parent.postMessage({ hals: "msgpos", i: this.idx, n: this.items.length }, location.origin);
+      if (MSGVIEW) {                                  // 0.9.15: which message this is (own, sample, calendar…) and if it plays
+        const it = this.items[this.idx] || {};
+        window.parent.postMessage({ hals: "msgpos", i: this.idx, n: this.items.length, kind: it.kind || "", sn: it.n || 0,
+          template: it.template || "", tid: it.tid || "", playing: !!this.play }, location.origin);
+      }
     };
     const t = fadeSecs();
     if (!fade || t <= 0) { put(); return; }
@@ -1883,9 +1889,19 @@ const Identify = {
     clearTimeout(this.t); this.t = setTimeout(() => { this.el.hidden = true; }, Math.max(1, d.s) * 1000);
   },
 };
-if (MSGVIEW) window.addEventListener("message", e => {   // 0.9.8: ‹ › in the Studio's Message view
-  if (e.origin !== location.origin || !e.data || e.data.hals !== "msgstep" || !Board.items.length) return;
-  const n = Board.items.length; Board.prev = Board.idx; Board.idx = (Board.idx + (e.data.d || 0) + n) % n; Board.show(false);
+if (MSGVIEW) window.addEventListener("message", e => {   // 0.9.8: ‹ › in the Studio's Message view; 0.9.15: ▶ Play, go to one
+  if (e.origin !== location.origin || !e.data || !Board.items.length) return;
+  const d = e.data, n = Board.items.length;
+  if (!["msgstep", "msggo", "msgplay"].includes(d.hals)) return;
+  clearInterval(Board.play); Board.play = null;
+  if (d.hals === "msgplay" && d.on) {              // rotate like a tablet does: its rotate time and fade
+    Board.play = setInterval(() => { if (!Board.items.length) return; Board.prev = Board.idx; Board.idx = (Board.idx + 1) % Board.items.length; Board.show(true); },
+      Math.max(3, (S.board || {}).rotate || 10) * 1000);
+    Board.show(false); return;
+  }
+  Board.prev = Board.idx;
+  Board.idx = d.hals === "msggo" ? Math.max(0, Math.min(n - 1, d.i || 0)) : (Board.idx + (d.d || 0) + n) % n;
+  Board.show(false);
 });
 if (CATALOG && STUDIO) window.addEventListener("message", async e => {
   if (e.origin === location.origin && e.data && e.data.hals === "reload") { await Catalog.load(); if (!Catalog.vw) Catalog.render(); }

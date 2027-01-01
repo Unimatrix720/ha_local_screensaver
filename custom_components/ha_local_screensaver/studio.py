@@ -115,6 +115,7 @@ class Session:
     tbase: dict = field(default_factory=dict)    # 0.9.5: a new template's starting look (for changed / undo)
     seen: float = field(default_factory=time.monotonic)
     perms: set = field(default_factory=set)      # 0.9.12: the login's permissions (the Catalog frame checks them)
+    samples: bool = False              # 0.9.15: the Message view's Samples switch (Show on a screen follows it)
 
     def unsaved(self) -> int:
         return len(self.edits) + len(self.resets - set(self.edits)) + len(self.tpl_edits)
@@ -950,7 +951,7 @@ def _err(conn, msg, err: Exception) -> None:
 
 
 # 0.9.14 Management › Activity: what each changing command is called there
-LOGGED = {"save": "Saved {name}", "ss_new": "Made screensaver {data[name]}", "ss_rename": "Renamed a screensaver to {data[name]}",
+LOGGED = {"save": "Saved {name}", "samples_set": "Changed the sample messages", "samples_clear": "Cleared the sample messages", "ss_new": "Made screensaver {data[name]}", "ss_rename": "Renamed a screensaver to {data[name]}",
           "ss_delete": "Deleted screensaver {key}", "t_import": "Imported templates", "delete": "Deleted {name}",
           "reset_original": "Reset {name} to the original", "rename": "Renamed {name}",
           "d_set": "Devices: changed {field} on {key}", "d_act": "Devices: {value} {key}",
@@ -1098,7 +1099,10 @@ async def _api(hass: HomeAssistant, user, msg: dict) -> dict:
         elif cmd not in ("choices", "close", "sample", "cards", "state", "heartbeat"):
             sd.need(mgr, user, "templates.save")
         return await _tapi(st, s, cmd, msg)
-    if cmd not in ("choices", "close") and "screensavers.save" not in can:   # View / Catalog only: look, don't change
+    if cmd == "samples":                                  # 0.9.15: the sample messages, for Sample messages…
+        return {"samples": [dict(x) for x in mgr.samples],
+                "templates": sorted(({"id": t, "name": v["name"]} for t, v in mgr.templates.items()), key=lambda x: x["name"].lower())}
+    if cmd not in ("choices", "close", "samples_on") and "screensavers.save" not in can:   # View / Catalog only
         raise ValueError("That isn't available for your login.")
     if cmd == "take_over":
         st.take_over(s)
@@ -1130,7 +1134,22 @@ async def _api(hass: HomeAssistant, user, msg: dict) -> dict:
         name = st.save_template(s, msg.get("name", ""))
         return {**st.state(s), "saved_template": name}
     elif cmd == "show":
+        if "samples" in msg:
+            s.samples = bool(msg["samples"])
         st.show(s, bool(msg.get("on")))
+    elif cmd == "samples_on":                             # 0.9.15: the Samples switch (Show on a screen follows it)
+        s.samples = bool(msg.get("on"))
+        mgr._notify(EDITOR_KEY)
+    elif cmd == "samples_set":                            # 0.9.15: Sample messages… (title, content, template)
+        rows = list(msg.get("samples") or [])[:len(mgr.samples)]
+        for i, row in enumerate(rows):
+            tid = str(row.get("template") or "")
+            mgr.samples[i].update(text=str(row.get("text") or "")[:120], sub=str(row.get("sub") or "")[:255],
+                                  template=tid if tid in mgr.templates else "")
+        mgr._save()
+        mgr._notify(EDITOR_KEY)
+    elif cmd == "samples_clear":
+        mgr.clear_samples()
     elif cmd == "size":
         mgr.set_screen_override(msg["viewer"], msg.get("width"), msg.get("height"))
     elif cmd == "close":

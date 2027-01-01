@@ -2,6 +2,15 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.9.15
+- **Message view: message 1 is always the one you're editing.** It shows this screensaver's own message in its own look (or "Your message" when nothing is typed), so changes show as you make them. Before, the old editor's sample messages took over the preview with their templates' looks, so edits seemed to do nothing.
+- **Samples switch** next to ‹ ›, off by default: the sample messages rotate in after message 1. The label says which one it is, e.g. "Message 2 of 3 · Sample 1 · Event - Wedding". Calendar messages are labelled the same way.
+- **Clicking a sample that uses a template** says so, with **Edit that template** and **Back to message 1**, instead of looking like it edits the sample.
+- **Sample messages…** in the Studio: type each sample's title and content, pick its template, or **Clear samples**. Changes are in Activity.
+- **▶ Play** rotates the messages in the preview like a screen does (its rotate time and fade). ‹ ›, Stop or a click in the preview stops it.
+- **Show on a screen includes the samples** when Samples is on, to check the rotation on a real tablet.
+- **Users: the permissions header stays at the top** when you scroll the grid (desktop, phone and Fold).
+
 ## 0.9.14
 - **Fixed: clicking in the preview** to pick or move things, and the highlight on the picked item (broken since 0.9.10).
 - **Fixed: pairing a tablet knocked the other tablets out of their screensaver.** Restarting the integration no longer resends brightness and no longer turns a showing screensaver off.

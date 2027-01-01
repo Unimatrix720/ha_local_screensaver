@@ -138,7 +138,7 @@ class ScreensaverStudio extends HTMLElement {
     const f = this.$("#frame");
     if (!f) return;
     const src = this.st.kind === "template" ? `/ha_local_screensaver/?preview=${encodeURIComponent(this.st.token)}&studio=1`
-      : `/ha_local_screensaver/?editor=${encodeURIComponent(this.st.token)}&studio=1${this.mview ? "&msgview=1" : ""}`;
+      : `/ha_local_screensaver/?editor=${encodeURIComponent(this.st.token)}&studio=1${this.mview ? "&msgview=1" : ""}${this.mview && this.samples ? "&samples=1" : ""}`;
     if (!f.dataset.src || f.dataset.src !== src) { f.dataset.src = src; f.src = src; return; }
     try { f.contentWindow.pollSettings && f.contentWindow.pollSettings(); } catch (e) { /* loading */ }
     clearTimeout(this.ft); this.ft = setTimeout(() => this.drawPick(), 700);
@@ -272,7 +272,8 @@ class ScreensaverStudio extends HTMLElement {
     };
     ov.onpointerleave = () => { if (!down) this.hover(null); };
     ov.onpointercancel = () => { down = null; this.dropGhost(); this.hover(null); };
-    ov.onpointerdown = e => { if (e.pointerType === "mouse") ov.setPointerCapture(e.pointerId); const p = pt(e), t = this.itemAt(p.x, p.y); down = { ...p, cx: e.clientX, cy: e.clientY, item: t.item, el: t.el, part: t.part }; };
+    ov.onpointerdown = e => { if (this.mpos && this.mpos.playing) this.frameMsg({ hals: "msgplay", on: false });   // 0.9.15
+      if (e.pointerType === "mouse") ov.setPointerCapture(e.pointerId); const p = pt(e), t = this.itemAt(p.x, p.y); down = { ...p, cx: e.clientX, cy: e.clientY, item: t.item, el: t.el, part: t.part }; };
     ov.onpointerup = async e => {
       const d = down; down = null; this.dropGhost(); this.hover(null);
       if (!d) return;
@@ -334,7 +335,10 @@ class ScreensaverStudio extends HTMLElement {
 </div>
           <div id="sizes"></div>
           <div id="device"><iframe id="frame" title="Screensaver"></iframe><div id="overlay"></div></div>
-          <div id="mstep" hidden><button id="mprev" aria-label="Previous message">‹</button><span id="mpos"></span><button id="mnext" aria-label="Next message">›</button></div>
+          <div id="mstep" hidden><button id="mprev" aria-label="Previous message">‹</button><span id="mpos" aria-live="polite"></span><button id="mnext" aria-label="Next message">›</button>
+            <button id="mplay" aria-pressed="false" title="Rotate the messages like a screen does">▶<span class="wtxt"> Play</span></button>
+            <button id="msamp" aria-pressed="false" title="Show the sample messages after this one">Samples</button>
+            <button id="medit" title="Type the sample messages and pick their templates">Sample messages…</button></div>
           <div class="hint">${st.kind === "template" ? "Click the header, title, content, footer or background · nothing changes on the screens until Save" : "Click anything on the screen to change it · drag a card onto another and the cards there move down · nothing changes on the screens until Save"}</div>
         </main>
         <aside id="right"></aside>
@@ -347,11 +351,14 @@ class ScreensaverStudio extends HTMLElement {
         this.$("#pick").onclick = () => this.pickScreensaver();
         this.wireScreensaverBar();
         this.$("#save").onclick = async () => { const r = await this.call({ cmd: "save" }); if (r && r.saved) this.say(r.saved.length ? `Saved: ${r.saved.join(", ")}.` : "Nothing to save."); };
-        this.$("#show").onclick = async () => { const on = !this.st.showing; const r = await this.call({ cmd: "show", on }); if (r && on) this.say(`${this.st.name}'s screens show your changes for 2 minutes.`); };
+        this.$("#show").onclick = async () => { const on = !this.st.showing; const r = await this.call({ cmd: "show", on, samples: !!this.samples }); if (r && on) this.say(`${this.st.name}'s screens show your changes for 2 minutes.`); };
       }
       this.$("#discard").onclick = () => this.call({ cmd: "discard" });
-      const step = d => { try { this.$("#frame").contentWindow.postMessage({ hals: "msgstep", d }, location.origin); } catch (e) { /* loading */ } };
+      const step = d => this.frameMsg({ hals: "msgstep", d });
       if (this.$("#mprev")) { this.$("#mprev").onclick = () => step(-1); this.$("#mnext").onclick = () => step(1); }
+      if (this.$("#mplay")) this.$("#mplay").onclick = () => this.frameMsg({ hals: "msgplay", on: !(this.mpos && this.mpos.playing) });   // 0.9.15
+      if (this.$("#msamp")) this.$("#msamp").onclick = () => this.setSamples(!this.samples);
+      if (this.$("#medit")) this.$("#medit").onclick = () => this.editSamples();
       const mb = this.$("ha-menu-button"); if (mb) { mb.hass = this._hass; mb.narrow = this._narrow; }
       this.wireOverlay();
       this.$$("nav [data-view]").forEach(b => b.onclick = () => this.setView(b.dataset.view));   // see setView
@@ -396,6 +403,8 @@ class ScreensaverStudio extends HTMLElement {
     const sa2 = this.$("#saveas2"); if (sa2) sa2.onclick = () => this.tSaveAs();
     this.renderSizes(); if (st.kind === "template") this.renderTplLeft(); else if (this.mview) this.renderMsgLeft(); else this.renderLeft(); this.renderSide(); this.fit();
     const ms = this.$("#mstep"); if (ms) ms.hidden = !(this.mview && st.kind !== "template");
+    const me = this.$("#medit"); if (me) me.hidden = !st.can_edit;
+    const sb = this.$("#msamp"); if (sb) { sb.setAttribute("aria-pressed", String(!!this.samples)); sb.classList.toggle("on", !!this.samples); }
     const hint = this.$("#stage > .hint"); if (hint && st.kind !== "template") hint.textContent = this.mview
       ? "Click the header, title, content, footer or background · ‹ › steps through the messages · nothing changes on the screens until Save"
       : "Click anything on the screen to change it · drag a card onto another and the cards there move down · nothing changes on the screens until Save";
@@ -1491,10 +1500,48 @@ class ScreensaverStudio extends HTMLElement {
     this.renderLeftActive();
   }
   msgPos(d) {
-    this.mpos = { i: d.i, n: d.n };
-    const p = this.$("#mpos"); if (p) p.textContent = d.n > 1 ? `Message ${d.i + 1} of ${d.n}` : d.n === 1 ? "1 message" : "";
-    for (const id of ["mprev", "mnext"]) { const b = this.$("#" + id); if (b) b.disabled = !(d.n > 1); }
+    const was = this.foreign();
+    this.mpos = d;
+    const p = this.$("#mpos");
+    if (p) {   // 0.9.15: which message this is
+      const tag = d.kind === "sample" ? ` · Sample ${d.sn}${d.template ? " · " + d.template : ""}` : d.kind === "calendar" ? ` · Calendar${d.template ? " · " + d.template : ""}`
+        : d.kind === "default" ? " · from the Default" : d.kind === "placeholder" ? " · nothing typed yet" : "";
+      p.textContent = (d.n > 1 ? `Message ${d.i + 1} of ${d.n}` : d.n === 1 ? "1 message" : "") + tag;
+    }
+    for (const id of ["mprev", "mnext", "mplay"]) { const b = this.$("#" + id); if (b) b.disabled = !(d.n > 1); }
+    const pl = this.$("#mplay"); if (pl) { pl.setAttribute("aria-pressed", String(!!d.playing)); pl.innerHTML = d.playing ? "❚❚<span class=\"wtxt\"> Stop</span>" : "▶<span class=\"wtxt\"> Play</span>"; }
+    if (was !== this.foreign()) this.renderSide();
     clearTimeout(this.ft); this.ft = setTimeout(() => this.drawPick(), 300);
+  }
+  frameMsg(m) { try { this.$("#frame").contentWindow.postMessage(m, location.origin); } catch (e) { /* loading */ } }
+  /* 0.9.15: the message showing uses another template's look (a sample or a calendar event's): its parts aren't this screensaver's */
+  foreign() { const m = this.mpos; return !!(this.mview && m && m.tid && (m.kind === "sample" || m.kind === "calendar")); }
+  async setSamples(on) {
+    this.samples = !!on;
+    const b = this.$("#msamp"); if (b) { b.setAttribute("aria-pressed", String(this.samples)); b.classList.toggle("on", this.samples); }
+    await this.call({ cmd: "samples_on", on: this.samples });
+    this.refreshFrame();
+  }
+  async editSamples() {
+    let r; try { r = await this.ws({ cmd: "samples" }); } catch (e) { this.say(e.message || String(e)); return; }
+    const box = this.$("#modal"), rows = r.samples.map(x => ({ ...x })), T = r.templates, tname = id => (T.find(t => t.id === id) || {}).name;
+    const draw = () => {
+      box.innerHTML = `<div class="scrim"><div class="dlg wide" role="dialog" aria-modal="true" aria-label="Sample messages"><h2>Sample messages</h2>
+        <p class="small">They show after this screensaver's own message when Samples is on, here and with Show on a screen. Each can use a template's look.</p>
+        ${rows.map((x, i) => `<div class="smp"><h3>Sample ${i + 1}</h3>
+          <label class="f2">Title<input data-i="${i}" data-f="text" maxlength="120" value="${esc(x.text)}"></label>
+          <label class="f2">Content<input data-i="${i}" data-f="sub" maxlength="255" value="${esc(x.sub)}"></label>
+          <div class="f2">Template ${this.pkBtn("smt" + i, tname(x.template) || "This screensaver's look", "Sample " + (i + 1) + " template")}</div></div>`).join("")}
+        <div class="btns"><button class="danger" id="sm_clear">Clear samples</button><span class="grow"></span><button id="sm_no">Cancel</button><button class="primary" id="sm_yes">Save</button></div></div></div>`;
+      box.querySelectorAll("[data-f]").forEach(f => f.oninput = () => { rows[+f.dataset.i][f.dataset.f] = f.value; });
+      rows.forEach((x, i) => { this.$("#smt" + i).onclick = () => this.pick({ title: `Sample ${i + 1}: template`, cur: x.template || "",
+        items: [{ id: "", name: "This screensaver's look" }, ...T], onPick: id => { x.template = id; draw(); } }); });
+      this.$("#sm_no").onclick = () => { box.innerHTML = ""; };
+      this.$("#sm_clear").onclick = async () => { if (!confirm("Clear all three sample messages?")) return; await this.call({ cmd: "samples_clear" }); box.innerHTML = ""; this.refreshFrame(); this.say("Sample messages cleared."); };
+      this.$("#sm_yes").onclick = async () => { await this.call({ cmd: "samples_set", samples: rows }); box.innerHTML = ""; this.refreshFrame();
+        this.say(this.samples ? "Sample messages saved." : "Sample messages saved. Turn on Samples to see them."); };
+    };
+    draw();
   }
   renderLeft() {
     const st = this.st, L = st.layout, ro = !st.can_edit;
@@ -1593,6 +1640,17 @@ class ScreensaverStudio extends HTMLElement {
     const st = this.st, box = this.$("#right"); if (!box) return;
     const sec = this.sel && [...st.sections, ...(st.msections || [])].find(s => s.id === this.sel);
     if (!sec) this.toggleAttribute("sheet", false);
+    if (sec && this.foreign() && String(this.sel).startsWith("m_")) {   // 0.9.15: a sample's / event's look is its template's
+      const m = this.mpos, what = m.kind === "sample" ? `Sample ${m.sn}` : "This calendar message";
+      box.innerHTML = `<div class="grab" aria-hidden="true"></div><div class="ihead"><h2>${esc(m.kind === "sample" ? `Sample ${m.sn}` : "Calendar message")}</h2><button class="x" id="fx" aria-label="Close">✕</button></div><div class="intro">
+        <p>${esc(what)} uses the template <b>${esc(m.template)}</b>, so its look comes from there. Changes here go to ${esc(st.name)}'s own message (message 1).</p>
+        <div class="btns">${this.tabset && this.tabset.has("templates") ? `<button id="fedit">Edit that template</button>` : ""}<button class="primary" id="fback">Back to message 1</button></div></div>`;
+      this.toggleAttribute("sheet", true);
+      const fe = this.$("#fedit"); if (fe) fe.onclick = () => this.editTemplate(m.tid);
+      this.$("#fback").onclick = () => this.frameMsg({ hals: "msggo", i: 0 });
+      this.$("#fx").onclick = () => this.select(null);
+      return;
+    }
     if (!sec && st.kind === "template") {
       box.innerHTML = `<div class="intro"><h2>${esc(st.name)}</h2><p>Click the header, title, content, footer or background on the screen, or pick a setting on the left.</p>
         <p class="small">Type your own message under Try it with to see it in this template.</p></div>`;
@@ -2119,8 +2177,9 @@ button.b { cursor: pointer; border: 0; font: inherit; font-size: 10px; } .rs { f
 #left input { width: 100%; box-sizing: border-box; } .tplnote.starter { color: #ffe2b0; background: #3a2a12; }
 .mvsw { display: inline-flex; background: #222; border: 1px solid #333; border-radius: 18px; padding: 2px; margin-right: 22px; }
 .mvsw button { border: 0; background: none; border-radius: 15px; padding: 4px 14px; font-size: 13px; color: var(--tx2); } .mvsw button.on { background: var(--acc); color: #fff; }
-#mstep { display: flex; align-items: center; gap: 10px; background: #1f2a35; color: #cfe8ff; border-radius: 10px; padding: 4px 8px; font-size: 13px; } #mstep[hidden] { display: none; }
-#mstep button { padding: 2px 12px; }
+#mstep { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 10px; background: #1f2a35; color: #cfe8ff; border-radius: 10px; padding: 4px 8px; font-size: 13px; } #mstep[hidden] { display: none; }
+#mstep button { padding: 2px 12px; } #mstep button.on { background: #1f3550; border-color: var(--acc, #03a9f4); color: #90caf9; }
+.dlg.wide { width: min(640px, 94vw); } .smp { border-top: 1px solid var(--line); padding: 8px 0 4px; } .smp h3 { margin: 4px 0; }
 .lookbox { border: 1px solid #5c3b66; border-radius: 10px; padding: 9px 10px; background: #1d1620; font-size: 13px; } .lookbox b { color: #ce93d8; font-weight: 500; }
 .lookbox .btns { flex-wrap: wrap; } .wide2 { width: 100%; margin-top: 8px; } button.primary2 { background: #1f3550; border-color: var(--acc); color: #cfe8ff; margin-top: 10px; }
 :host([layout=phone]) .mvsw { flex: none; } :host([layout=phone]) #mstep { font-size: 12px; padding: 2px 6px; }
@@ -2168,7 +2227,9 @@ button.b { cursor: pointer; border: 0; font: inherit; font-size: 10px; } .rs { f
 .addr small { color: var(--tx2); } .addr .x { margin-left: auto; padding: 1px 8px; } .addrow { display: flex; gap: 6px; margin: 6px 0 10px; } .addrow input { flex: 1; min-width: 0; }
 .shot { width: 100%; border-radius: 8px; margin: 8px 0; background: #000; }
 .ut { padding: 22px 30px; overflow: auto; height: 100%; box-sizing: border-box; } .ut h2 { font-weight: 400; margin: 0 0 4px; }
-.utw { overflow-x: auto; } .ut table { border-collapse: collapse; width: 100%; max-width: 1100px; margin-top: 14px; }
+.utw { overflow-x: auto; } .ugw .utw { overflow: visible; }
+.ugrid tr:first-child th { position: sticky; top: -16px; z-index: 2; background: #0b0b0b; box-shadow: 0 1px 0 var(--line); }   /* 0.9.15: stays up top */
+:host([layout=phone]) .ugw, :host([layout=phone]) #mgmtpane, :host([layout=phone]) .mm.wide, :host([layout=phone]) .dv.mv { overflow: visible; } :host([layout=phone]) .ugrid tr:first-child th { top: 0; } .ut table { border-collapse: collapse; width: 100%; max-width: 1100px; margin-top: 14px; }
 .ut th { font-size: 12px; font-weight: 500; color: var(--tx2); padding: 8px; text-align: center; } .ut th:first-child, .ut td:first-child { text-align: left; }
 .ut td { padding: 10px 8px; border-top: 1px solid var(--line); text-align: center; white-space: nowrap; } .ut tr.fixed td { opacity: .6; }
 .ut input[type=checkbox] { width: 18px; height: 18px; }
