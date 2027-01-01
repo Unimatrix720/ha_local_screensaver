@@ -20,11 +20,15 @@ from . import schedules, upkeep
 from .upkeep import setting, tablet_key, uses_fully
 
 AREAS = ("screensavers", "templates", "catalog", "devices", "schedules", "users",
-         "general", "calendars", "photos", "alarm", "access", "weather")        # 0.9.13: Management's sections
-MANAGEMENT = ("general", "calendars", "photos", "alarm", "access", "weather")
+         "general", "calendars", "photos", "alarm", "access", "weather",       # 0.9.13: Management's sections
+         "logins", "dashboard", "backup", "activity", "about")                 # 0.9.14
+MANAGEMENT = ("users", "general", "calendars", "photos", "alarm", "access", "weather", "logins", "dashboard",
+              "backup", "activity", "about")   # 0.9.14: Users is in Management
 LABELS = {"screensavers": "Screensavers", "templates": "Templates", "catalog": "Catalog", "devices": "Devices",
           "schedules": "Schedules", "users": "Users", "general": "General", "calendars": "Calendars",
-          "photos": "Photos", "alarm": "Alarm", "access": "Access & Pairing", "weather": "Weather"}
+          "photos": "Photos", "alarm": "Alarm", "access": "Access & Pairing", "weather": "Weather",
+          "logins": "Logins & Kiosk Mode", "dashboard": "Dashboard", "backup": "Backup", "activity": "Activity",
+          "about": "About"}
 LEVELS = ("view", "save", "new", "delete", "setup")
 LEVEL_LABELS = {"view": "View", "save": "Save", "new": "New", "delete": "Delete", "setup": "Setup"}
 # What each area offers (0.9.12: every area has all four; Users has no Setup)
@@ -33,7 +37,8 @@ AREA_LEVELS = {"screensavers": ("view", "save", "new", "delete"), "templates": (
                "schedules": ("view", "save", "new", "delete"), "users": ("view", "save", "new", "delete"),
                "general": ("view", "save"), "calendars": ("view", "save", "new", "delete"),
                "photos": ("view", "save", "new"), "alarm": ("view", "save"), "access": ("view", "save"),
-               "weather": ("view", "save")}
+               "weather": ("view", "save"), "logins": ("view", "save", "new", "delete"), "dashboard": ("view", "save"),
+               "backup": ("view", "save", "new"), "activity": ("view",), "about": ("view",)}
 NEEDS = {"view": (), "save": ("view",), "new": ("view", "save"), "delete": ("view", "save"), "setup": ("view", "save")}
 ALL = tuple(f"{a}.{lv}" for a in AREAS for lv in AREA_LEVELS[a])
 BOXES = AREAS + ("device_setup", "management")   # the page's tabs (management: any Management section)
@@ -373,7 +378,7 @@ def devices_list(mgr, user) -> dict:
     }
     if can(mgr, user, "devices.new"):
         now = time.monotonic()
-        out["requests"] = [{"id": pid, "code": r["code"], "ip": r["ip"],
+        out["requests"] = [{"id": pid, "code": r["code"], "ip": r["ip"], "fully": mgr.fully_at(r["ip"]),
                             "ago": f"{max(0, int((now - r.get('first', r.get('created', now))) // 60))} min ago"}
                            for pid, r in mgr.pending.items() if r["secret"] is None]
     if setup:

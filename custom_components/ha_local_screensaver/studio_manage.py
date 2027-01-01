@@ -41,7 +41,8 @@ from .const import (
     PHOTO_SIZES,
 )
 
-SECTIONS = ("general", "calendars", "photos", "alarm", "access", "weather")
+SECTIONS = ("users", "general", "calendars", "photos", "alarm", "access", "weather", "logins", "dashboard", "backup",
+            "activity", "about")   # users: the page asks u_list
 ICON_LABELS = {"automatic": "Automatic", "shield_home": "Shield with house", "shield_lock": "Shield with lock",
                "shield_moon": "Shield with moon", "shield_star": "Shield with star",
                "shield_check": "Shield with check mark", "shield": "Plain shield", "shield_off": "Crossed-out shield"}
@@ -121,6 +122,7 @@ async def listing(mgr, can: set, browse: str | None = None) -> dict:
         own = [mgr.screen_label(k) for k in mgr.screensavers if "weather_entity" in (mgr.screens.get(k) or {})]
         out["weather"] = {"default": mgr.get(DEFAULT_KEY, "weather_entity") or "",
                           "choices": [{"id": e, "name": _name(hass, e)} for e in mgr.weather_choices()], "own": own}
+    out.update(await listing2(mgr, can, lv))
     return out
 
 
@@ -128,8 +130,12 @@ async def api(mgr, can: set, cmd: str, msg: dict) -> dict:
     sec, f, v, data = msg.get("key") or "", msg.get("field") or "", msg.get("value"), msg.get("data") or {}
     if cmd == "m_list":
         return await listing(mgr, can, msg.get("value") if isinstance(msg.get("value"), str) else None)
-    if sec not in SECTIONS:
+    if sec not in SECTIONS or sec == "users":
         raise ValueError("Unknown section.")
+    if (r2 := await api2(mgr, can, cmd, sec, msg)) is not None:
+        if "file" in r2 or "contents" in r2:
+            return r2
+        return {**await listing(mgr, can), "note": r2.get("note", ""), "reload": r2.get("reload", False)}
     note, reload = "", False
     o = mgr.entry.options
     if cmd == "m_set":
@@ -277,3 +283,242 @@ async def api(mgr, can: set, cmd: str, msg: dict) -> dict:
             raise ValueError("Unknown action.")
         return {**await listing(mgr, can), "note": note, "reload": reload}
     raise ValueError(f"Unknown command {cmd}")
+
+
+# ---------------- 0.9.14: Logins & Kiosk Mode, Dashboard, Backup, Activity, About ----------------
+SECTIONS2 = ("logins", "dashboard", "backup", "activity", "about")
+DASH_SHOWN = ("sidebar", "calendars", "alarm", "photos", "screens", "remove_screensaver", "remove_tablet",
+              "online_calendars", "devices", "device_schedules")
+KIOSK = ("kiosk_mode", "kiosk_enabled", "manager_sidebar")
+ACTIVITY_MAX = 300
+
+
+def log(mgr, who: str, what: str) -> None:
+    """Activity: who changed what in the Studio, newest first (kept with the settings, the last 300)."""
+    from homeassistant.util import dt as dt_util  # noqa: PLC0415
+    if not hasattr(mgr, "activity_log"):
+        mgr.activity_log = []
+    mgr.activity_log.insert(0, {"at": dt_util.utcnow().isoformat(), "by": who or "Someone", "what": what})
+    del mgr.activity_log[ACTIVITY_MAX:]
+    mgr._save()
+
+
+async def listing2(mgr, can: set, lv: dict) -> dict:
+    from .const import DASH_SWITCHES, VERSION  # noqa: PLC0415
+    out: dict = {}
+    if lv["logins"].get("view"):
+        logins = []
+        for role, (name, uname) in accounts.ROLES.items():
+            u = await accounts.async_user(mgr, role)
+            logins.append({"role": role, "name": name, "username": uname, "ready": bool(u),
+                           "active": bool(u and u.is_active), "local_only": bool(u and u.local_only)})
+        out["logins"] = {"logins": logins, "local_only": bool(mgr.install.get("accounts_local_only", True)),
+                         "kiosk": {k: bool(mgr.dash.get(k)) for k in KIOSK}, "kiosk_installed": bool(mgr.kiosk_installed)}
+    if lv["dashboard"].get("view"):
+        names = {f: n for f, n, _i in DASH_SWITCHES}
+        out["dashboard"] = {"switches": [{"id": f, "name": names[f], "on": bool(mgr.dash.get(f))} for f in DASH_SHOWN]}
+    if lv["backup"].get("view"):
+        out["backup"] = {"screensavers": [{"id": k, "name": mgr.screen_label(k)} for k in mgr.screen_keys()],
+                         "templates": [{"id": k, "name": t["name"]} for k, t in sorted(mgr.templates.items(),
+                                                                                    key=lambda x: x[1]["name"].lower())],
+                         "schedules": [{"id": k, "name": v["name"]} for k, v in mgr.schedules.items()]}
+    if lv["activity"].get("view"):
+        out["activity"] = {"log": list(getattr(mgr, "activity_log", []))[:ACTIVITY_MAX]}
+    if lv["about"].get("view"):
+        out["about"] = {"version": VERSION, "entry_id": mgr.entry.entry_id, "screensavers": len(mgr.screen_keys()),
+                        "tablets": len(mgr.tablets), "templates": len(mgr.templates), "schedules": len(mgr.schedules),
+                        "access": mgr.access, "releases": "https://github.com/Unimatrix720/ha_local_screensaver/releases"}
+    return out
+
+
+async def api2(mgr, can: set, cmd: str, sec: str, msg: dict) -> dict | None:
+    """The 0.9.14 sections; None when it isn't one of them."""
+    if sec not in SECTIONS2:
+        return None
+    f, v, data, act = msg.get("field") or "", msg.get("value"), msg.get("data") or {}, msg.get("value")
+    note = ""
+    if sec == "logins":
+        role = str(data.get("role") or "")
+        if cmd == "m_set":
+            _need(can, "logins.save")
+            if f == "local_only":
+                await accounts.async_set_local_only(mgr, bool(v))
+            elif f in KIOSK:
+                mgr.dash[f] = bool(v)
+                mgr._save()
+                if f == "kiosk_mode":
+                    await accounts.async_check_kiosk(mgr)
+                accounts.async_changed(mgr)
+                mgr._notify_all()
+            elif f == "password":
+                if role not in accounts.ROLES:
+                    raise ValueError("Pick a login.")
+                if err := accounts.check_password(data.get("password"), data.get("again")):
+                    raise ValueError(f"Passwords need at least {accounts.MIN_PASSWORD} characters."
+                                     if err == "password_short" else "The two passwords don't match.")
+                try:
+                    await accounts.async_set_password(mgr, role, data["password"], bool(data.get("sign_out", True)))
+                except accounts.AccountError as err:
+                    raise ValueError(str(err)) from None
+                note = f"{accounts.ROLES[role][0]}'s password changed."
+            else:
+                raise ValueError("Unknown setting.")
+        elif cmd == "m_act" and act == "create":
+            _need(can, "logins.new")
+            if role not in accounts.ROLES:
+                raise ValueError("Pick a login.")
+            if err := accounts.check_password(data.get("password"), data.get("again")):
+                raise ValueError(f"Passwords need at least {accounts.MIN_PASSWORD} characters."
+                                 if err == "password_short" else "The two passwords don't match.")
+            try:
+                await accounts.async_create(mgr, role, data["password"], bool(mgr.install.get("accounts_local_only", True)))
+            except accounts.AccountError as err:
+                raise ValueError(str(err)) from None
+            note = f"{accounts.ROLES[role][0]} is set up (username {accounts.ROLES[role][1]})."
+        elif cmd == "m_act" and act == "remove":
+            _need(can, "logins.delete")
+            if role not in accounts.ROLES:
+                raise ValueError("Pick a login.")
+            await accounts.async_remove(mgr, role)
+            note = f"{accounts.ROLES[role][0]} was deleted (and signed out everywhere)."
+        else:
+            raise ValueError("Unknown action.")
+    elif sec == "dashboard":
+        _need(can, "dashboard.save")
+        if cmd != "m_set" or f not in DASH_SHOWN:
+            raise ValueError("Unknown setting.")
+        mgr.dash[f] = bool(v)
+        mgr._save()
+        if f == "sidebar":
+            from . import dashboard  # noqa: PLC0415
+            dashboard.async_apply(mgr.hass, mgr)
+        accounts.async_changed(mgr)
+        mgr._notify_all()
+    elif sec == "backup":
+        if cmd == "m_act" and act == "export":
+            _need(can, "backup.save")
+            return {"file": await _backup_file(mgr, data)}
+        if cmd == "m_act" and act in ("peek", "import"):
+            _need(can, "backup.new")
+            return await _backup_import(mgr, can, data, act == "import")
+        raise ValueError("Unknown action.")
+    else:
+        raise ValueError("Nothing to change here.")
+    return {"note": note}
+
+
+async def _backup_file(mgr, pick: dict) -> dict:
+    """One file: the picked screensavers (with their templates and pictures), templates (with theirs), schedules
+    and Management settings. Tablets and logins stay behind (they belong to one install)."""
+    import json  # noqa: PLC0415
+    from homeassistant.util import dt as dt_util  # noqa: PLC0415
+    from .const import VERSION  # noqa: PLC0415
+    keys = [k for k in pick.get("screensavers") or [] if k in mgr.screen_keys()]
+    tids = [t for t in pick.get("templates") or [] if t in mgr.templates]
+    sids = [s for s in pick.get("schedules") or [] if s in mgr.schedules]
+    out = {"kind": "ha_local_screensaver_backup", "version": VERSION, "made": dt_util.now().isoformat(),
+           "screensavers": [await mgr.async_export_screensaver(k) for k in keys],
+           "templates": (await mgr.async_export(mgr.export_items(tids))) if tids else None,
+           "schedules": {s: mgr.schedules[s] for s in sids}}
+    if pick.get("settings"):
+        o = mgr.entry.options
+        out["settings"] = {"photo_size": mgr.photo_size, "edit_starters": bool(o.get(OPT_EDIT_STARTERS, True)),
+                           "trash_days": int(mgr.install.get("trash_keep_days", 30)),
+                           "weather": mgr.get(DEFAULT_KEY, "weather_entity") or "",
+                           "dash": {k: bool(mgr.dash.get(k)) for k in DASH_SHOWN}}
+    name = f"Screensaver backup {dt_util.now().strftime('%Y-%m-%d')}.json"
+    return {"name": name, "text": json.dumps(out, indent=1)}
+
+
+async def _backup_import(mgr, can: set, data: dict, do: bool) -> dict:
+    import json  # noqa: PLC0415
+    from . import transfer  # noqa: PLC0415
+    from .studio_library import _free_name  # noqa: PLC0415
+    try:
+        b = json.loads(data.get("text") or "")
+    except ValueError:
+        raise ValueError("That isn't a backup file.") from None
+    if not isinstance(b, dict) or b.get("kind") != "ha_local_screensaver_backup":
+        raise ValueError("That isn't a backup file (Management › Backup › Export makes one).")
+    ss = [x for x in b.get("screensavers") or [] if isinstance(x, dict)]
+    tpl = b.get("templates") or None
+    sch = {k: v for k, v in (b.get("schedules") or {}).items() if isinstance(v, dict) and v.get("steps")}
+    contents = {"screensavers": [x.get("name", "?") for x in ss],
+                "templates": [t.get("name", "?") for t in (tpl or {}).get("templates", [])],
+                "schedules": [v.get("name", k) for k, v in sch.items()], "settings": bool(b.get("settings")),
+                "version": b.get("version", "")}
+    if not do:
+        return {"contents": contents}
+    pick = data.get("pick") or {}
+    notes, reload_needed = [], False
+    want = lambda kind, n: n in (pick.get(kind) if pick.get(kind) is not None else range(10 ** 6))  # noqa: E731
+    if tpl and "templates.new" in can:
+        t_pick = [i for i in range(len(contents["templates"])) if want("templates", i)]
+        if t_pick:
+            try:
+                parsed = transfer.parse(json.dumps(tpl))
+            except transfer.TransferError as err:
+                raise ValueError(str(err)) from None
+            if "catalog.new" not in can:
+                parsed["images"] = {}
+            notes.append("Templates: " + ", ".join(await mgr.async_import(parsed, t_pick)))
+    new_screens = {}
+    if "screensavers.new" in can:
+        for i, x in enumerate(ss):
+            if not want("screensavers", i):
+                continue
+            try:
+                parsed = transfer.parse_screensaver(json.dumps(x))
+            except transfer.TransferError as err:
+                notes.append(f"{x.get('name', '?')}: {err}")
+                continue
+            if "catalog.new" not in can:
+                parsed["images"], parsed["logo"] = {}, None
+            if "templates.new" not in can:
+                parsed["template"] = None
+            name, slug = mgr.check_new_name(_free_name(mgr, parsed.get("name") or "Imported"))
+            mgr.screens[slug] = {}
+            await mgr.async_import_screensaver(parsed, slug, into_editor=False)
+            new_screens[slug] = name
+        if new_screens:
+            notes.append("Screensavers: " + ", ".join(new_screens.values()))
+    if "schedules.new" in can:
+        added = []
+        for i, (k, v) in enumerate(sch.items()):
+            if not want("schedules", i):
+                continue
+            name = str(v.get("name") or k)
+            taken = {s["name"].lower() for s in mgr.schedules.values()}
+            base, n = name, 2
+            while name.lower() in taken:
+                name, n = f"{base} ({n})", n + 1
+            sid = slugify(name) or "schedule"
+            while sid in mgr.schedules:
+                sid += "_2"
+            mgr.schedules[sid] = {"name": name, "full_mode": v.get("full_mode", "tablet"),
+                                  "steps": [dict(s) for s in v["steps"]][:24]}
+            added.append(name)
+        if added:
+            notes.append("Schedules: " + ", ".join(added))
+    st = b.get("settings") if pick.get("settings", True) else None
+    if isinstance(st, dict) and "backup.new" in can:
+        changes = {}
+        if "general.save" in can:
+            mgr.install["trash_keep_days"] = max(7, min(90, int(st.get("trash_days", 30))))
+            changes[OPT_EDIT_STARTERS] = bool(st.get("edit_starters", True))
+        if "photos.save" in can and st.get("photo_size") in PHOTO_SIZES:
+            changes[OPT_PHOTO_SIZE] = st["photo_size"]
+        if "weather.save" in can and st.get("weather") and st["weather"] in mgr.weather_choices():
+            mgr.set(DEFAULT_KEY, "weather_entity", st["weather"])
+        if "dashboard.save" in can:
+            for k, val in (st.get("dash") or {}).items():
+                if k in DASH_SHOWN:
+                    mgr.dash[k] = bool(val)
+        notes.append("Settings")
+        if changes:
+            _opts(mgr, **changes)
+    mgr._save()
+    if new_screens:
+        _opts(mgr, **{OPT_SCREENSAVERS: {**mgr.screensavers, **new_screens}})
+        reload_needed = True
+    return {"note": "Imported. " + " · ".join(notes) if notes else "Nothing was imported.", "reload": reload_needed}

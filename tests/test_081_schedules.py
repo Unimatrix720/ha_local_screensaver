@@ -156,10 +156,12 @@ async def test_081_name_box_remove_and_device_page(hass, media, hass_client_no_a
     assert attrs["removable"] is True and attrs["keep"] is True
     # Devices page: the picked device's schedule
     client = await hass_client_no_auth()
-    await _pair(hass, entry, client, "Suite 101", "default")
+    await _pair(hass, entry, client, "Suite 101", "default", fully=False)
     assert st(hass, f"select.{M}_device_schedule").state == "Not schedulable"          # no Fully matched
     mgr = entry.runtime_data                                    # pairing reloads the integration
     tid = next(iter(mgr.tablets))
+    assert mgr.tablets[tid].get("no_fully") is True     # 0.9.14: no Fully Kiosk at its address when it paired
+    mgr.tablets[tid].pop("no_fully")                    # (turned on by hand once Fully is added)
     dev = _fully(hass, addr=mgr.tablet_address(tid))
     mgr.link_fully()
     assert mgr.fully[tid]["id"] == dev.id

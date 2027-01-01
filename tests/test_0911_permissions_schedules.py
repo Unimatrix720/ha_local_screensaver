@@ -42,7 +42,7 @@ async def test_0911_permissions_and_users(hass, media, hass_admin_user, hass_rea
     for p in ("users.save", "devices.save", "templates.view"):
         await api(hass, admin, cmd="u_set", key=u.id, field=p, on=True)
     me = await api(hass, u, cmd="me")
-    assert me["boxes"] == ["templates", "devices", "users"] and "devices.setup" not in me["perms"]
+    assert me["boxes"] == ["templates", "devices", "users", "management"] and "devices.setup" not in me["perms"]
     with pytest.raises(ValueError, match="only what you have"):
         await api(hass, u, cmd="u_set", key=other.id, field="devices.setup", on=True)
     with pytest.raises(ValueError, match="isn't available"):

@@ -21,6 +21,13 @@ def media(tmp_path, hass):
     hass.config.media_dirs = {"local": str(root)}
     return root
 
+async def _classic(hass, entry):
+    """0.9.14: Configure opens on 'use the Studio'; its old menu is one step in (All settings)."""
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    assert flow["menu_options"] == ["studio", "classic"]
+    return await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "classic"})
+
+
 async def _setup(hass, options=None):
     assert await async_setup_component(hass, "http", {})
     entry = MockConfigEntry(domain=DOMAIN, data={}, options=options or {"calendars": [], "screensavers": {"kitchen": "Kitchen"}}, title="HA Local Screensaver")
@@ -155,7 +162,7 @@ async def test_photo_cache_rescan(hass, media, hass_client_no_auth):
     (media / "Wallpapers_away").rename(media / "Wallpapers")
 
     # Configure -> Photo size 1080p: copies are rebuilt smaller, old ones removed
-    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await _classic(hass, entry)
     assert "photos" in flow["menu_options"]
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "photos"})
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"photo_size": "1080p"})
@@ -231,7 +238,7 @@ async def test_calendar_weather_hiccups(hass, media, hass_client_no_auth):
 
 
 async def _configure_alarm(hass, entry, panel, icons=None):
-    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await _classic(hass, entry)
     assert "alarm" in flow["menu_options"]
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "alarm"})
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"panel": panel} if panel else {})
@@ -296,7 +303,7 @@ async def test_alarm_icon_picker(hass, media, hass_client_no_auth):
     client = await hass_client_no_auth()
 
     async def modes_form(panel):
-        flow = await hass.config_entries.options.async_init(entry.entry_id)
+        flow = await _classic(hass, entry)
         flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "alarm"})
         return await hass.config_entries.options.async_configure(flow["flow_id"], {"panel": panel})
 
@@ -315,7 +322,7 @@ async def test_alarm_icon_picker(hass, media, hass_client_no_auth):
 
     # switching panels keeps each panel's icons; other Configure steps keep everything
     await _configure_alarm(hass, entry, "alarm_control_panel.full", {"armed_night": "shield_star"})
-    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await _classic(hass, entry)
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "access"})
     await hass.config_entries.options.async_configure(flow["flow_id"], {"access": "open"})
     await hass.async_block_till_done()
@@ -327,7 +334,7 @@ async def test_alarm_icon_picker(hass, media, hass_client_no_auth):
 
 async def test_no_alarm_menu_without_panels(hass, media):
     entry = await _setup(hass)
-    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await _classic(hass, entry)
     assert "alarm" not in flow["menu_options"]
 
 
@@ -449,21 +456,21 @@ async def test_device_names_and_per_setting_following(hass, media, hass_client_n
     assert (await (await client.get("/api/ha_local_screensaver/config?tablet=kitchen")).json())["next"] == 2
     assert (await (await client.get("/api/ha_local_screensaver/config")).json())["next"] == 1
     # Configure: add / remove screensaver
-    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await _classic(hass, entry)
     assert flow["menu_options"][:7] == ["install_name", "calendars", "screensaver_calendars", "photos", "photo_library",
                                         "access", "add_screensaver"]
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "add_screensaver"})
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"name": "Breakout 1"})
     await hass.async_block_till_done()
     assert st(hass, "select.ha_screensaver_screensaver_breakout_1_card_side") is not None
-    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await _classic(hass, entry)
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "remove_screensaver"})
     await hass.config_entries.options.async_configure(flow["flow_id"], {"screensaver": "breakout_1"})
     await hass.async_block_till_done()
     devs = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
     assert all((DOMAIN, "breakout_1") not in d.identifiers for d in devs)
     # Install name changes the Default's device name
-    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await _classic(hass, entry)
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "install_name"})
     await hass.config_entries.options.async_configure(flow["flow_id"], {"install_name": ""})
     await hass.async_block_till_done()
@@ -531,7 +538,7 @@ async def test_per_screensaver_calendars(hass, media, hass_client_no_auth):
     await _call(hass, "select", "select_option", f"select.{G}_calendar_show_add", option="Family")   # added at the end
     assert mgr.calendars_for("gallery") == ["calendar.gallery", "calendar.family"]
     # a calendar added in Configure: not on the Default (it already shows some), not on Gallery
-    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await _classic(hass, entry)
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "calendars"})
     await hass.config_entries.options.async_configure(
         flow["flow_id"], {"calendars": ["calendar.family", "calendar.gallery", "calendar.lobby"]})
@@ -540,7 +547,7 @@ async def test_per_screensaver_calendars(hass, media, hass_client_no_auth):
     assert mgr.calendars_for("default") == ["calendar.family", "calendar.gallery"]
     assert "Lobby" in st(hass, f"select.{G}_calendar_show_add").attributes["options"]
     # Configure > Screensaver calendars: a multi-pick, in color order
-    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await _classic(hass, entry)
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "screensaver_calendars"})
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"screensaver": "gallery"})
     assert flow["step_id"] == "screensaver_calendars_pick"
@@ -555,7 +562,7 @@ async def test_per_screensaver_calendars(hass, media, hass_client_no_auth):
         "calendar.family", "calendar.nope"]}, blocking=True)
     assert mgr.calendars_for("gallery") == ["calendar.family"]
     # removed in Configure: it drops out everywhere
-    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await _classic(hass, entry)
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "calendars"})
     await hass.config_entries.options.async_configure(flow["flow_id"], {"calendars": ["calendar.gallery", "calendar.lobby"]})
     await hass.async_block_till_done()
@@ -570,7 +577,7 @@ async def test_add_rooms_from_calendars(hass, media):
     for cal, name in (("calendar.room_101", "Room 101"), ("calendar.room_102", "Room 102"), ("calendar.lobby", "Lobby")):
         hass.states.async_set(cal, "off", {"friendly_name": name})
     entry = await _setup(hass, {"calendars": ["calendar.lobby"], "screensavers": {"lobby": "Lobby"}})
-    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await _classic(hass, entry)
     assert "add_rooms" in flow["menu_options"] and "screensaver_calendars" in flow["menu_options"]
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "add_rooms"})
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"calendars": [
@@ -625,9 +632,9 @@ async def test_weather_picked_and_repair(hass, media):
     assert issues() == {"weather": "no_weather"}
 
 
-async def _pair(hass, entry, client, name, screensaver):
+async def _pair(hass, entry, client, name, screensaver, fully=True):
     req = await (await client.post("/api/ha_local_screensaver/pair/start")).json()
-    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await _classic(hass, entry)
     assert "pair_tablet" in flow["menu_options"]
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "pair_tablet"})
     flow = await hass.config_entries.options.async_configure(
@@ -636,6 +643,9 @@ async def _pair(hass, entry, client, name, screensaver):
     await hass.async_block_till_done()
     r = await client.get("/api/ha_local_screensaver/pair/status", params={"id": req["id"]})
     assert (await r.json())["state"] == "paired"
+    if fully:          # 0.9.14 leaves Uses Fully Kiosk off when no Fully device is at its address yet; these tests add one
+        for t in entry.runtime_data.tablets.values():
+            t.pop("no_fully", None)
     return r
 
 
@@ -651,7 +661,7 @@ async def test_pairing_tablets_pick_screensaver(hass, media, hass_client_no_auth
     # wrong code, then a name already used, keep the form filled in
     req = await (await client.post("/api/ha_local_screensaver/pair/start")).json()
     assert set(req) == {"id", "code"}
-    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await _classic(hass, entry)
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "pair_tablet"})
     assert "a screen at 127.0.0.1" in flow["description_placeholders"]["waiting"]
     bad = "000000" if req["code"] != "000000" else "111111"
@@ -684,7 +694,7 @@ async def test_pairing_tablets_pick_screensaver(hass, media, hass_client_no_auth
     assert await hass.config_entries.async_reload(entry.entry_id); await hass.async_block_till_done()
     assert (await client.get("/api/ha_local_screensaver/config")).status == 200
     # removing its screensaver: the tablet shows the Default
-    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await _classic(hass, entry)
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "remove_screensaver"})
     await hass.config_entries.options.async_configure(flow["flow_id"], {"screensaver": "lobby"})
     await hass.async_block_till_done()
@@ -699,7 +709,7 @@ async def test_pairing_tablets_pick_screensaver(hass, media, hass_client_no_auth
 
 async def test_pairing_too_many_tries(hass, media):
     entry = await _setup(hass, {"calendars": [], "screensavers": {}, "access": "pairing"})
-    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await _classic(hass, entry)
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "pair_tablet"})
     for _ in range(5):
         flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"code": "123456", "name": "X", "screensaver": "default"})
@@ -876,7 +886,7 @@ async def test_screensaver_address_sensor(hass, media):
     assert st(hass, "sensor.ha_screensaver_screensaver_gallery_1_screensaver_address").state == base + "?screensaver=gallery_1"
     assert st(hass, "sensor.ha_screensaver_screensaver_gallery_1_screensaver_address").attributes["address"] == base + "?screensaver=gallery_1"
     # Pairing mode: the same plain address everywhere
-    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await _classic(hass, entry)
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "access"})
     await hass.config_entries.options.async_configure(flow["flow_id"], {"access": "pairing"})
     await hass.async_block_till_done()
@@ -893,7 +903,7 @@ async def test_photo_library_and_folder_path(hass, media):
     opts = lambda: st(hass, "select.ha_screensaver_default_photo_folder").attributes["options"]
     assert opts() == ["Screensaver"]                         # the default library; nothing else from /media
     # Configure -> Photo library: open NAS, Pictures, Screensavers, then use it
-    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await _classic(hass, entry)
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "photo_library"})
     labels = [o["value"] for o in flow["data_schema"].schema["folder"].config["options"]]
     assert labels[:2] == ["__use__", "__up__"]               # starts in the current library
@@ -1319,7 +1329,7 @@ async def test_diagnostics_have_no_secrets(hass, media, hass_client_no_auth):
     text = str(diag)
     rec = entry.runtime_data.tablets["lobby_door"]
     assert rec["hash"] not in text and rec["cookie"] not in text
-    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.9.13"
+    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.9.14"
 
 
 # ---------------------------------------------------------------- 0.4.6 ----------------------------------------------------------------
@@ -1721,7 +1731,7 @@ async def test_templates_configure_wizard(hass, media, hass_client_no_auth):
     entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}})
     mgr = entry.runtime_data
     client = await hass_client_no_auth()
-    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await _classic(hass, entry)
     assert "templates" in flow["menu_options"]
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "templates"})
     assert flow["menu_options"] == ["template_add", "template_pick", "template_remove", "template_export",
@@ -1752,14 +1762,14 @@ async def test_templates_configure_wizard(hass, media, hass_client_no_auth):
     assert t["name"] == "Holiday Party" and t["header_file"] == "Holiday - Christmas trees.svg" and t["header_color"] == ""
     assert "Holiday Party" in st(hass, "select.ha_screensaver_screensaver_lobby_message_template").attributes["options"]
     # a second one with the same name: refused
-    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await _classic(hass, entry)
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "templates"})
     assert flow["menu_options"][:3] == ["template_add", "template_pick", "template_remove"]
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "template_add"})
     bad = await hass.config_entries.options.async_configure(flow["flow_id"], {**form, "name": "holiday party"})
     assert bad["errors"] == {"name": "template_name_taken"}
     # change it
-    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await _classic(hass, entry)
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "templates"})
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "template_pick"})
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"template": tid})
@@ -1769,7 +1779,7 @@ async def test_templates_configure_wizard(hass, media, hass_client_no_auth):
     assert mgr.templates[tid]["message_size"] == "Small" and len(mgr.templates) == 30
     # remove: a screensaver using it goes back to its own look
     await _call(hass, "select", "select_option", "select.ha_screensaver_screensaver_lobby_message_template", option="Holiday Party")
-    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await _classic(hass, entry)
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "templates"})
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "template_remove"})
     done = await hass.config_entries.options.async_configure(flow["flow_id"], {"templates": [tid]})
@@ -2010,7 +2020,7 @@ async def test_template_export_import(hass, media, hass_client_no_auth):
     assert d["loaded"] == "Client Gala (2)"
     # Configure: export all (code and a download link), then import two of them
     count = len(mgr.templates)
-    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await _classic(hass, entry)
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "templates"})
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "template_export_all"})
     assert flow["step_id"] == "template_code"
@@ -2021,7 +2031,7 @@ async def test_template_export_import(hass, media, hass_client_no_auth):
     assert r.status == 200 and len(transfer.parse(await r.text())["templates"]) == 30
     done = await hass.config_entries.options.async_configure(flow["flow_id"], {"code": code})
     assert done["type"] == "create_entry"
-    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await _classic(hass, entry)
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "templates"})
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "template_import"})
     bad = await hass.config_entries.options.async_configure(flow["flow_id"], {"code": "hello"})
@@ -2166,7 +2176,7 @@ async def test_configure_screensaver_export_import(hass, media):
     entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}})
     mgr = entry.runtime_data
     mgr.set("lobby", "card_side", "Left")
-    r = await hass.config_entries.options.async_init(entry.entry_id)
+    r = await _classic(hass, entry)
     assert "screensaver_export" in r["menu_options"] and "screensaver_import" in r["menu_options"]
     r = await hass.config_entries.options.async_configure(r["flow_id"], {"next_step_id": "screensaver_export"})
     r = await hass.config_entries.options.async_configure(r["flow_id"], {"screensaver": "lobby"})
@@ -2175,7 +2185,7 @@ async def test_configure_screensaver_export_import(hass, media):
     code = next(k.default() for k in code if str(k) == "code")
     assert code.startswith("HALS1:")
     await hass.config_entries.options.async_configure(r["flow_id"], {})
-    r = await hass.config_entries.options.async_init(entry.entry_id)
+    r = await _classic(hass, entry)
     r = await hass.config_entries.options.async_configure(r["flow_id"], {"next_step_id": "screensaver_import"})
     bad = await hass.config_entries.options.async_configure(r["flow_id"], {"code": "nope", "screensaver": "default"})
     assert bad["errors"] == {"code": "ss_import_invalid"}
@@ -2274,14 +2284,14 @@ async def test_057_dashboard_pairing(hass, media, hass_client_no_auth):
     E = "ha_screensaver_editor"
     assert hass.states.get(f"button.{E}_pair_device").state == "unavailable"     # off by default
     # turn it on in Configure > Access
-    r = await hass.config_entries.options.async_init(entry.entry_id)
+    r = await _classic(hass, entry)
     r = await hass.config_entries.options.async_configure(r["flow_id"], {"next_step_id": "access"})
     r = await hass.config_entries.options.async_configure(r["flow_id"], {"access": "pairing", "dashboard_pairing": True})
     await hass.async_block_till_done()
     mgr = entry.runtime_data
     assert mgr.dashboard_pairing and hass.states.get(f"button.{E}_pair_device") is not None
     # another Configure step keeps it
-    r = await hass.config_entries.options.async_init(entry.entry_id)
+    r = await _classic(hass, entry)
     r = await hass.config_entries.options.async_configure(r["flow_id"], {"next_step_id": "install_name"})
     r = await hass.config_entries.options.async_configure(r["flow_id"], {"install_name": ""})
     await hass.async_block_till_done()
@@ -2310,7 +2320,7 @@ async def test_057_dashboard_pairing(hass, media, hass_client_no_auth):
     r = await client.get("/api/ha_local_screensaver/pair/status", params={"id": req["id"]})
     assert (await r.json())["state"] == "paired"
     # Open mode: no dashboard pairing even with the toggle on
-    r = await hass.config_entries.options.async_init(entry.entry_id)
+    r = await _classic(hass, entry)
     r = await hass.config_entries.options.async_configure(r["flow_id"], {"next_step_id": "access"})
     await hass.config_entries.options.async_configure(r["flow_id"], {"access": "open", "dashboard_pairing": True})
     await hass.async_block_till_done()

@@ -19,22 +19,10 @@
     "step": {
       "init": {
         "title": "HA Local Screensaver",
+        "description": "Everything here is in the **Screensaver Studio** now (in the sidebar), with permissions for each part. The old settings are still here if you need them.",
         "menu_options": {
-          "install_name": "Install name",
-          "calendars": "Choose calendars",
-          "photos": "Photo size",
-          "photo_library": "Photo library",
-          "access": "Access: open or pairing",
-          "add_screensaver": "Add screensaver",
-          "remove_screensaver": "Remove screensaver",
-          "pair_tablet": "Pair a tablet",
-          "alarm": "Alarm",
-          "templates": "Message templates",
-          "screensaver_export": "Export a screensaver",
-          "screensaver_import": "Import a screensaver",
-          "screensaver_calendars": "Screensaver calendars",
-          "add_rooms": "Add rooms from calendars",
-          "users": "Users (Screensaver User and Manager logins)"
+          "studio": "Open the Screensaver Studio (sidebar)",
+          "classic": "All settings (as before)"
         }
       },
       "install_name": {
@@ -293,6 +281,26 @@
         "data": {
           "edit_starter_templates": "Edit default message templates"
         }
+      },
+      "classic": {
+        "title": "All settings (as before)",
+        "menu_options": {
+          "install_name": "Install name",
+          "calendars": "Choose calendars",
+          "photos": "Photo size",
+          "photo_library": "Photo library",
+          "access": "Access: open or pairing",
+          "add_screensaver": "Add screensaver",
+          "remove_screensaver": "Remove screensaver",
+          "pair_tablet": "Pair a tablet",
+          "alarm": "Alarm",
+          "templates": "Message templates",
+          "screensaver_export": "Export a screensaver",
+          "screensaver_import": "Import a screensaver",
+          "screensaver_calendars": "Screensaver calendars",
+          "add_rooms": "Add rooms from calendars",
+          "users": "Users (Screensaver User and Manager logins)"
+        }
       }
     },
     "error": {
@@ -315,7 +323,8 @@
       "paired": "{name} ({ip}) is paired and shows {screensaver}. Its screensaver starts within a few seconds.",
       "too_many_tries": "Too many wrong codes. Open Configure again to retry.",
       "not_ready": "HA Local Screensaver isn't running yet.",
-      "no_media": "Home Assistant has no media folder."
+      "no_media": "Home Assistant has no media folder.",
+      "use_studio": "Open **Screensaver Studio** in the Home Assistant sidebar: screensavers, templates, devices, schedules, the catalog and Management (users, calendars, photos, alarm, access, weather, logins, backup) are all there."
     }
   },
   "issues": {

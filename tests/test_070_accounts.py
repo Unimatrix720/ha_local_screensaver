@@ -4,13 +4,13 @@ import re
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 
-from tests.test_screensaver import _setup, _call, media  # noqa: F401,F811
+from tests.test_screensaver import _classic, _setup, _call, media  # noqa: F401,F811
 
 DOMAIN = "ha_local_screensaver"
 
 
 async def _users_step(hass, entry, data):
-    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await _classic(hass, entry)
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "users"})
     assert flow["step_id"] == "users"
     return await hass.config_entries.options.async_configure(flow["flow_id"], data)

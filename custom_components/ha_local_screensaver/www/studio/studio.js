@@ -55,17 +55,17 @@ class ScreensaverStudio extends HTMLElement {
     this.shell();
     try {
       const me = await this.ws({ cmd: "me" });      // 0.9.10: only the tabs this login was given
-      this.boxes = new Set(me.boxes); this.perms = new Set(me.perms || []); this.admin = me.admin;
-      if (!this.boxes.size) { this.$("#root").innerHTML = `<div class="empty">Nothing here for your login yet.</div>`; return; }
-      if (!this.boxes.has("screensavers") && !this.boxes.has("catalog")) {
-        if (this.boxes.has("templates")) { await this.setView("templates"); return; }
-        this.renderBare(); await this.setView(["devices", "schedules", "users", "management"].find(b => this.boxes.has(b))); return;
+      this.tabset = new Set(me.boxes);   /* 0.9.14: was this.boxes, which hid the boxes() method (preview clicks) */ this.perms = new Set(me.perms || []); this.admin = me.admin;
+      if (!this.tabset.size) { this.$("#root").innerHTML = `<div class="empty">Nothing here for your login yet.</div>`; return; }
+      if (!this.tabset.has("screensavers") && !this.tabset.has("catalog")) {
+        if (this.tabset.has("templates")) { await this.setView("templates"); return; }
+        this.renderBare(); await this.setView(["devices", "schedules", "management"].find(b => this.tabset.has(b))); return;
       }
       const r = await this.ws({ cmd: "start" });
       this.list = r.screensavers; this.version = r.version;
       const want = sessionStorage.getItem("hals_studio_key");
       await this.load(this.list.find(s => s.key === want) ? want : this.list[0].key);
-      if (!this.boxes.has("screensavers")) await this.setView("catalog");
+      if (!this.tabset.has("screensavers")) await this.setView("catalog");
     } catch (e) { this.fail(e); }
   }
   async load(key) {
@@ -95,7 +95,7 @@ class ScreensaverStudio extends HTMLElement {
   apply(st, fresh) {
     const keyChanged = !this.st || this.st.key !== st.key;
     this.st = st;
-    if (!this.size) this.size = st.sizes.length ? { id: "dev0", ...this.devSize(st.sizes[0]) } : { ...PRESETS[0] };
+    if (!this.size) { const g = this.devGroups()[0]; this.size = g ? { ...g } : { ...PRESETS[0] }; }
     this.render(fresh || keyChanged);
     this.refreshFrame();
   }
@@ -105,6 +105,19 @@ class ScreensaverStudio extends HTMLElement {
     } catch (e) { /* keep the old list */ }
   }
   devSize(d) { return { label: `${d.name}`, w: d.width, h: d.height, dpr: d.dpr || 1 }; }
+  /* 0.9.14: one size button per screen size (tablets with the same size share it); a size set by hand keeps its own */
+  devGroups() {
+    const m = new Map();
+    for (const d of (this.st && this.st.sizes) || []) {
+      const k = d.override ? "set:" + d.viewer : `${d.width}x${d.height}@${d.dpr || 1}`;
+      if (!m.has(k)) m.set(k, { w: d.width, h: d.height, dpr: d.dpr || 1, set: !!d.override, names: [] });
+      m.get(k).names.push(d.name);
+    }
+    return [...m.values()].sort((a, b) => b.names.length - a.names.length).map(g => ({
+      ...g, id: `dev:${g.set ? "set:" + g.names[0] : ""}${g.w}x${g.h}@${g.dpr}`,
+      label: g.set ? `${g.names[0]} (set)` : g.names.length === 1 ? g.names[0] : `${g.w} × ${g.h} · ${g.names.length} tablets`,
+      title: `${g.w} × ${g.h} px: ${g.names.join(", ")}` }));
+  }
   async heartbeat() {
     if (!this.token || document.hidden) return;
     try {
@@ -147,7 +160,9 @@ class ScreensaverStudio extends HTMLElement {
     if (this.ro && this._obs !== stage) { this.ro.observe(stage); this._obs = stage; }   // the starter bar changes the room left
     // 0.9.7: the room the size buttons, the hint, the gaps and the frame take (was a guess of 70 px, too small)
     const sz = this.$("#sizes"), hint = this.$("#stage > .hint");
-    const used = 24 + (sz ? sz.offsetHeight + 24 : 0) + (hint && hint.offsetParent ? hint.offsetHeight + 12 : 0) + 26;
+    const cb = this.$("#cbar");                       // 0.9.14: the picker / Save bar is in the content area now
+    const used = 24 + (sz ? sz.offsetHeight + 24 : 0) + (hint && hint.offsetParent ? hint.offsetHeight + 12 : 0) + 26
+      + (cb && cb.offsetParent ? cb.offsetHeight + 12 : 0);
     const aw = stage.clientWidth - (narrow ? 20 : 60);
     const ah = !narrow ? stage.clientHeight - used : lay === "phone" ? vh * (short ? 0.3 : 0.4) : vh * (short ? 0.5 : 0.42);
     const k = Math.min(aw / cw, ah / ch, 1.5);
@@ -302,21 +317,21 @@ class ScreensaverStudio extends HTMLElement {
         <ha-menu-button></ha-menu-button>
         <h1>Screensaver Studio <span class="beta">beta</span></h1>
         ${this.navHtml()}
-        <span class="grow"></span>
-        ${st.kind === "template" ? `<span class="pickrow2">${this.pkBtn("tpick", st.is_new ? "New template (not saved)" : st.name, "Template")}
-        <button id="tbrowse" title="Browse templates">▦<span class="wtxt"> Browse</span></button><button id="tnew" title="New template">+<span class="wtxt"> New</span></button></span>
-        <span class="acts"><span id="unsaved"></span>
-        <button id="show">Show<span class="wtxt"> on a screen</span></button><button id="discard">Discard</button><button id="saveas">Save as<span class="wtxt"> new</span>…</button><button id="save" class="primary">Save</button>
-        <span class="more"><button id="tmore" aria-label="More">⋯</button><span id="tmenu" hidden><button id="treset">Reset to original</button><button id="trename">Rename…</button><button id="texp">Export</button><button id="texpall">Export all</button><button id="tdelete" class="danger">Delete…</button></span></span></span>`
-        : `<span class="pickrow2">${this.pkBtn("pick", st.name, "Screensaver")}${this.can("screensavers.new") ? `<button id="snew" title="New screensaver">+<span class="wtxt"> New</span></button>` : ""}
-          <span class="more"><button id="smore" aria-label="More">⋯</button><span id="smenu" class="menu" hidden><button id="sren">Rename…</button><button id="sexp">Export</button><button id="sdel" class="danger">Delete…</button></span></span></span>
-        <span class="acts"><span id="unsaved"></span>
-        <button id="show">Show<span class="wtxt"> on a screen</span></button><button id="discard">Discard</button><button id="save" class="primary">Save</button></span>`}
       </header>
       <div id="lock"></div>
       <div id="body">
         <aside id="left"></aside>
         <main id="stage">
+          <div class="cbar" id="cbar">        ${st.kind === "template" ? `<span class="pickrow2">${this.pkBtn("tpick", st.is_new ? "New template (not saved)" : st.name, "Template")}
+        <button id="tbrowse" title="Browse templates">▦<span class="wtxt"> Browse</span></button><button id="tnew" title="New template">+<span class="wtxt"> New</span></button></span>
+        <span class="grow"></span><span class="acts"><span id="unsaved"></span>
+        <button id="show">Show<span class="wtxt"> on a screen</span></button><button id="discard">Discard</button><button id="saveas">Save as<span class="wtxt"> new</span>…</button><button id="save" class="primary">Save</button>
+        <span class="more"><button id="tmore" aria-label="More">⋯</button><span id="tmenu" hidden><button id="treset">Reset to original</button><button id="trename">Rename…</button><button id="texp">Export</button><button id="texpall">Export all</button><button id="tdelete" class="danger">Delete…</button></span></span></span>`
+        : `<span class="pickrow2">${this.pkBtn("pick", st.name, "Screensaver")}${this.can("screensavers.new") ? `<button id="snew" title="New screensaver">+<span class="wtxt"> New</span></button>` : ""}
+          <span class="more"><button id="smore" aria-label="More">⋯</button><span id="smenu" class="menu" hidden><button id="sren">Rename…</button><button id="sexp">Export</button><button id="sdel" class="danger">Delete…</button></span></span></span>
+        <span class="grow"></span><span class="acts"><span id="unsaved"></span>
+        <button id="show">Show<span class="wtxt"> on a screen</span></button><button id="discard">Discard</button><button id="save" class="primary">Save</button></span>`}
+</div>
           <div id="sizes"></div>
           <div id="device"><iframe id="frame" title="Screensaver"></iframe><div id="overlay"></div></div>
           <div id="mstep" hidden><button id="mprev" aria-label="Previous message">‹</button><span id="mpos"></span><button id="mnext" aria-label="Next message">›</button></div>
@@ -543,13 +558,12 @@ class ScreensaverStudio extends HTMLElement {
     else this.fit();
   }
   navHtml() {
-    const B = this.boxes || new Set(), t = [];
+    const B = this.tabset || new Set(), t = [];
     if (B.has("screensavers")) t.push(`<b data-view="edit">Screensavers</b>`);
     if (B.has("templates")) t.push(`<b data-view="templates">Templates</b>`);
     if (B.has("devices")) t.push(`<b data-view="devices">Devices</b>`);
     if (B.has("schedules")) t.push(`<b data-view="schedules">Schedules</b>`);
     if (B.has("catalog")) t.push(`<b data-view="catalog">Catalog</b>`);
-    if (B.has("users")) t.push(`<b data-view="users">Users</b>`);
     if (B.has("management")) t.push(`<b data-view="management">Management</b>`);
     return `<nav>${t.join("")}</nav>`;
   }
@@ -735,16 +749,25 @@ class ScreensaverStudio extends HTMLElement {
       (list.length ? order.filter(g => groups.has(g)).map(g => (g ? `<h3>${esc(g)}</h3>` : "") + groups.get(g).map(row).join("")).join("")
         : `<p class="small">${D.devices.length ? "No tablets match." : "No tablets paired yet."}</p>`);
     box.querySelectorAll("[data-dev]").forEach(b => b.onclick = () => { this.dsel = b.dataset.dev; this.renderDevices(); });
+    // 0.9.14: the 10 s refresh kept wiping a typed name. Typed names are kept per request, and the box isn't
+    // redrawn while you're in it or when nothing about the requests changed.
+    const rqKey = JSON.stringify((D.requests || []).map(r => [r.id, r.fully])) + D.pairing;
+    if (rq && (rq.contains(this.shadowRoot.activeElement) || (rq.dataset.k === rqKey && rq.children.length))) return;
+    if (rq) rq.dataset.k = rqKey;
+    this.rqn = this.rqn || {};
     if (rq) rq.innerHTML = D.requests ? ((D.requests || []).map(r => `<div class="dreq">New tablet wants to pair · <b>code ${esc(r.code)}</b><div class="small">${esc(r.ip)} · ${esc(r.ago)}</div>
-        <input data-rn="${esc(r.id)}" placeholder="Tablet name" aria-label="Tablet name"><button class="pkbtn" data-rs="${esc(r.id)}" data-v="${esc(this.rqs && this.rqs[r.id] || D.screensavers[0].key)}"><span>${esc((D.screensavers.find(x => x.key === (this.rqs && this.rqs[r.id])) || D.screensavers[0]).name)}</span><i aria-hidden="true">▾</i></button>
+        <div class="small">${r.fully ? `Fully Kiosk: <b>${esc(r.fully)}</b>` : `No Fully Kiosk at ${esc(r.ip)}`}</div>
+        <input data-rn="${esc(r.id)}" placeholder="Tablet name" aria-label="Tablet name" value="${esc(this.rqn[r.id] || "")}"><button class="pkbtn" data-rs="${esc(r.id)}" data-v="${esc(this.rqs && this.rqs[r.id] || D.screensavers[0].key)}"><span>${esc((D.screensavers.find(x => x.key === (this.rqs && this.rqs[r.id])) || D.screensavers[0]).name)}</span><i aria-hidden="true">▾</i></button>
         <div class="btns"><button class="primary" data-ra="${esc(r.id)}">Approve</button><button data-rd="${esc(r.id)}">Deny</button></div></div>`).join("") ||
         (D.pairing ? `<p class="small">To pair a tablet, open the screensaver page on it: its code shows up here to approve.</p>` : "")) : "";
     if (rq) {
-      rq.querySelectorAll("[data-ra]").forEach(b => b.onclick = () => { const id = b.dataset.ra;
-        this.dcall({ cmd: "d_act", value: "approve", key: id, name: rq.querySelector(`[data-rn="${id}"]`).value, field: rq.querySelector(`[data-rs="${id}"]`).dataset.v }); });
+      rq.querySelectorAll("[data-rn]").forEach(i => i.oninput = () => { this.rqn[i.dataset.rn] = i.value; });
+      rq.querySelectorAll("[data-ra]").forEach(b => b.onclick = async () => { const id = b.dataset.ra;
+        const r = await this.dcall({ cmd: "d_act", value: "approve", key: id, name: rq.querySelector(`[data-rn="${id}"]`).value, field: rq.querySelector(`[data-rs="${id}"]`).dataset.v });
+        if (r) { delete this.rqn[id]; if (this.rqs) delete this.rqs[id]; } });
       rq.querySelectorAll("[data-rs]").forEach(b => b.onclick = () => this.pick({ title: "Screensaver", cur: b.dataset.v,
         items: D.screensavers.map(x => ({ id: x.key, name: x.name })), onPick: k => { (this.rqs = this.rqs || {})[b.dataset.rs] = k; b.dataset.v = k; b.querySelector("span").textContent = D.screensavers.find(x => x.key === k).name; } }));
-      rq.querySelectorAll("[data-rd]").forEach(b => b.onclick = () => this.dcall({ cmd: "d_act", value: "deny", key: b.dataset.rd }));
+      rq.querySelectorAll("[data-rd]").forEach(b => b.onclick = () => { delete this.rqn[b.dataset.rd]; this.dcall({ cmd: "d_act", value: "deny", key: b.dataset.rd }); });
     }
   }
   async renderDevMain() {
@@ -832,8 +855,8 @@ class ScreensaverStudio extends HTMLElement {
     this.renderUsers();
   }
   async ucall(m) {
-    try { const r = await this.dws(m); this.users = r; if (r.made) { this.usel = r.made; this.udetail = true; } this.renderUsers(); return r; }
-    catch (e) { this.say(e.message || String(e)); this.renderUsers(); return null; }
+    try { const r = await this.dws(m); this.users = r; if (r.made) this.usel = r.made; this.renderManage(); return r; }
+    catch (e) { this.say(e.message || String(e)); this.renderManage(); return null; }
   }
   renderUsers() {
     const p = this.$("#userpane"), U = this.users; if (!p || !U) return;
@@ -861,9 +884,7 @@ class ScreensaverStudio extends HTMLElement {
     if (!u) { g.innerHTML = `<div class="empty">No user picked.</div>`; return; }
     const mine = new Set(U.mine), has = new Set(u.perms), fixed = u.admin || u.self || !mine.has("users.save");
     const others = U.users.filter(x => x.id !== u.id && !x.self);
-    g.innerHTML = `<button class="linkbtn back" id="uback">‹ Users</button>
-      <div class="ugh"><h2>${esc(u.name)}</h2><span class="small">${u.admin ? "Admin: always everything" : u.self ? "You can't change your own access" : `HA user${u.username ? ` · ${esc(u.username)}` : ""}${u.local_only ? " · home network only" : ""}`}</span>
-      <span class="grow"></span>${fixed || !others.length ? "" : `<button id="ucopy">Copy from another user…</button>`}</div>
+    g.innerHTML = `<h3>Permissions${u.admin ? " · admins always have everything" : ""}</h3>
       <div class="utw"><table class="ugrid"><tr><th>Area</th>${U.levels.map(l => `<th>${esc(l.label)}</th>`).join("")}</tr>
       ${U.areas.map((a, n) => `${a.group !== (U.areas[n - 1] || {}).group ? `<tr class="ugg"><td colspan="${U.levels.length + 1}">${esc(a.group)}</td></tr>` : ""}<tr><td>${esc(a.label)}</td>${U.levels.map(l => {
         if (!a.levels.includes(l.id)) return `<td class="na">—</td>`;
@@ -872,9 +893,8 @@ class ScreensaverStudio extends HTMLElement {
       }).join("")}</tr>`).join("")}</table></div>
       <p class="small ugnote">View shows the tab · Save changes what's there · New creates · Delete removes. Ticking one ticks what it needs, and unticking View unticks the rest.
       Setup (Devices): check-ins, page refresh, the Fully Kiosk link, addresses and controls.</p>`;
-    g.querySelector("#uback").onclick = () => { this.udetail = false; this.renderUsers(); };
     g.querySelectorAll("[data-p]").forEach(c => c.onchange = () => this.ucall({ cmd: "u_set", key: u.id, field: c.dataset.p, on: c.checked }));
-    const cp = g.querySelector("#ucopy"); if (cp) cp.onclick = () => this.uCopy(u, others);
+    void others;
   }
   renderUserRight() {
     const U = this.users, r = this.$("#ur"), u = U.users.find(x => x.id === this.usel); if (!r) return;
@@ -971,7 +991,7 @@ class ScreensaverStudio extends HTMLElement {
     if (x.length >= 3 && x[x.length - 1] - x[0] === x.length - 1) return `${N[x[0]]}–${N[x[x.length - 1]]}`;
     return x.map(i => N[i]).join(", ");
   }
-  sPct(v) { return `${Math.round(v / 255 * 100)}%`; }
+  sPct(v) { v = +v || 0; return v <= 0 ? "lowest" : v >= 255 ? "100%" : v / 255 * 100 < 1 ? "under 1%" : `${Math.round(v / 255 * 100)}%`; }   // 0.9.14: a hint, never 0% above 0
   sMin(s, d) {
     if (s.at === "time") { const [h, m] = s.time.split(":").map(Number); return h * 60 + m; }
     return Math.max(0, Math.min(1439, (s.at === "sunrise" ? d.sunrise : d.sunset) + (+s.offset || 0)));
@@ -1001,7 +1021,7 @@ class ScreensaverStudio extends HTMLElement {
         : `<label class="f2">Name<input id="s_name" value="${esc(d.name)}"></label>
       <div class="f2">Screen brightness<div class="seg" style="margin-top:4px"><button data-fm="tablet" class="${d.full_mode === "tablet" ? "on" : ""}">Leave to the tablet</button><button data-fm="set" class="${d.full_mode === "set" ? "on" : ""}">Set by the schedule</button></div></div>`}
       <h3>Steps</h3>${[...order, ...rest].map(i => { const s = d.steps[i], off = !order.includes(i);
-        return `<button class="stp ${i === this.sstep ? "on" : ""} ${off ? "off" : ""}" data-st="${i}"><b>${esc(this.sLabel(s))}</b><small>${esc(this.sDays(s.days))}<br>${this.sPct(s.saver)}${d.full_mode === "set" ? ` · ${this.sPct(s.full)}` : ""}</small></button>`; }).join("")}
+        return `<button class="stp ${i === this.sstep ? "on" : ""} ${off ? "off" : ""}" data-st="${i}"><b>${esc(this.sLabel(s))}</b><small>${esc(this.sDays(s.days))}<br>${s.saver}${d.full_mode === "set" ? ` · ${s.full}` : ""}</small></button>`; }).join("")}
       ${ro ? "" : `<button class="wide" id="s_add" ${d.steps.length >= 24 ? "disabled" : ""}>+ Add a step</button>`}
       ${C.delete ? `<h3>All schedules</h3><label class="tg2"><span>Keep levels in step</span><input type="checkbox" id="s_keep" ${R.keep ? "checked" : ""}></label>
         <div class="f2">Schedule for new devices${this.pkBtn("s_newd", (R.schedules.find(x => x.id === R.new_schedule) || { name: "None" }).name, "Schedule for new devices")}</div>
@@ -1029,7 +1049,7 @@ class ScreensaverStudio extends HTMLElement {
     const N = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], k = this.sday || 0, day = S.days[k];
     const plan = this.sPlan(k), W = 1440;
     const seg = (f, i) => { const v = d.steps[plan[i].i][f], a = plan[i].at, b = i + 1 < plan.length ? plan[i + 1].at : W;
-      return `<div class="sg ${plan[i].i === this.sstep ? "on" : ""}" data-st="${plan[i].i}" style="left:${a / W * 100}%;width:${(b - a) / W * 100}%;background:rgba(255,200,80,${(0.14 + v / 255 * 0.8).toFixed(3)});color:${v > 150 ? "#222" : "#ddd"}" title="${esc(this.sLabel(d.steps[plan[i].i]))} · ${this.sPct(v)}">${b - a >= 75 ? this.sPct(v) : ""}</div>`; };
+      return `<div class="sg ${plan[i].i === this.sstep ? "on" : ""}" data-st="${plan[i].i}" style="left:${a / W * 100}%;width:${(b - a) / W * 100}%;background:rgba(255,200,80,${(0.14 + v / 255 * 0.8).toFixed(3)});color:${v > 150 ? "#222" : "#ddd"}" title="${esc(this.sLabel(d.steps[plan[i].i]))} · ${v} (${this.sPct(v)})">${b - a >= 75 ? v : ""}</div>`; };
     const lane = f => plan.map((_, i) => seg(f, i)).join("");
     const counts = {}; S.devices.forEach(x => { counts[x.status] = (counts[x.status] || 0) + 1; });
     const bad = S.devices.filter(x => x.status === "didn't stick" || x.status === "offline");
@@ -1080,8 +1100,8 @@ class ScreensaverStudio extends HTMLElement {
         : `<label class="f2">Minutes before (−) or after (+)<input type="number" id="s_off" min="-240" max="240" step="5" value="${+s.offset || 0}" ${dis}></label>`}
       <h3>Days</h3><div class="sdc">${D.map((x, i) => `<button data-dy="${i}" class="${s.days.includes(i) ? "on" : ""}" ${dis} aria-label="${["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][i]}">${x}</button>`).join("")}</div>
       ${ro ? "" : `<div class="sdq"><button data-q="0,1,2,3,4,5,6">Every day</button><button data-q="0,1,2,3,4">Weekdays</button><button data-q="5,6">Weekends</button></div>`}
-      <h3>Levels</h3>${lvl("s_sv", "Screensaver brightness", "saver")}
-      ${d.full_mode === "set" ? lvl("s_fu", "Screen brightness", "full") : `<p class="small">Screen brightness is left to the tablet (This schedule › Screen brightness).</p>`}
+      <h3>Levels</h3>${lvl("s_sv", "Screensaver brightness (0–255)", "saver")}
+      ${d.full_mode === "set" ? lvl("s_fu", "Screen brightness (0–255)", "full") : `<p class="small">Screen brightness is left to the tablet (This schedule › Screen brightness).</p>`}
       ${ro || d.steps.length <= 1 ? "" : `<div class="btns"><button class="danger" id="s_rm">Delete step</button></div>`}`;
     if (ro) return;
     const $ = id => box.querySelector("#" + id);
@@ -1181,8 +1201,10 @@ class ScreensaverStudio extends HTMLElement {
   mact(sec, value, data) { return this.mcall({ cmd: "m_act", key: sec, value, data: data || {} }); }
   renderManage() {
     const p = this.$("#mgmtpane"), G = this.mg; if (!p || !G) return;
-    const L = { general: ["General", "install name, templates, Trash"], calendars: ["Calendars", "which ones, online, rooms"], photos: ["Photos", "size, library, folders"],
-      alarm: ["Alarm", "panel and icons"], access: ["Access & Pairing", "open or pairing, codes"], weather: ["Weather", "for every screensaver"] };
+    const L = { users: ["Users", "who can do what, logins"], general: ["General", "install name, templates, Trash"], calendars: ["Calendars", "which ones, online, rooms"], photos: ["Photos", "size, library, folders"],
+      alarm: ["Alarm", "panel and icons"], access: ["Access & Pairing", "open or pairing, codes"], weather: ["Weather", "for every screensaver"],
+      logins: ["Logins & Kiosk Mode", "Screensaver User and Manager"], dashboard: ["Dashboard", "what the old dashboard shows"],
+      backup: ["Backup", "export and import"], activity: ["Activity", "who changed what"], about: ["About", "version and diagnostics"] };
     if (!G.sections.includes(this.msec)) this.msec = G.sections[0];
     if (!p.querySelector(".mv")) p.innerHTML = `<div class="dv mv"><aside class="dvl" id="ml"></aside><main class="mm" id="mm"></main></div>`;
     p.querySelector(".mv").toggleAttribute("data-detail", !!this.mdetail);
@@ -1190,6 +1212,8 @@ class ScreensaverStudio extends HTMLElement {
     p.querySelectorAll("[data-ms]").forEach(b => b.onclick = () => { this.msec = b.dataset.ms; this.mdetail = true; this.renderManage(); });
     const m = p.querySelector("#mm"), sec = this.msec, C = G.can[sec] || {}, ro = !C.save, dis = ro ? "disabled" : "";
     const tg = (id, label, on, d) => `<label class="tg2"><span>${label}</span><input type="checkbox" id="${id}" ${on ? "checked" : ""} ${d || dis}></label>`;
+    m.classList.toggle("wide", sec === "users");
+    if (sec === "users") { this.renderManageUsers(m); return; }
     let h = `<button class="linkbtn back" id="mback">‹ Management</button><h2>${L[sec][0]}</h2>`;
     if (sec === "general") {
       const D = G.general;
@@ -1226,6 +1250,34 @@ class ScreensaverStudio extends HTMLElement {
         ${tg("m_sc", "Show pairing codes on the old dashboard", D.show_codes)}
         <h3>Screensaver User password</h3>${D.user_login ? `${D.password_link ? `<p class="small">Open within 5 minutes (once): <a href="${esc(D.password_link)}" target="_blank" rel="noopener">Set the password</a></p>` : ""}
           ${ro ? "" : `<button id="m_pw">Make a one-use link</button>`}` : `<p class="small">The Screensaver User login isn't set up.</p>`}`;
+    } else if (sec === "logins") {
+      const D = G.logins;
+      h += `<p class="small">Shared logins for tablets and for people who run the screens. Passwords go straight to Home Assistant.</p>
+        ${D.logins.map(l => `<div class="info lgn"><b>${esc(l.name)}</b> <small>${esc(l.username)} · ${l.ready ? (l.active ? "ready" : "turned off in Settings › People") + (l.local_only ? " · home network only" : "") : "not set up"}</small>
+          <div class="btns">${l.ready ? `${C.save ? `<button data-lpw="${l.role}">Change password…</button>` : ""}${C.delete ? `<button class="danger" data-lrm="${l.role}">Delete…</button>` : ""}`
+            : C.new ? `<button class="primary" data-lmk="${l.role}">Set up…</button>` : ""}</div></div>`).join("")}
+        ${tg("m_llo", "These logins only work from the home network", D.local_only)}
+        <h3>Kiosk Mode</h3>${D.kiosk_installed ? "" : `<p class="small">Kiosk Mode (NemesisRE/kiosk-mode, in HACS) isn't installed; these do nothing until it is.</p>`}
+        ${tg("m_k1", "Use Kiosk Mode for these logins", D.kiosk.kiosk_mode)}${tg("m_k2", "Kiosk Mode on (hides the header and sidebar)", D.kiosk.kiosk_enabled)}${tg("m_k3", "Screensaver Manager keeps the sidebar", D.kiosk.manager_sidebar)}`;
+    } else if (sec === "dashboard") {
+      h += `<p class="small">What the old Screensaver dashboard shows. The Studio replaces it over time.</p>` + G.dashboard.switches.map(x => tg("m_d_" + x.id, esc(x.name), x.on)).join("");
+    } else if (sec === "backup") {
+      const D = G.backup, ck = (k, x) => `<label class="pkd"><input type="checkbox" data-bk="${k}" value="${esc(x.id)}" checked ${C.save ? "" : "disabled"}><span class="dn">${esc(x.name)}</span></label>`;
+      h += `${C.save ? `<h3>Export</h3><p class="small">One file, to keep or to set up another install. Screensavers and templates bring their pictures. Tablets and logins stay here.</p>
+        <details open><summary>Screensavers (${D.screensavers.length})</summary>${D.screensavers.map(x => ck("screensavers", x)).join("")}</details>
+        <details><summary>Templates (${D.templates.length})</summary>${D.templates.map(x => ck("templates", x)).join("")}</details>
+        <details><summary>Schedules (${D.schedules.length})</summary>${D.schedules.map(x => ck("schedules", x)).join("")}</details>
+        <label class="pkd"><input type="checkbox" id="m_bset" checked><span class="dn">Management settings</span><small>photo size, weather, Trash, dashboard</small></label>
+        <button class="primary wide" id="m_bexp">Export</button>` : ""}
+        ${C.new ? `<h3>Import</h3><p class="small">Open a backup file, untick what you don't want, then Import. Nothing here is replaced: names that are taken get “(2)”.</p>
+        <button class="wide" id="m_bopen">Open a backup file…</button><div id="m_bpeek"></div>` : ""}`;
+    } else if (sec === "activity") {
+      const lg = G.activity.log;
+      h += `<p class="small">Changes made in the Studio, newest first (the last 300).</p>` + (lg.length ? lg.map(x => `<div class="sdl"><span class="dn">${esc(x.what)}</span><small>${esc(x.by)} · ${esc(new Date(x.at).toLocaleString())}</small></div>`).join("") : `<p class="small">Nothing yet.</p>`);
+    } else if (sec === "about") {
+      const D = G.about;
+      h += `<div class="info">HA Local Screensaver <b>${esc(D.version)}</b><br>${D.screensavers} screensavers · ${D.tablets} tablets · ${D.templates} templates · ${D.schedules} schedules · access ${esc(D.access)}</div>
+        <div class="btns"><a href="${esc(D.releases)}" target="_blank" rel="noopener"><button>What's new (releases)</button></a>${this.admin ? `<button id="m_diag">Download diagnostics</button>` : ""}</div>`;
     } else if (sec === "weather") {
       const D = G.weather, wn = (D.choices.find(x => x.id === D.default) || { name: "None" }).name;
       h += `<div class="f2">Weather for every screensaver${this.pkBtn("m_wx", wn, "Weather", ro)}</div>
@@ -1234,7 +1286,7 @@ class ScreensaverStudio extends HTMLElement {
     m.innerHTML = h;
     const $ = id => m.querySelector("#" + id);
     $("mback").onclick = () => { this.mdetail = false; this.renderManage(); };
-    if (ro) return;
+    if (ro) { this.wireManage2(m, sec, $, G, C); return; }
     if (sec === "general") {
       $("m_in").onchange = () => this.mset("general", "install_name", $("m_in").value);
       $("m_es").onchange = () => this.mset("general", "edit_starters", $("m_es").checked);
@@ -1260,6 +1312,75 @@ class ScreensaverStudio extends HTMLElement {
       $("m_wx").onclick = () => this.pick({ title: "Weather", cur: G.weather.default, items: [{ id: "", name: "None" }, ...G.weather.choices.map(x => ({ id: x.id, name: x.name, detail: x.id }))], onPick: v => this.mset("weather", "default", v) });
     }
     if (sec === "calendars" || sec === "photos") this.wireManageNew(m, sec, $);
+    this.wireManage2(m, sec, $, G, C);
+  }
+  /* 0.9.14 Users in Management, laid out like every other tab: picker bar, the grid, the login on the right */
+  async renderManageUsers(m) {
+    if (!this.users) { try { this.users = await this.dws({ cmd: "u_list" }); } catch (e) { this.say(e.message || String(e)); return; } }
+    const U = this.users, mine = new Set(U.mine);
+    if (!U.users.find(u => u.id === this.usel)) this.usel = (U.users.find(u => !u.admin && !u.self) || U.users[0] || {}).id;
+    const u = U.users.find(x => x.id === this.usel) || {}, others = U.users.filter(x => x.id !== u.id && !x.self);
+    const fixed = u.admin || u.self || !mine.has("users.save");
+    m.innerHTML = `<button class="linkbtn back" id="mback">‹ Management</button>
+      <div class="cbar ubar">${this.pkBtn("u_pk", u.name || "Users", "User")}${mine.has("users.new") ? `<button id="unew">+<span class="wtxt"> New user</span></button>` : ""}
+        ${fixed || !others.length ? "" : `<button id="ucopy">Copy from another user…</button>`}<span class="grow"></span>
+        <span class="small">${u.admin ? "admin" : u.self ? "you" : [u.made ? "made here" : "", u.username || "", u.local_only ? "home network only" : ""].filter(Boolean).join(" · ")}</span></div>
+      <div class="ucols"><div id="ug" class="ugw"></div><aside id="ur" class="urw"></aside></div>`;
+    m.querySelector("#mback").onclick = () => { this.mdetail = false; this.renderManage(); };
+    m.querySelector("#u_pk").onclick = () => this.pick({ title: "Users", cur: this.usel,
+      items: U.users.map(x => ({ id: x.id, name: x.name, detail: [x.admin ? "admin" : x.made ? "made here" : "", x.summary].filter(Boolean).join(" · ") })),
+      onPick: id => { this.usel = id; this.renderManage(); }, actions: mine.has("users.new") ? [{ label: "+ New user", onClick: () => this.uNew() }] : [] });
+    const nb = m.querySelector("#unew"); if (nb) nb.onclick = () => this.uNew();
+    const cp = m.querySelector("#ucopy"); if (cp) cp.onclick = () => this.uCopy(u, others);
+    this.renderUserGrid(); this.renderUserRight();
+  }
+  wireManage2(m, sec, $, G, C) {
+    const pwDlg = (title, go) => {
+      const box = this.$("#modal");
+      box.innerHTML = `<div class="scrim"><div class="dlg" role="dialog" aria-modal="true"><h2>${esc(title)}</h2>
+        <label class="f2">Password<input id="l_pw" type="password" autocomplete="new-password"></label><label class="f2">Again<input id="l_pw2" type="password" autocomplete="new-password"></label>
+        <div class="btns"><button id="l_no">Cancel</button><button class="primary" id="l_yes">OK</button></div></div></div>`;
+      this.$("#l_no").onclick = () => { box.innerHTML = ""; };
+      this.$("#l_yes").onclick = async () => { const p1 = this.$("#l_pw").value, p2 = this.$("#l_pw2").value; box.innerHTML = ""; await go(p1, p2); };
+    };
+    if (sec === "logins") {
+      m.querySelectorAll("[data-lmk]").forEach(b => b.onclick = () => pwDlg("Set up the login", (p1, p2) => this.mact("logins", "create", { role: b.dataset.lmk, password: p1, again: p2 })));
+      m.querySelectorAll("[data-lpw]").forEach(b => b.onclick = () => pwDlg("Change password", (p1, p2) => this.mset("logins", "password", null, { role: b.dataset.lpw, password: p1, again: p2, sign_out: true })));
+      m.querySelectorAll("[data-lrm]").forEach(b => b.onclick = () => { if (confirm("Delete this login? It's signed out everywhere, and tablets using it will need another login.")) this.mact("logins", "remove", { role: b.dataset.lrm }); });
+      if ($("m_llo")) $("m_llo").onchange = () => this.mset("logins", "local_only", $("m_llo").checked);
+      [["m_k1", "kiosk_mode"], ["m_k2", "kiosk_enabled"], ["m_k3", "manager_sidebar"]].forEach(([id, f]) => { if ($(id) && !$(id).disabled) $(id).onchange = () => this.mset("logins", f, $(id).checked); });
+    } else if (sec === "dashboard") {
+      G.dashboard.switches.forEach(x => { const e = $("m_d_" + x.id); if (e && !e.disabled) e.onchange = () => this.mset("dashboard", x.id, e.checked); });
+    } else if (sec === "backup") {
+      if ($("m_bexp")) $("m_bexp").onclick = async () => {
+        const pick = { screensavers: [], templates: [], schedules: [], settings: $("m_bset").checked };
+        m.querySelectorAll("[data-bk]:checked").forEach(c => pick[c.dataset.bk].push(c.value));
+        try { const r = await this.dws({ cmd: "m_act", key: "backup", value: "export", data: pick }); this.download(r.file.name, r.file.text); this.say(`Exported ${r.file.name}.`); }
+        catch (e) { this.say(e.message || String(e)); }
+      };
+      if ($("m_bopen")) $("m_bopen").onclick = async () => {
+        const f = await this.readFile(".json,application/json"); if (!f) return;
+        let r; try { r = await this.dws({ cmd: "m_act", key: "backup", value: "peek", data: { text: f.text } }); } catch (e) { this.say(e.message || String(e)); return; }
+        const c = r.contents, list = (k, arr) => arr.length ? `<details open><summary>${k[0].toUpperCase() + k.slice(1)} (${arr.length})</summary>${arr.map((n, i) => `<label class="pkd"><input type="checkbox" data-bi="${k}" value="${i}" checked><span class="dn">${esc(n)}</span></label>`).join("")}</details>` : "";
+        const pk = $("m_bpeek");
+        pk.innerHTML = `<div class="info">${esc(f.name)}${c.version ? ` · from version ${esc(c.version)}` : ""}</div>${list("screensavers", c.screensavers)}${list("templates", c.templates)}${list("schedules", c.schedules)}
+          ${c.settings ? `<label class="pkd"><input type="checkbox" id="m_biset" checked><span class="dn">Management settings</span></label>` : ""}<button class="primary wide" id="m_bimp">Import</button>`;
+        pk.querySelector("#m_bimp").onclick = () => {
+          const pick = { screensavers: [], templates: [], schedules: [], settings: !!(pk.querySelector("#m_biset") || {}).checked };
+          pk.querySelectorAll("[data-bi]:checked").forEach(x => pick[x.dataset.bi].push(+x.value));
+          this.mact("backup", "import", { text: f.text, pick });
+        };
+      };
+    } else if (sec === "about") {
+      if ($("m_diag")) $("m_diag").onclick = async () => {
+        try {
+          const r = await this._hass.fetchWithAuth(`/api/diagnostics/config_entry/${G.about.entry_id}`);
+          if (!r.ok) throw new Error(r.status);
+          this.download(`ha_local_screensaver diagnostics.json`, await r.text());
+        } catch (e) { this.say("Couldn't download the diagnostics."); }
+      };
+    }
+    void C;
   }
   wireManageNew(m, sec, $) {
     if (sec === "calendars") {
@@ -1278,9 +1399,9 @@ class ScreensaverStudio extends HTMLElement {
     if (!this.$("#catframe")) {
       pane.innerHTML = `<div class="using" id="using"></div><iframe id="catframe" title="Catalog"></iframe>`;
     }
-    const u = this.$("#using"); u.hidden = !!st.look_only;          // 0.9.12: the picker at the top changes which one
-    u.innerHTML = `<span>Using for:</span> <b>${esc(st.name)}</b> <span class="b own">screensaver</span>
-      <span class="small">Use buttons put the picture in ${esc(st.name)}'s draft; nothing reaches the screens until Save.${tplNote}</span>`;
+    const u = this.$("#using");                   // 0.9.14: the standard picker in the content area, like every tab
+    u.innerHTML = `${this.pkBtn("catpk", st.name, "Screensaver")}${st.look_only ? "" : `<span class="small">Use buttons put the picture in ${esc(st.name)}'s draft; nothing reaches the screens until Save.${tplNote}</span>`}`;
+    u.querySelector("#catpk").onclick = () => this.pickScreensaver();
     const f = this.$("#catframe");
     if (f.dataset.src !== src) { f.dataset.src = src; f.src = src; }
   }
@@ -1297,16 +1418,20 @@ class ScreensaverStudio extends HTMLElement {
   }
   renderSizes() {
     const st = this.st, box = this.$("#sizes");
-    const devs = st.sizes.map((d, i) => ({ id: "dev" + i, ...this.devSize(d), dev: d }));
-    const all = [...devs, ...PRESETS];
-    const chip = s => `<button class="chip ${this.size && this.size.id === s.id ? "on" : ""}" data-size="${s.id}" title="${s.w} × ${s.h} px">${esc(s.label)}${s.dev ? ` <small>${s.w}×${s.h}</small>` : ""}</button>`;
+    const groups = this.devGroups(), devs = groups.length > 4 ? groups.slice(0, 3) : groups, more = groups.slice(devs.length);
+    const all = [...groups, ...PRESETS];
+    const chip = s => `<button class="chip ${this.size && this.size.id === s.id ? "on" : ""}" data-size="${esc(s.id)}" title="${esc(s.title || `${s.w} × ${s.h} px`)}">${esc(s.label)}${s.names && s.names.length === 1 && !s.set ? ` <small>${s.w}×${s.h}</small>` : ""}</button>`;
+    const moreOn = more.some(g => this.size && this.size.id === g.id);
     const sw = st.kind === "template" ? "" : `<span class="mvsw" role="group" aria-label="View"><button data-mv="0" class="${this.mview ? "" : "on"}" aria-pressed="${!this.mview}">Screen</button><button data-mv="1" class="${this.mview ? "on" : ""}" aria-pressed="${!!this.mview}">Message</button></span>`;
-    box.innerHTML = sw + (devs.length ? `<span class="lbl">Its devices</span>${devs.map(chip).join("")}<span class="sep"></span>` : "") +
+    box.innerHTML = sw + (devs.length ? `<span class="lbl">Its devices</span>${devs.map(chip).join("")}${more.length ? `<button class="chip ${moreOn ? "on" : ""}" id="moresz">${moreOn ? esc(this.size.label) : `More sizes (${more.length})`} ▾</button>` : ""}<span class="sep"></span>` : "") +
       PRESETS.map(chip).join("") +
       `<button class="chip ${this.size && this.size.id === "custom" ? "on" : ""}" data-size="custom">Custom</button>` +
       (this.size && this.size.id === "custom" ? `<span class="custom"><input id="cw" type="number" min="200" max="8000" value="${this.custom.w}" aria-label="Width"> × <input id="ch" type="number" min="200" max="8000" value="${this.custom.h}" aria-label="Height"> px
         <label>scale <select id="cd">${[1, 1.5, 2, 2.625, 3].map(v => `<option ${v === this.custom.dpr ? "selected" : ""}>${v}</option>`).join("")}</select></label></span>` : "");
     box.querySelectorAll("[data-mv]").forEach(b => b.onclick = () => this.setMview(b.dataset.mv === "1"));
+    const mb = box.querySelector("#moresz");
+    if (mb) mb.onclick = () => this.pick({ title: "Screen sizes", cur: this.size && this.size.id, always: true,
+      items: more.map(g => ({ id: g.id, name: g.label, detail: g.title })), onPick: id => { this.size = { ...more.find(g => g.id === id) }; this.renderSizes(); this.fit(); } });
     box.querySelectorAll("[data-size]").forEach(b => b.onclick = () => {
       const id = b.dataset.size;
       this.size = id === "custom" ? { id, label: "Custom", ...this.custom } : { id, ...all.find(s => s.id === id) };
@@ -1929,6 +2054,8 @@ button.b { cursor: pointer; border: 0; font: inherit; font-size: 10px; } .rs { f
 .pick.whole { margin: 0; padding: 0; box-sizing: border-box; } .pick.whole span { top: 8px; left: 8px; }
 /* 0.9.6: phone (under 600 px) and two columns (600–1100 px); widths are the Studio's own, in CSS pixels */
 .pickrow2 { display: contents; } .acts { display: contents; }
+.cbar { align-self: stretch; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .cbar .grow { flex: 1; }
+:host([layout=phone]) .cbar, :host([layout=two]) .cbar { flex-wrap: nowrap; } :host([layout=phone]) .cbar .grow, :host([layout=two]) .cbar .grow { display: none; }
 :host([layout=phone]) #root, :host([layout=two]) #root { padding-bottom: calc(62px + env(safe-area-inset-bottom, 0px)); box-sizing: border-box; }
 :host([layout=phone]) header, :host([layout=two]) header { height: auto; padding: 6px 12px 10px; gap: 8px; }
 :host([layout=phone]) header .grow, :host([layout=two]) header .grow { display: none; }
@@ -2002,12 +2129,19 @@ button.b { cursor: pointer; border: 0; font: inherit; font-size: 10px; } .rs { f
 #catpane { flex: 1; display: flex; flex-direction: column; min-height: 0; } #catpane[hidden], #body[hidden] { display: none; }
 /* 0.9.10 Devices / Users */
 #devpane, #userpane, #schedpane, #mgmtpane { flex: 1; min-height: 0; } #devpane[hidden], #userpane[hidden], #schedpane[hidden], #mgmtpane[hidden] { display: none; }
-.mv { grid-template-columns: 300px minmax(0, 1fr); } .mm { padding: 22px 30px; overflow: auto; max-width: 760px; } .mm h2 { font-weight: 400; font-size: 24px; margin: 0 0 8px; }
+.dv.mv { grid-template-columns: 300px minmax(0, 1fr); } .mm { padding: 22px 30px; overflow: auto; max-width: 760px; }
+.mm.wide { max-width: none; padding: 0; display: flex; flex-direction: column; } .ubar { padding: 12px 22px; border-bottom: 1px solid var(--line); }
+.ucols { flex: 1; display: flex; min-height: 0; } .ugw { flex: 1; overflow: auto; padding: 16px 24px; background: #0b0b0b; min-width: 0; } .urw { width: 360px; border-left: 1px solid var(--line); padding: 18px 16px; overflow: auto; }
+.ugw h3, .urw h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--tx2); font-weight: 500; margin: 4px 0 10px; }
+:host([layout=phone]) .mm.wide .back { margin: 10px 14px 0; } :host([layout=phone]) .ubar { padding: 10px 12px; flex-wrap: wrap; } :host([layout=phone]) .ubar .grow { display: none; }
+:host([layout=phone]) .ucols, :host([layout=two]) .ucols { flex-direction: column; } :host([layout=phone]) .urw, :host([layout=two]) .urw { width: auto; border-left: 0; border-top: 1px solid var(--line); }
+:host([layout=phone]) .ugw { padding: 10px 12px; } .mm h2 { font-weight: 400; font-size: 24px; margin: 0 0 8px; }
 .mm h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--tx2); font-weight: 500; margin: 20px 0 8px; } .mm .info { margin-top: 6px; } .mm .info .dvi { margin-top: 5px; }
-.rooms { max-height: 260px; overflow: auto; margin-bottom: 8px; } .ugg td { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--tx2); padding-top: 18px !important; border-top: 0 !important; }
+.rooms { max-height: 260px; overflow: auto; margin-bottom: 8px; } .lgn { margin-bottom: 8px; } .mm details { margin: 6px 0; } .mm summary { cursor: pointer; padding: 6px 0; color: var(--tx); } .ugg td { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--tx2); padding-top: 18px !important; border-top: 0 !important; }
 :host([layout=phone]) .mv:not([data-detail]) .mm { display: none; } :host([layout=phone]) .mv[data-detail] .dvl { display: none; }
 :host([layout=phone]) .mv .back { display: block; } :host([layout=phone]) .mm { padding: 12px 14px 30px; } :host([layout=phone]) #mgmtpane, :host([layout=two]) #mgmtpane { overflow: auto; }
-:host([layout=two]) .mv { display: grid; grid-template-columns: 240px minmax(0, 1fr); }
+:host([layout=two]) .dv.mv { display: grid; grid-template-columns: 230px minmax(0, 1fr); height: 100%; }
+:host([layout=two]) .dv.mv > .dvl { overflow: auto; border-right: 1px solid var(--line); } :host([layout=two]) .mv .back { display: none; }
 :host([paneview]) .pickrow2, :host([paneview]) .acts, :host([paneview]) #lock { display: none !important; }
 :host([paneview]) #root { padding-bottom: 0 !important; }
 .dv { display: grid; grid-template-columns: 300px minmax(0, 1fr) 370px; height: 100%; min-height: 0; }

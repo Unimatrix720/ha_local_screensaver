@@ -949,7 +949,48 @@ def _err(conn, msg, err: Exception) -> None:
         conn.send_error(msg["id"], "invalid", text)
 
 
+# 0.9.14 Management › Activity: what each changing command is called there
+LOGGED = {"save": "Saved {name}", "ss_new": "Made screensaver {data[name]}", "ss_rename": "Renamed a screensaver to {data[name]}",
+          "ss_delete": "Deleted screensaver {key}", "t_import": "Imported templates", "delete": "Deleted {name}",
+          "reset_original": "Reset {name} to the original", "rename": "Renamed {name}",
+          "d_set": "Devices: changed {field} on {key}", "d_act": "Devices: {value} {key}",
+          "s_save": "Schedules: saved {key}", "s_new": "Schedules: made {data[name]}", "s_delete": "Schedules: deleted {key}",
+          "s_assign": "Schedules: moved devices to {key}", "s_send": "Schedules: sent levels for {key}",
+          "s_all": "Schedules: changed {field}", "u_set": "Users: {field} {on} for {key}", "u_copy": "Users: copied access to {key}",
+          "u_new": "Users: made login {data[name]}", "u_login": "Users: changed login {key}", "u_remove": "Users: removed {key} from the Studio",
+          "m_set": "Management › {key}: changed {field}", "m_act": "Management › {key}: {value}"}
+
+
 async def api(hass: HomeAssistant, user, msg: dict) -> dict:
+    """Every Studio command; changes are noted in Management › Activity."""
+    out = await _api(hass, user, msg)
+    cmd = msg.get("cmd", "")
+    if cmd in LOGGED and not (cmd == "m_act" and msg.get("value") in ("export", "peek")):
+        st = _studio(hass)
+        if st is not None:
+            from . import studio_manage as sm  # noqa: PLC0415
+            s = st.get(msg.get("token")) if msg.get("token") else None
+            fields = {"name": (s.tdraft.get("name") if s and s.kind == "template" else
+                               st.mgr.screen_label(s.key) if s else ""), "key": msg.get("key") or "",
+                      "field": msg.get("field") or "", "value": msg.get("value") or "",
+                      "on": "on" if msg.get("on") else "off", "data": _Safe(msg.get("data") or {})}
+            try:
+                what = LOGGED[cmd].format(**fields)
+            except (KeyError, IndexError, ValueError):
+                what = cmd
+            if cmd == "u_set" or cmd.startswith("u_"):
+                names = {u.id: u.name for u in await hass.auth.async_get_users()}
+                what = what.replace(str(fields["key"]), names.get(fields["key"], fields["key"])) if fields["key"] else what
+            sm.log(st.mgr, getattr(user, "name", "") or "", what)
+    return out
+
+
+class _Safe(dict):
+    def __missing__(self, k):
+        return ""
+
+
+async def _api(hass: HomeAssistant, user, msg: dict) -> dict:
     """Every Studio command, by name (the websocket handlers and the tests call this)."""
     st = _studio(hass)
     if st is None:

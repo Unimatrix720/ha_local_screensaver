@@ -283,6 +283,7 @@ class ScreensaverManager:
         self.starter_base: dict[str, dict] = {}      # 0.9.8: the shipped look each starter last matched (unedited = same)
         self.studio_access: dict[str, list[str]] = {}   # 0.9.11: {HA user id: ["area.level", …]}; admins always everything
         self.studio_made: list[str] = []             # 0.9.11: HA user ids made in the Studio's Users tab
+        self.activity_log: list[dict] = []           # 0.9.14: Management › Activity (newest first)
         self.identify: dict[str, tuple[str, float]] = {}  # 0.9.10: {tablet key: (name, until)} Identify on the screen
         self.starter_image_names: set[str] = set()   # the starter images that come with the integration
         self.exports: dict[str, dict] = {}           # Configure export download links: {token: {"data", "until"}}
@@ -466,6 +467,7 @@ class ScreensaverManager:
             from .studio_devices import migrate_boxes  # noqa: PLC0415
             self.studio_access = migrate_boxes(self.studio_access)
         self.studio_made = [str(x) for x in data.get("studio_made", [])]
+        self.activity_log = [x for x in data.get("activity_log", []) if isinstance(x, dict)][:300]
         if not data.get("perms_0912"):                  # 0.9.12: Catalog could upload before it had New: it keeps that
             for uid, p in self.studio_access.items():
                 if "catalog.view" in p:
@@ -1173,6 +1175,7 @@ class ScreensaverManager:
                 "starter_copied": self.starter_copied, "starter_templates": self.starter_templates,
                 "starter_base": self.starter_base, "studio_access": self.studio_access,
                 "perms_0911": True, "perms_0912": True, "studio_made": self.studio_made,
+                "activity_log": self.activity_log,
                 "samples": self.samples, "preview_cards": self.preview_cards,
                 "dash": self.dash, "online": self.online, "trash": self.trash, "accounts": self.accounts,
                 "ids": 0 if self.ids_080 else 80, "pickers_085": True, "colorbg_091": True,
@@ -1411,6 +1414,8 @@ class ScreensaverManager:
                     else DEFAULT_KEY, "cookie": cookie, "hash": hashlib.sha256(secret.encode()).hexdigest(),
                     "paired_at": dt_util.utcnow().isoformat(), "ip": req["ip"], "address": req["ip"],
                     "address_changed": dt_util.utcnow().isoformat()}
+                if not self.fully_at(req["ip"]):            # 0.9.14: no Fully Kiosk at its address: Uses Fully off
+                    self.tablets[tid]["no_fully"] = True
                 vk = tablet_key(tid)                        # 0.8.0: a new device starts with the New Devices check-in
                 self.checkin[vk] = self.new_checkin_on()
                 self.offline[vk] = self.new_checkin_minutes()
@@ -1596,6 +1601,13 @@ class ScreensaverManager:
             via, url = info.get("id"), self.remote_link(tid)
             if ours.via_device_id != via or ours.configuration_url != url:
                 dev_reg.async_update_device(ours.id, via_device_id=via, configuration_url=url)
+
+    def fully_at(self, ip: str | None) -> str | None:
+        """0.9.14: the name of the Fully Kiosk device in Home Assistant at this address, if there is one."""
+        if not ip:
+            return None
+        d = next((d for a, d, _ssl in self._fully_devices() if a == ip), None)
+        return (d.name_by_user or d.name) if d else None
 
     @callback
     def start_fully_link(self) -> None:

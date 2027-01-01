@@ -19,7 +19,7 @@ async def test_0910_access_boxes_and_users_tab(hass, media, hass_admin_user, has
     # an admin gives Devices + Users
     for b in ("devices.save", "users.save"):
         await api(hass, hass_admin_user, cmd="u_set", key=u.id, field=b, on=True)
-    assert (await api(hass, u, cmd="me"))["boxes"] == ["devices", "users"]
+    assert (await api(hass, u, cmd="me"))["boxes"] == ["devices", "users", "management"]
     with pytest.raises(ValueError, match="isn't available"):
         await api(hass, u, cmd="start")                       # no Screensavers / Catalog
     with pytest.raises(ValueError, match="isn't available"):

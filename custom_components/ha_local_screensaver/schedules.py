@@ -87,7 +87,10 @@ def load(mgr, data: dict) -> None:
     mgr.sched_keep = bool(data.get("sched_keep", True))     # 0.8.1 Keep levels in step
     if mgr.sched_new not in mgr.schedules and mgr.sched_new != NONE:
         mgr.sched_new = STANDARD if STANDARD in mgr.schedules else next(iter(mgr.schedules))
-    mgr.sched_applied = {}          # device id -> (saver, full) last written
+    # device id -> (saver, full) last written. 0.9.14: kept across reloads (pairing, a new screensaver, …), so a
+    # reload doesn't re-send every device's levels and knock the screensavers that are showing off.
+    hass = getattr(mgr, "hass", None)
+    mgr.sched_applied = hass.data.setdefault(f"{DOMAIN}_sched_applied", {}) if hass else {}
     mgr.sched_running = {}          # schedule id -> index of the step running now
     mgr.sched_pending = {}          # device id -> {"want", "at", "tries"}: sent, settling / being checked
     mgr.sched_stuck = {}            # device id -> (saver, full) wanted that didn't stick
@@ -350,7 +353,10 @@ async def async_apply(mgr, force: bool = False, only: str | None = None) -> None
             continue
         step = mgr.schedules[sid]["steps"][mgr.sched_running[sid]]
         want = (int(step.get("saver", 0)), int(step.get("full", 0)) if full_of(mgr, sid) else None)
-        if (force and only in (None, sid)) or mgr.sched_applied.get(fd.id) != want:
+        forced = force and only in (None, sid)
+        if not forced and fd.id not in mgr.sched_applied and levels(hass, fd) == want:
+            mgr.sched_applied[fd.id] = want              # 0.9.14: it already has these levels: nothing to send
+        if forced or mgr.sched_applied.get(fd.id) != want:
             await _write(hass, fd, want, mgr.sched_applied.get(fd.id))
             mgr.sched_applied[fd.id] = want
             mgr.sched_stuck.pop(fd.id, None)
@@ -414,6 +420,8 @@ def level_state(mgr, dev_id: str) -> str:
 
 async def _write(hass: HomeAssistant, fd: FullyDevice, want: tuple[int, int], had) -> None:
     saver, full = want
+    real = levels(hass, fd)                          # 0.9.14: what the tablet really has, before writing
+    prev = real[0] if real else (had[0] if had else None)
     try:
         if fd.ents.get("screensaverBrightness"):
             await hass.services.async_call("number", "set_value", {"entity_id": fd.ents["screensaverBrightness"],
@@ -428,7 +436,7 @@ async def _write(hass: HomeAssistant, fd: FullyDevice, want: tuple[int, int], ha
                 await coord.async_request_refresh()
         sw = fd.ents.get("screensaver")
         st = hass.states.get(sw) if sw else None
-        if st and st.state == "on" and (not had or had[0] != saver):
+        if st and st.state == "on" and prev is not None and prev != saver:
             # showing: turn it off once and Fully starts it again at the new level (0.8.2: no second command to
             # race Fully's delay; meanwhile the screen is at the tablet's own brightness)
             await hass.services.async_call("switch", "turn_off", {"entity_id": sw}, blocking=True)

@@ -127,6 +127,13 @@ class ScreensaverOptionsFlow(OptionsFlow):
         return self.hass.data.get(DOMAIN, {}).get("manager")
 
     async def async_step_init(self, user_input=None) -> ConfigFlowResult:
+        """0.9.14: everything is in the Screensaver Studio now; the old menu is still one step away."""
+        return self.async_show_menu(step_id="init", menu_options=["studio", "classic"])
+
+    async def async_step_studio(self, user_input=None) -> ConfigFlowResult:
+        return self.async_abort(reason="use_studio")
+
+    async def async_step_classic(self, user_input=None) -> ConfigFlowResult:
         menu = ["install_name", "calendars", "screensaver_calendars", "photos", "photo_library", "access",
                 "add_screensaver", "add_rooms", "templates", "screensaver_export", "screensaver_import", "users"]
         if self.config_entry.options.get(OPT_SCREENSAVERS):
@@ -135,7 +142,7 @@ class ScreensaverOptionsFlow(OptionsFlow):
             menu.append("pair_tablet")
         if self.hass.states.async_entity_ids("alarm_control_panel") or self.config_entry.options.get(OPT_ALARM_PANEL):
             menu.append("alarm")
-        return self.async_show_menu(step_id="init", menu_options=menu)
+        return self.async_show_menu(step_id="classic", menu_options=menu)
 
     async def async_step_users(self, user_input=None) -> ConfigFlowResult:
         """Screensaver User and Screensaver Manager logins (0.7.0). Passwords go straight to Home Assistant."""

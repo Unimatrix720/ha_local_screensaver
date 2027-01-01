@@ -2,6 +2,23 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.9.14
+- **Fixed: clicking in the preview** to pick or move things, and the highlight on the picked item (broken since 0.9.10).
+- **Fixed: pairing a tablet knocked the other tablets out of their screensaver.** Restarting the integration no longer resends brightness and no longer turns a showing screensaver off.
+- **Fixed: the name you type on a pairing request reset every few seconds.**
+- **Pairing checks for Fully Kiosk.** Each request shows "Fully Kiosk: <name>" or "No Fully Kiosk at <address>", and Uses Fully Kiosk is only ticked when one is found.
+- **Brightness shows the real 0–255 number** (with a % hint, and "lowest" for 1) in Schedules and the steps list.
+- **Same top bar everywhere.** The picker, + New, ⋯, Discard and Save sit in the bar under the tabs on Screensavers, Templates and Catalog, like Schedules. The header is just the title and tabs.
+- **One size button per screen size** in the Screensavers preview ("1920 × 1200 · 3 tablets"); more than four sizes go under "More sizes".
+- **Users moved into Management** (first item). The user picker, + New user and Copy from another user are in the bar; the permissions grid in the middle; the login on the right.
+- **New Management sections:**
+  - **Logins & Kiosk Mode:** set up the Screensaver User and Manager, home-network only, and the Kiosk Mode switches.
+  - **Dashboard:** what the old dashboard shows.
+  - **Backup:** export screensavers, templates, schedules and settings to one file, and import it (nothing is replaced; taken names get "(2)"). Tablets and logins aren't included.
+  - **Activity:** who changed what in the Studio (last 300).
+  - **About:** version, releases link, and Download diagnostics (admins).
+- **Configure points to the Studio.** The old menus are still there under "Classic settings".
+
 ## 0.9.13
 - **Management tab in the Studio**, with its own permissions per section (a Management group in the Users grid). It does what Configure does, so you don't have to go there:
   - **General** (View / Save): install name, whether the message templates that ship with the integration can be changed, and how many days Trash keeps things (7–90).
