@@ -1706,11 +1706,22 @@ class ScreensaverManager:
         n = len(photos)
         cycle, pos = divmod(slot, n)
         if self.get(key, "photo_order") == "Random":
-            folder = self.get(key, "photo_folder")
-            order = list(photos)
-            random.Random(f"{key}|{folder}|{cycle}").shuffle(order)   # the same shuffle for every screen
-            return order[pos]
+            return self._sync_round(key, photos, cycle)[pos]
         return photos[pos]
+
+    def _sync_round(self, key: str, photos: list[str], cycle: int) -> list[str]:
+        """Photo sync, Random: one shuffled round per cycle, the same on every screen. 0.9.16: a round never starts
+        with the photo that ended the one before (3 or more photos)."""
+        folder = self.get(key, "photo_folder")
+
+        def raw(c: int) -> list[str]:
+            order = list(photos)
+            random.Random(f"{key}|{folder}|{c}").shuffle(order)
+            return order
+        order = raw(cycle)
+        if len(order) >= 3 and cycle > 0 and order[0] == raw(cycle - 1)[-1]:
+            order[0], order[1] = order[1], order[0]    # the last one of a round is never moved, so this stays consistent
+        return order
 
     def sync_state(self, key: str) -> dict:
         """What every screen on this screensaver shows now and next, with HA's clock (ms) to line them up."""
@@ -2505,7 +2516,7 @@ class ScreensaverManager:
     def catalog_folder(self, folder: str | None) -> str:
         """A photo folder the Catalog may show: one of the library's, or the edited screensaver's."""
         own = self.get(EDITOR_KEY, "photo_folder")
-        return folder if folder and (folder in self.folders or folder == own) else own
+        return folder if folder and (folder in self.folders or folder in self.index or folder == own) else own
 
     async def async_remove_photo(self, folder: str, rel: str) -> None:
         """Catalog > Photos > Remove: deletes the photo from its folder (every screen using it), then rescans it."""

@@ -951,6 +951,41 @@ def _err(conn, msg, err: Exception) -> None:
 
 
 # 0.9.14 Management › Activity: what each changing command is called there
+TILE_KEYS = ("card_side", "card_width", "show_clock", "clock_over_photo", "clock_above", "clock_date", "clock_24h",
+             "clock_size", "order", "show_weather", "show_calendar", "show_message", "message_card", "card_look",
+             "controls", "controls_corner", "controls_text", "alarm", "alarm_corner", "corner_radius", "background",
+             "message_font", "content_font")
+
+
+def browse_tiles(mgr, st, user) -> list[dict]:
+    """0.9.16 Browse: what each screensaver's tablets show by default, for the Studio to draw small (no live pages):
+    its layout, a thumbnail of the first photo in its folder, its board look and its own message."""
+    count: dict = {}
+    for rec in mgr.tablets.values():
+        k = rec.get("screensaver", DEFAULT_KEY)
+        count[k] = count.get(k, 0) + 1
+    out = []
+    for k in mgr.screen_keys():
+        ps = mgr.page_settings(k)
+        look = mgr.followed(mgr.look(k))
+        tid = mgr.get(k, "message_template")
+        folder = mgr.get(k, "photo_folder") or ""
+        photos = sorted(mgr.index.get(folder, {}), key=mgr._natural) if ps["background"] == "photos" else []
+        b = ps["board"] or {}
+        h = st.holder(k) if st else None
+        out.append({
+            "key": k, "name": mgr.screen_label(k), "default": k == DEFAULT_KEY, "tablets": count.get(k, 0),
+            "editing": h.user_name if h and h.user_id != user.id else None,
+            "folder": folder, "photo": photos[0] if photos else None,
+            "template": mgr.templates[tid]["name"] if tid in mgr.templates else "",
+            "text": (mgr.get(k, "message_text") or "").strip(), "sub": (mgr.get(k, "message_content") or "").strip(),
+            "board": {x: b.get(x) for x in ("style", "color", "color2", "text_color", "content_color", "header_color",
+                                             "footer_color", "align")},
+            "header": look.get("header_file") or "", "footer": look.get("footer_file") or "",
+            **{x: ps.get(x) for x in TILE_KEYS}})
+    return out
+
+
 LOGGED = {"save": "Saved {name}", "samples_set": "Changed the sample messages", "samples_clear": "Cleared the sample messages", "ss_new": "Made screensaver {data[name]}", "ss_rename": "Renamed a screensaver to {data[name]}",
           "ss_delete": "Deleted screensaver {key}", "t_import": "Imported templates", "delete": "Deleted {name}",
           "reset_original": "Reset {name} to the original", "rename": "Renamed {name}",
@@ -1059,6 +1094,9 @@ async def _api(hass: HomeAssistant, user, msg: dict) -> dict:
                                   "editing": (h.user_name if (h := st.holder(k)) and h.user_id != user.id else None)}
                                  for k in mgr.screen_keys()],
                 "templates": mgr.template_names(), "version": VERSION}
+    if cmd == "browse":                                   # 0.9.16: Screensavers › Browse, drawn tiles
+        sd.need(mgr, user, "screensavers.view")
+        return {"tiles": browse_tiles(mgr, st, user)}
     if cmd == "tstart":
         return {"templates": sorted(({"id": k, "name": t["name"], "starter": st.protected(k), "shipped": st.starter(k)}
                                      for k, t in mgr.templates.items()), key=lambda x: x["name"].lower())}

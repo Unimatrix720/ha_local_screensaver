@@ -2,6 +2,10 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.9.16
+- **Screensavers › ▦ Browse:** every screensaver as a picture, next to the picker (like Templates). Each tile shows what its tablets show: a photo from its own folder where the photo goes (landscape or portrait, with the blurred fill), the clock, and the cards in their places and card look with sample content (three calendar events, 72° Sunny, and its own message). Message board screensavers show the board in their template's look with their own message. Under each: 📷 Photos · folder or 💬 Message board · template, the tablet count, and Default / open now / editing tags. Search, and All / Photos / Message board / On tablets. Tiles are drawn, not live pages, and load as you scroll, so 50 screensavers stay quick.
+- **Random photos go through every photo before any repeats.** Each tablet remembers its place in the shuffled round (per folder) across screensaver starts and page refreshes, so short screensaver sessions no longer keep showing the same few photos. New photos join the rest of the round, deleted ones drop out, and a new round never starts with the photo that just showed (with photo sync too).
+
 ## 0.9.15
 - **Message view: message 1 is always the one you're editing.** It shows this screensaver's own message in its own look (or "Your message" when nothing is typed), so changes show as you make them. Before, the old editor's sample messages took over the preview with their templates' looks, so edits seemed to do nothing.
 - **Samples switch** next to ‹ ›, off by default: the sample messages rotate in after message 1. The label says which one it is, e.g. "Message 2 of 3 · Sample 1 · Event - Wedding". Calendar messages are labelled the same way.

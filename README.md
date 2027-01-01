@@ -286,6 +286,7 @@ An admin-only page in Home Assistant's sidebar (**Screensaver Studio**, `/screen
 - **Management tab** (0.9.13): General, Calendars (pool, online calendars, rooms from calendars), Photos (size, library, new folder), Alarm (panel and icons), Access & Pairing, and Weather, each with its own permissions.
 - **Users, Logins & Kiosk Mode, Dashboard, Backup, Activity, About in Management** (0.9.14); Configure opens to the Studio, with the old menus under Classic settings.
 - **Sample messages in the Studio** (0.9.15): a Samples switch and ▶ Play in the Message view to test message rotation, in the preview or on a screen.
+- **Browse screensavers** (0.9.16): every screensaver as a picture, to find and open one; Random shows every photo before repeating.
 - **Message view** (0.9.8): a Screen / Message switch above the preview; the message board full size, edited like a template (click its parts), with What it says, Shows as and the template it comes from.
 - **Default message templates** (0.9.8): the templates that ship with the integration can be changed unless Configure › Message templates › Edit default message templates is off; Reset to original puts back the shipped look.
 - **Phones and tablets** (0.9.6): under ~600 px wide the preview is on top and settings slide up from the bottom; 600–1100 px shows two columns; Save is in a bar at the bottom. On a touchscreen, Card layout is tap a card, then tap where it goes.

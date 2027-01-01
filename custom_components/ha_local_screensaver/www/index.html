@@ -337,7 +337,7 @@
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.9.15";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.9.16";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const SCREEN = (P.get("screensaver") || P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
@@ -606,10 +606,10 @@ async function pollSettingsOnce() {
   applyLayout();
   if (!prev) return;
   if (prev.photo_sync !== n.photo_sync || (n.photo_sync && (prev.folder !== n.folder || prev.interval !== n.interval ||
-      prev.photo_order !== n.photo_order))) { Photos.queue = []; Photos.schedule(); return; }
-  if (prev.folder !== n.folder) { Photos.queue = []; safe(() => Photos.refreshList().then(() => Photos.show()))(); }
+      prev.photo_order !== n.photo_order))) { Photos.round = null; Photos.schedule(); return; }
+  if (prev.folder !== n.folder) { Photos.round = null; safe(() => Photos.refreshList().then(() => Photos.show()))(); }
   if (prev.interval !== n.interval) Photos.schedule();
-  if (prev.photo_order !== n.photo_order) Photos.queue = [];          // takes effect at the next photo
+  if (prev.photo_order !== n.photo_order) Photos.round = null;          // takes effect at the next photo
   if (prev.days !== n.days || (!prev.show_calendar && n.show_calendar) || prev.calendar_style !== n.calendar_style ||
       prev.screen_label !== n.screen_label) safe(loadAgenda)();
   if (prev.weather !== n.weather || prev.weather_mode !== n.weather_mode ||
@@ -1140,13 +1140,14 @@ window.addEventListener("resize", () => S && alignClock());
 
 /* ---------------- Photos ---------------- */
 const Photos = {
-  list: [], queue: [], layer: 0, current: null, timer: null,
+  list: [], layer: 0, current: null, timer: null,
   retry: null,
   async refreshList() {
     if (DEMO) { this.list = (P.get("photos") || "").split(",").filter(Boolean); return; }
     try { this.list = (await getJSON("photos")).photos || []; status.set("photos", this.list.length ? "" : "Waiting for photos"); }
     catch (e) { status.set("photos", "Can't read the photo list"); }
-    this.queue = this.queue.filter(p => this.list.includes(p));
+    this.set = new Set(this.list);
+    if (this.round) this.mixNew();                       // new photos join the rest of the round
     // Nothing to show yet (e.g. HA is still making the copies after a restart): try again in 30 s
     clearTimeout(this.retry);
     if (!this.list.length) this.retry = setTimeout(safe(() => this.refreshList()), 30000);
@@ -1163,15 +1164,40 @@ const Photos = {
       const i = sorted.findIndex(p => photoCmp(p, last) > 0);              // first one after the last shown
       return sorted[i < 0 ? 0 : i];                                          // past Z: back to A
     }
-    if (!this.queue.length) {
-      this.queue = this.list.slice();
-      for (let i = this.queue.length - 1; i > 0; i--) {             // fair shuffle (Fisher-Yates)
-        const j = Math.floor(Math.random() * (i + 1)); [this.queue[i], this.queue[j]] = [this.queue[j], this.queue[i]];
-      }
-      if (this.queue.length > 1 && this.queue[0] === this.current) this.queue.push(this.queue.shift());
-    }
-    return this.queue.shift();
+    // 0.9.16: Random goes through every photo before any repeats, and the tablet remembers its round (per folder)
+    // across screensaver starts and page reloads: Fully starts the page fresh each time the screensaver comes on
+    if (!this.round) this.restoreRound();
+    while (this.pos < this.round.length && !this.set.has(this.round[this.pos])) this.pos++;   // deleted ones drop out
+    if (this.pos >= this.round.length) this.newRound();
+    const p = this.round[this.pos++];
+    Store.set(this.rkey("pos"), String(this.pos));       // a number per photo; the round itself is saved once
+    return p;
   },
+  round: null, pos: 0, set: new Set(),
+  rkey(x) { return `hals_${x}:` + ((S && S.folder) || SCREEN || "default"); },
+  restoreRound() {
+    let r = null;
+    try { r = JSON.parse(Store.get(this.rkey("round")) || "null"); } catch (e) { r = null; }
+    this.round = Array.isArray(r) ? r : [];
+    this.pos = Math.max(0, Math.min(this.round.length, parseInt(Store.get(this.rkey("pos")) || "0", 10) || 0));
+    if (!this.set.size) this.set = new Set(this.list);
+    this.mixNew();
+  },
+  mixNew() {                                           // photos not in this round yet: somewhere in what's left of it
+    const inRound = new Set(this.round), add = this.list.filter(p => !inRound.has(p));
+    if (!add.length) return;
+    for (const p of add) { const i = this.pos + Math.floor(Math.random() * (this.round.length - this.pos + 1)); this.round.splice(i, 0, p); }
+    this.saveRound();
+  },
+  newRound() {
+    const q = this.list.slice();
+    for (let i = q.length - 1; i > 0; i--) {             // fair shuffle (Fisher-Yates)
+      const j = Math.floor(Math.random() * (i + 1)); [q[i], q[j]] = [q[j], q[i]];
+    }
+    if (q.length > 1 && q[0] === this.current) q.push(q.shift());   // never the one just shown
+    this.round = q; this.pos = 0; this.saveRound();
+  },
+  saveRound() { Store.set(this.rkey("round"), JSON.stringify(this.round)); Store.set(this.rkey("pos"), String(this.pos)); },
   key() { return "hals_last:" + ((S && S.folder) || SCREEN || "default"); },
   url(p) { return DEMO ? p : API + "photo" + q({ p }); },
   schedule() {

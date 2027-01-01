@@ -328,7 +328,7 @@ class ScreensaverStudio extends HTMLElement {
         <span class="grow"></span><span class="acts"><span id="unsaved"></span>
         <button id="show">Show<span class="wtxt"> on a screen</span></button><button id="discard">Discard</button><button id="saveas">Save as<span class="wtxt"> new</span>…</button><button id="save" class="primary">Save</button>
         <span class="more"><button id="tmore" aria-label="More">⋯</button><span id="tmenu" hidden><button id="treset">Reset to original</button><button id="trename">Rename…</button><button id="texp">Export</button><button id="texpall">Export all</button><button id="tdelete" class="danger">Delete…</button></span></span></span>`
-        : `<span class="pickrow2">${this.pkBtn("pick", st.name, "Screensaver")}${this.can("screensavers.new") ? `<button id="snew" title="New screensaver">+<span class="wtxt"> New</span></button>` : ""}
+        : `<span class="pickrow2">${this.pkBtn("pick", st.name, "Screensaver")}<button id="sbrowse" title="Browse screensavers">▦<span class="wtxt"> Browse</span></button>${this.can("screensavers.new") ? `<button id="snew" title="New screensaver">+<span class="wtxt"> New</span></button>` : ""}
           <span class="more"><button id="smore" aria-label="More">⋯</button><span id="smenu" class="menu" hidden><button id="sren">Rename…</button><button id="sexp">Export</button><button id="sdel" class="danger">Delete…</button></span></span></span>
         <span class="grow"></span><span class="acts"><span id="unsaved"></span>
         <button id="show">Show<span class="wtxt"> on a screen</span></button><button id="discard">Discard</button><button id="save" class="primary">Save</button></span>`}
@@ -436,6 +436,115 @@ class ScreensaverStudio extends HTMLElement {
     const qi = box.querySelector("#pkq");
     if (qi) { qi.oninput = () => { q = qi.value; draw(); }; if (!this.hasAttribute("touch")) qi.focus(); }
   }
+  /* ---------------- 0.9.16 Screensavers › Browse: drawn tiles (no live pages), so 50 stay quick ---------------- */
+  async browseScreensavers() {
+    let r; try { r = await this.ws({ cmd: "browse" }); } catch (e) { this.say(e.message || String(e)); return; }
+    this.fontsReady();
+    const T = r.tiles, cur = this.st.key, box = this.$("#modal");
+    const kind = t => t.background === "board" ? "board" : "photos";
+    const B = this.bz = { q: "", f: "all", sel: cur };
+    const n = { all: T.length, photos: T.filter(t => kind(t) === "photos").length, board: T.filter(t => kind(t) === "board").length, tablets: T.filter(t => t.tablets).length };
+    box.innerHTML = `<div class="scrim"><div class="pk" role="dialog" aria-modal="true" aria-label="Browse screensavers">
+      <div class="pkh"><h2>Screensavers</h2><button id="bzx">Cancel</button></div>
+      <div class="pks"><input type="search" id="bzq" placeholder="Search ${T.length} screensavers" aria-label="Search"></div>
+      <div class="pkc">${[["all", `All (${n.all})`], ["photos", `Photos (${n.photos})`], ["board", `Message board (${n.board})`], ["tablets", `On tablets (${n.tablets})`]]
+        .map(([k, l]) => `<button class="chip ${k === "all" ? "on" : ""}" data-bf="${k}">${esc(l)}</button>`).join("")}</div>
+      <div class="pkg sst" id="bzg"></div>
+      <div class="pkf"><span id="bzsel" class="small"></span><span class="grow"></span><button id="bzno">Cancel</button><button class="primary" id="bzopen">Open</button></div></div></div>`;
+    const close = () => { box.innerHTML = ""; if (this.bio) { this.bio.disconnect(); this.bio = null; } document.removeEventListener("keydown", key); };
+    const key = e => { if (e.key === "Escape") close(); };
+    document.addEventListener("keydown", key);
+    const open = async k => { close(); if (k !== cur) await this.load(k).catch(err => this.say(err.message)); };
+    const mark = () => {
+      this.$$("#bzg [data-k]").forEach(el => el.classList.toggle("sel", el.dataset.k === B.sel && B.sel !== cur));
+      const nm = k => (T.find(t => t.key === k) || {}).name || "";
+      this.$("#bzsel").innerHTML = B.sel !== cur ? `Selected: <b>${esc(nm(B.sel))}</b> · open now: ${esc(nm(cur))} · double-tap also opens it` : `Open now: <b>${esc(nm(cur))}</b>`;
+      this.$("#bzopen").disabled = B.sel === cur;
+    };
+    const draw = () => {
+      const q = B.q.trim().toLowerCase();
+      const list = T.filter(t => (!q || `${t.name} ${t.folder} ${t.template}`.toLowerCase().includes(q)) &&
+        (B.f === "all" || (B.f === "tablets" ? t.tablets > 0 : kind(t) === B.f)));
+      const g = this.$("#bzg");
+      g.innerHTML = list.length ? list.map(t => {
+        const what = kind(t) === "board" ? `💬 Message board${t.template ? " · " + t.template : ""}` : t.background === "solid" ? "🎨 Color" : `📷 Photos${t.folder ? " · " + t.folder.split("/").pop() : ""}`;
+        const tags = [t.default ? `<span class="b fol">Default</span>` : "", t.key === cur ? `<span class="b own">open now</span>` : "",
+          t.editing ? `<span class="b chg">editing: ${esc(t.editing)}</span>` : ""].join("");
+        return `<div class="tile ${t.key === cur ? "cur" : ""}" data-k="${esc(t.key)}" tabindex="0" role="button" aria-label="${esc(t.name)}">
+          <div class="st" data-tile="${esc(t.key)}"><div class="stl">loading preview…</div></div>
+          <div class="nm"><span>${esc(t.name)} ${tags}</span><small>${esc(what)} · ${t.tablets} tablet${t.tablets === 1 ? "" : "s"}${t.default ? " · every screensaver follows it" : ""}</small></div></div>`;
+      }).join("") : `<p class="small">Nothing matches “${esc(B.q)}”.</p>`;
+      g.querySelectorAll("[data-k]").forEach(el => {
+        el.onclick = () => { B.sel = el.dataset.k; mark(); };
+        el.ondblclick = () => open(el.dataset.k);
+        el.onkeydown = e => { if (e.key === "Enter") open(el.dataset.k); else if (e.key === " ") { e.preventDefault(); B.sel = el.dataset.k; mark(); } };
+      });
+      if (this.bio) this.bio.disconnect();            // draw a tile only once it scrolls into view
+      this.bio = new IntersectionObserver(es => es.forEach(e => {
+        if (!e.isIntersecting) return;
+        const t = T.find(x => x.key === e.target.dataset.tile); if (t) this.drawTile(e.target, t);
+        this.bio.unobserve(e.target);
+      }), { root: g, rootMargin: "300px 0px" });
+      g.querySelectorAll("[data-tile]").forEach(el => this.bio.observe(el));
+      mark();
+    };
+    this.$("#bzx").onclick = close; this.$("#bzno").onclick = close; this.$("#bzopen").onclick = () => open(B.sel);
+    this.$(".scrim").onclick = e => { if (e.target.classList.contains("scrim")) close(); };
+    this.$("#bzq").oninput = e => { B.q = e.target.value; draw(); };
+    this.$$("[data-bf]").forEach(b => b.onclick = () => { B.f = b.dataset.bf; this.$$("[data-bf]").forEach(x => x.classList.toggle("on", x === b)); draw(); });
+    draw();
+    const c = this.$("#bzg .tile.cur"); if (c) c.scrollIntoView({ block: "center" });
+    this.$("#bzq").focus();
+  }
+  /* one tile: the photo where it goes (or the board), the clock, the cards in their slots with sample content */
+  drawTile(el, t) {
+    const clockTxt = () => { const d = new Date(); let h = d.getHours(); const m = String(d.getMinutes()).padStart(2, "0");
+      if (t.clock_24h) return `${String(h).padStart(2, "0")}:${m}`; const ap = h < 12 ? "AM" : "PM"; h = h % 12 || 12; return `${h}:${m}<small> ${ap}</small>`; };
+    const date = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+    const clk = (cls) => `<div class="${cls}" style="--k:${t.clock_size || 1}"><div class="tm">${clockTxt()}</div>${t.clock_date ? `<div class="dt">${esc(date)}</div>` : ""}</div>`;
+    const msgT = t.text || (t.sub ? "" : "Welcome"), msgS = t.text || t.sub ? t.sub : "";
+    const fam = f => f ? `"hals-${f}", serif` : "inherit";
+    if (t.background === "board") {
+      const b = t.board || {}, img = (f, c) => f ? (f === "@logo" ? "" : this.art("image", f, c)) : "";
+      el.innerHTML = `<div class="stb" style="background:${this.bgOf(b)};text-align:${esc(b.align || "center")}">
+        ${t.show_clock ? clk("sclk over") : ""}<div class="h">${img(t.header, b.header_color)}</div>
+        ${msgT ? `<div class="ttl" style="color:${esc(b.text_color || "#fff")};font-family:${esc(fam(t.message_font))}">${esc(msgT)}</div>` : ""}
+        ${msgS ? `<div class="ct" style="color:${esc(b.content_color || b.text_color || "#fff")};font-family:${esc(fam(t.content_font == null ? t.message_font : t.content_font))}">${esc(msgS)}</div>` : ""}
+        <div class="ft">${img(t.footer, b.footer_color)}</div></div>`;
+      this.lazyMasks(el); return;
+    }
+    const o = t.order || {}, overPhoto = t.clock_over_photo;
+    const card = (k, body) => `<div class="sc ${t.card_look === "light" ? "light" : ""}">${body}</div>`;
+    const bodies = {
+      clock: () => card("clock", clk("sclk")),
+      weather: () => card("weather", `<div class="ch">Weather</div><div class="wx">☀ 72°</div><div class="cl">Sunny</div>`),
+      calendar: () => card("calendar", `<div class="ch">Calendar</div><div class="cl">9:00 AM Breakfast</div><div class="cl">12:00 PM Lunch</div><div class="cl">6:00 PM Dinner</div>`),
+      message: () => card("message", `${msgT ? `<div class="cm">${esc(msgT)}</div>` : ""}${msgS ? `<div class="cl">${esc(msgS)}</div>` : ""}`),
+      alarm: () => card("alarm", `<div class="cl">🛡 Alarm · Disarmed</div>`),
+      controls: () => card("controls", `<div class="cl">⚙ ${esc(t.controls_text || "Controls")} ›</div>`) };
+    const shown = { clock: t.show_clock && !overPhoto, weather: t.show_weather, calendar: t.show_calendar, message: t.show_message,
+      alarm: t.alarm && !t.alarm_corner, controls: t.controls && !t.controls_corner };
+    const stack = Object.keys(bodies).filter(k => shown[k] && (o[k] || 0) > 0).sort((a, b) => o[a] - o[b]);
+    if (t.show_clock && !overPhoto && !stack.length) stack.unshift("clock");
+    const cw = Math.min(60, Math.max(15, t.card_width || 32)), left = t.card_side === "left", none = !stack.length;
+    const zone = none ? "left:1.9cqw;right:1.9cqw" : left ? `left:${cw + 4.4}cqw;right:1.9cqw` : `left:1.9cqw;right:${cw + 4.4}cqw`;
+    const url = t.photo ? `/api/ha_local_screensaver/catalog_file?` + new URLSearchParams({ editor: this.st.token, kind: "photo", name: t.photo, folder: t.folder }) : "";
+    const solid = t.background === "solid";
+    const corner = (on, side, body) => on && side ? `<div class="scn ${side === "left" ? "l" : "r"}">${body}</div>` : "";
+    el.innerHTML = `<div class="stp" style="${solid ? `background:${this.bgOf(t.board)}` : ""}">
+      ${url && !solid ? `<div class="sbg" style="background-image:url('${esc(url)}')"></div>` : ""}
+      <div class="sz" style="${zone}">${url && !solid ? `<img alt="" src="${esc(url)}">` : solid ? "" : `<div class="snp">No photos yet</div>`}
+        ${t.show_clock && (overPhoto || none) ? clk("sclk over") : ""}</div>
+      ${none ? "" : `<div class="ss" style="width:${cw}cqw;${left ? "left" : "right"}:2.2cqw">${stack.map(k => bodies[k]()).join("")}</div>`}
+      ${corner(t.controls, t.controls_corner, `⚙ ${esc(t.controls_text || "Controls")} ›`)}${corner(t.alarm, t.alarm_corner, "🛡")}</div>`;
+    const im = el.querySelector(".sz img");
+    if (im) im.onload = () => {                       // fit like a tablet: contain, rounded by the photo's own corners
+      const z = im.parentElement.getBoundingClientRect(), nw = im.naturalWidth, nh = im.naturalHeight; if (!nw || !z.width) return;
+      const k = Math.min(z.width / nw, z.height / nh), w = nw * k, h = nh * k;
+      Object.assign(im.style, { width: w + "px", height: h + "px", left: (z.width - w) / 2 + "px", top: (z.height - h) / 2 + "px",
+        borderRadius: Math.round(Math.min(w, h) * (t.corner_radius || 0)) + "px", opacity: 1 });
+    };
+  }
   pickScreensaver() {
     this.pick({ title: "Screensavers", cur: this.st.key,
       items: this.list.map(x => ({ id: x.key, name: x.name, detail: [`${x.devices || 0} device${x.devices === 1 ? "" : "s"}`, x.editing ? `🔒 ${x.editing} is editing` : ""].filter(Boolean).join(" · ") })),
@@ -461,6 +570,7 @@ class ScreensaverStudio extends HTMLElement {
   }
   wireScreensaverBar() {
     const nb = this.$("#snew"); if (nb) nb.onclick = () => this.ssNew();
+    const bb = this.$("#sbrowse"); if (bb) bb.onclick = () => this.browseScreensavers();   // 0.9.16
     const mm = this.$("#smore"); if (!mm) return;
     const menu = this.$("#smenu"), hide = () => { menu.hidden = true; };
     mm.onclick = () => { menu.hidden = !menu.hidden; };
@@ -2338,6 +2448,26 @@ button.b.tpl { background: transparent; border: 1px solid #5c3b66; color: #ce93d
 .tp .ttl { font-size: 17px; font-weight: 600; } .tp .ct { font-size: 10px; opacity: .85; } .tp .ft { width: 50%; height: 12px; display: flex; justify-content: center; }
 .tp.big { height: 100%; width: 100%; gap: 18px; } .tp.big .h { height: 110px; } .tp.big .ttl { font-size: 64px; } .tp.big .ct { font-size: 26px; } .tp.big .ft { height: 46px; }
 .pkf { display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-top: 1px solid var(--line); }
+.pk:has(.sst) { width: min(1400px, 96vw); } .pkg.sst { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+.st { position: relative; aspect-ratio: 16 / 10; container-type: inline-size; overflow: hidden; background: #000; flex: none; }
+.stl { position: absolute; inset: 0; display: grid; place-items: center; color: #666; font-size: 12px; background: #151515; }
+.stp, .stb { position: absolute; inset: 0; overflow: hidden; color: #fff; font-family: Roboto, "Segoe UI", system-ui, sans-serif; }
+.sbg { position: absolute; inset: -6%; background-size: cover; background-position: center; filter: blur(10px) brightness(.45) saturate(1.2); }
+.sz { position: absolute; top: 1.9cqw; bottom: 1.9cqw; } .sz img { position: absolute; opacity: 0; filter: drop-shadow(0 .5cqw 1.5cqw rgba(0,0,0,.55)); }
+.snp { position: absolute; inset: 0; display: grid; place-items: center; color: #777; font-size: 3cqw; }
+.sclk .tm { font-size: calc(5.6cqw * var(--k)); font-weight: 300; line-height: 1; } .sclk .tm small { font-size: .36em; } .sclk .dt { font-size: calc(1.8cqw * var(--k)); color: #d6dde8; margin-top: .4cqw; }
+.sclk.over { position: absolute; top: 0; left: 1.5cqw; text-shadow: 0 1px 4px rgba(0,0,0,.8); z-index: 2; } .stb .sclk.over { top: 1.9cqw; left: 2.4cqw; text-align: left; }
+.ss { position: absolute; top: 1.9cqw; bottom: 1.9cqw; display: flex; flex-direction: column; gap: 1cqw; }
+.sc { background: rgba(14, 18, 28, .62); border: 1px solid rgba(255,255,255,.08); border-radius: 1.4cqw; padding: 1.3cqw 1.6cqw; }
+.sc.light { background: rgba(255,255,255,.82); color: #1d2430; } .sc.light .ch { color: #3d5a80; } .sc.light .sclk .dt { color: #44536a; }
+.sc .ch { font-size: 1.3cqw; letter-spacing: .12em; text-transform: uppercase; color: #9fc3e8; margin-bottom: .4cqw; }
+.sc .cl { font-size: 1.6cqw; line-height: 1.45; } .sc .cm { font-size: 2.1cqw; font-weight: 500; } .sc .wx { font-size: 3.2cqw; font-weight: 300; }
+.scn { position: absolute; bottom: 1.9cqw; background: rgba(14, 18, 28, .62); border-radius: 1.2cqw; padding: .8cqw 1.4cqw; font-size: 1.6cqw; } .scn.l { left: 2.2cqw; } .scn.r { right: 2.2cqw; }
+.stb { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.2cqw; padding: 4cqw; box-sizing: border-box; }
+.stb .h { width: 60%; height: 14cqw; display: flex; justify-content: center; } .stb .h img, .stb .ft img { max-height: 100%; max-width: 100%; } .stb .h .mask, .stb .ft .mask { width: 100%; }
+.stb .ttl { font-size: 7cqw; font-weight: 700; line-height: 1.1; } .stb .ct { font-size: 3cqw; opacity: .9; } .stb .ft { width: 40%; height: 5cqw; display: flex; justify-content: center; }
+.sst .tile .nm span { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+:host([layout=phone]) .pkg.sst { grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px; }
 .zv { position: absolute; inset: 0; background: var(--card); display: flex; flex-direction: column; z-index: 2; }
 .zbar { display: flex; align-items: center; gap: 8px; padding: 12px 16px; flex-wrap: wrap; } .zbar b { font-weight: 500; }
 .seg2 { display: flex; gap: 3px; } .seg2 button { padding: 4px 9px; font-size: 12px; }
