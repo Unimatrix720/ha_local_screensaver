@@ -27,6 +27,7 @@ from . import files, transfer
 from .manager import DataUnavailable, tablet_key
 
 NO_STORE = {"Cache-Control": "no-store, max-age=0"}
+ZIP_MAX = 64 * 1024 * 1024
 _SLUG = re.compile(r"[^a-z0-9_]")
 
 
@@ -485,6 +486,9 @@ class UploadView(_Base):
         mgr = _manager(self.hass)
         q = request.query
         kind = q.get("kind", "")
+        if _studio_session(mgr, q) is not None and not (
+                _studio_can(mgr, q, "catalog.new") and (q.get("pick") == "0" or _studio_can(mgr, q, "screensavers.save"))):
+            return web.json_response({"error": "That isn't available for your login."}, status=403, headers=NO_STORE)
         if _editor_for(mgr, q) == EDITOR_KEY:
             key = EDITOR_KEY
         elif mgr and q.get("token") and hmac.compare_digest(q.get("token", ""), mgr.draft_token):
@@ -504,6 +508,14 @@ class UploadView(_Base):
                 return web.json_response({"error": str(err)}, status=400, headers=NO_STORE)
             return web.json_response({"saved": saved, "kind": kind, "folder": mgr.catalog_folder(q.get("folder"))},
                                      headers=NO_STORE)
+        if q.get("name", "").lower().endswith(".zip"):     # 0.9.12: a .zip of pictures (Catalog export)
+            if (request.content_length or 0) > ZIP_MAX:
+                return web.json_response({"error": "That .zip is too big (up to 64 MB)."}, status=413, headers=NO_STORE)
+            try:
+                out = await files.async_unzip(mgr, "logo" if kind == "logo" else "header", await request.read())
+            except ValueError as err:
+                return web.json_response({"error": str(err)}, status=400, headers=NO_STORE)
+            return web.json_response({"zip": True, **out}, headers=NO_STORE)
         if (request.content_length or 0) > transfer.MAX_IMAGE:
             return web.json_response({"error": "That file is too big (up to 8 MB)."}, status=413, headers=NO_STORE)
         try:
@@ -524,6 +536,20 @@ def _studio_session(mgr, q):
 
 def _local_or_studio(hass, request) -> bool:
     return _local_only(hass, request) or _studio_session(_manager(hass), request.query) is not None
+
+
+def _studio_can(mgr, q, perm: str) -> bool:
+    """0.9.12: a Studio session whose login has this permission."""
+    s = _studio_session(mgr, q)
+    return s is not None and perm in s.perms
+
+
+def _manage_ok(hass, request, perm: str) -> bool:
+    """Manage catalog (one-use link session, home network) or a Studio session with the permission."""
+    mgr, q = _manager(hass), request.query
+    if mgr and _studio_session(mgr, q) is not None:
+        return _studio_can(mgr, q, perm)
+    return bool(mgr and _local_only(hass, request) and files.session_ok(mgr, q.get("manage")))
 
 
 def _editor_for(mgr, q) -> str | None:
@@ -566,6 +592,15 @@ class CatalogView(_Base):
             folder = mgr.catalog_folder(request.query.get("folder"))
             out.update(logos=list(mgr.logo_files), logo=mgr.get(key, "logo_file"), folders=list(mgr.folders),
                        folder=folder, photos=mgr.catalog_photos(folder), screensaver=mgr.screen_label(mgr.ed_key))
+        if (s := _studio_session(mgr, request.query)) is not None:     # 0.9.12: what this login may do here
+            can = {p.split(".")[1]: True for p in s.perms if p.startswith("catalog.")}
+            can["use"] = "screensavers.save" in s.perms and not s.look_only
+            out["can"] = can
+            if can.get("save") or can.get("delete"):
+                m = _manage_catalog(mgr, out.get("folder"))
+                out.update(images=m["images"], logos=m["logos"], folder_users=m["folder_users"])
+                if can.get("delete"):
+                    out.update(trash=m["trash"], keep_days=m["keep_days"])
         else:
             out["template"] = mgr.draft.get("name") or "New template"
         return web.json_response(out, headers=NO_STORE)
@@ -583,6 +618,8 @@ class CatalogFileView(_Base):
         q = request.query
         kind = q.get("kind", "")
         if mgr and "manage" in q and files.session_ok(mgr, q.get("manage")):
+            key = MANAGE_KEY
+        elif kind == "trash" and _studio_can(mgr, q, "catalog.delete"):
             key = MANAGE_KEY
         else:
             key = _editor_for(mgr, q)
@@ -666,11 +703,11 @@ class ManageDeleteView(_Base):
     name = "api:ha_local_screensaver:manage_delete"
 
     async def post(self, request: web.Request) -> web.Response:
-        if not _local_only(self.hass, request):
+        if not _local_or_studio(self.hass, request):
             return web.Response(status=404)
         mgr = _manager(self.hass)
         q = request.query
-        if not mgr or not files.session_ok(mgr, q.get("manage")):
+        if not _manage_ok(self.hass, request, "catalog.delete"):
             return web.json_response({"error": "expired"}, status=404, headers=NO_STORE)
         body = await _manage_body(request)
         try:
@@ -681,17 +718,56 @@ class ManageDeleteView(_Base):
         return web.json_response(out, headers=NO_STORE)
 
 
+class CatalogRenameView(_Base):
+    """0.9.12 Studio Catalog › Rename: ?editor=&kind=image|logo&name=<file>&to=<new name>. Catalog › Save."""
+    url = "/api/ha_local_screensaver/catalog_rename"
+    name = "api:ha_local_screensaver:catalog_rename"
+
+    async def post(self, request: web.Request) -> web.Response:
+        mgr, q = _manager(self.hass), request.query
+        if not _studio_can(mgr, q, "catalog.save"):
+            return web.json_response({"error": "That isn't available for your login."}, status=403, headers=NO_STORE)
+        try:
+            new = await mgr.async_rename_picture(q.get("kind", ""), q.get("name", ""), q.get("to", ""))
+        except ValueError as err:
+            return web.json_response({"error": str(err)}, status=400, headers=NO_STORE)
+        return web.json_response({"renamed": new}, headers=NO_STORE)
+
+
+class CatalogZipView(_Base):
+    """0.9.12 Studio Catalog › Export: ?editor=&kind=image|logo&names=<json list> → a .zip. Catalog › Save."""
+    url = "/api/ha_local_screensaver/catalog_zip"
+    name = "api:ha_local_screensaver:catalog_zip"
+
+    async def get(self, request: web.Request) -> web.Response:
+        mgr, q = _manager(self.hass), request.query
+        if not _studio_can(mgr, q, "catalog.save"):
+            return web.json_response({"error": "That isn't available for your login."}, status=403, headers=NO_STORE)
+        import json  # noqa: PLC0415
+        try:
+            names = [str(n) for n in json.loads(q.get("names", "[]"))]
+        except (ValueError, TypeError):
+            names = []
+        try:
+            blob = await files.async_zip(mgr, q.get("kind", ""), names)
+        except ValueError as err:
+            return web.json_response({"error": str(err)}, status=400, headers=NO_STORE)
+        fname = "Screensaver logos.zip" if q.get("kind") == "logo" else "Screensaver pictures.zip"
+        return web.Response(body=blob, content_type="application/zip", headers={
+            **NO_STORE, "Content-Disposition": f"attachment; filename*=UTF-8''{quote(fname)}"})
+
+
 class ManageTrashView(_Base):
     """Manage catalog > Trash: ?manage=&action=restore|purge (or ping to keep the page's session), body {"ids": [...]}."""
     url = "/api/ha_local_screensaver/manage_trash"
     name = "api:ha_local_screensaver:manage_trash"
 
     async def post(self, request: web.Request) -> web.Response:
-        if not _local_only(self.hass, request):
+        if not _local_or_studio(self.hass, request):
             return web.Response(status=404)
         mgr = _manager(self.hass)
         q = request.query
-        if not mgr or not files.session_ok(mgr, q.get("manage")):
+        if not _manage_ok(self.hass, request, "catalog.delete"):
             return web.json_response({"error": "expired"}, status=404, headers=NO_STORE)
         action = q.get("action", "")
         if action == "ping":
@@ -848,4 +924,4 @@ ALL_VIEWS = [SignOutView, PasswordView, PageView, ConfigView, ByeView, PhotosVie
              WeatherView, PairStartView, PairStatusView, PreviewView,
              TemplateExportView, TemplateImportView, ScreensaverExportView, ScreensaverImportView, UploadView,
              CatalogView, CatalogFileView, CatalogUseView, DashboardYamlView,
-             ManageClaimView, ManageDeleteView, ManageTrashView]
+             ManageClaimView, ManageDeleteView, ManageTrashView, CatalogRenameView, CatalogZipView]

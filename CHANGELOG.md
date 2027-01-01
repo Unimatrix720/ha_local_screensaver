@@ -2,6 +2,23 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.9.12
+- **One picker everywhere.** Picking a screensaver, template or schedule is now a button that opens a searchable list (full screen on phones), with a detail on each row (its devices, who uses it, who's editing it) and **+ New** at the bottom. It's at the top of Screensavers, Templates and Schedules (same spot on each), and in Devices (Assigned screensaver, Schedule, a pairing request's screensaver, All devices' schedule) and Schedules (Schedule for new devices). The Schedules tab's list on the left is gone: the picker replaces it.
+- **Screensavers: New, Rename, Export, Delete, Import.**
+  - **+ New** (Screensavers › New): a name, then start from the Default, a copy of the one open, or **a file** (import).
+  - **⋯ › Rename… / Export** (Save) and **Delete…** (Delete; not the Default — its tablets show the Default).
+  - An exported file carries the screensaver's template and its own pictures. On import, the template comes in only with Templates › New and the pictures only with Catalog › New (otherwise they're left out and it says so). A name that's taken gets "(2)".
+  - Making or deleting a screensaver restarts the integration for a moment; the Studio waits, keeps everyone's drafts, and opens the right one.
+- **Templates: Export, Export all, Import.** ⋯ › **Export** / **Export all** (Templates › Save). **+ New › A file…** imports (Templates › New); a file with several asks which ones. Names that are taken get "(2)"; nothing is replaced.
+- **Catalog permissions, in the Catalog tab.**
+  - **New:** Upload pictures, or a **.zip** of them.
+  - **Save:** select pictures, then **Rename…** (everything that uses it follows) or **Export** (a .zip to upload on another install). The pictures that ship with the integration keep their names.
+  - **Delete:** **Move to Trash**, and a **Trash** tab to restore or delete for good.
+  - The Use as header / footer / logo buttons show only with Screensavers › Save. Without New the upload buttons are gone.
+  - Logins that had Catalog in 0.9.11 keep uploading (they get Catalog › Save and New once).
+- Catalog tab: the "Change" dropdown is gone (the picker at the top does it); it's hidden for View-only logins.
+- Users: Screensavers and Catalog now have all four boxes (View / Save / New / Delete).
+
 ## 0.9.11
 - **Permissions: View / Save / New / Delete for each area** (Screensavers, Templates, Catalog, Devices, Schedules, Users), plus **Setup** for Devices. View shows the tab; Save changes what's there; New creates; Delete removes. Ticking one ticks what it needs, and unticking View unticks the rest. Parts that aren't in the Studio yet show "—" (Screensavers New / Delete, Catalog Save / New / Delete).
   - 0.9.10's boxes carry over so nobody gains or loses anything (Device setup becomes Devices Setup + New + Delete; Schedules becomes Schedules View).

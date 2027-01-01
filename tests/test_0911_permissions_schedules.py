@@ -18,7 +18,8 @@ async def api(hass, user, **msg):
 def test_0911_migrate_boxes():
     out = sd.migrate_boxes({"a": ["screensavers", "catalog"], "b": ["devices", "device_setup", "users"],
                             "c": ["schedules"], "d": [], "e": ["devices.save"]})
-    assert out["a"] == ["screensavers.view", "screensavers.save", "catalog.view"]
+    assert out["a"] == ["screensavers.view", "screensavers.save", "screensavers.new", "screensavers.delete",
+                        "catalog.view", "catalog.save", "catalog.new", "catalog.delete"]
     assert out["b"] == ["devices.view", "devices.save", "devices.new", "devices.delete", "devices.setup",
                         "users.view", "users.save"]
     assert out["c"] == ["schedules.view"] and "d" not in out
@@ -36,7 +37,7 @@ async def test_0911_permissions_and_users(hass, media, hass_admin_user, hass_rea
     await api(hass, admin, cmd="u_set", key=u.id, field="schedules.view", on=False)
     assert u.id not in mgr.studio_access
     with pytest.raises(ValueError, match="Unknown permission"):
-        await api(hass, admin, cmd="u_set", key=u.id, field="catalog.delete", on=True)     # not in the Studio yet
+        await api(hass, admin, cmd="u_set", key=u.id, field="users.setup", on=True)
     # Users: Save only gives what you have; New / Delete need their own boxes
     for p in ("users.save", "devices.save", "templates.view"):
         await api(hass, admin, cmd="u_set", key=u.id, field=p, on=True)

@@ -466,6 +466,10 @@ class ScreensaverManager:
             from .studio_devices import migrate_boxes  # noqa: PLC0415
             self.studio_access = migrate_boxes(self.studio_access)
         self.studio_made = [str(x) for x in data.get("studio_made", [])]
+        if not data.get("perms_0912"):                  # 0.9.12: Catalog could upload before it had New: it keeps that
+            for uid, p in self.studio_access.items():
+                if "catalog.view" in p:
+                    self.studio_access[uid] = list(dict.fromkeys([*p, "catalog.save", "catalog.new"]))
         self.preview_cards = bool(data.get("preview_cards", False))
         self.dash.update({k: bool(v) for k, v in data.get("dash", {}).items() if k in self.dash})
         for new in ("devices", "device_schedules"):        # 0.8.0: split from Screensavers and tablets
@@ -1168,7 +1172,7 @@ class ScreensaverManager:
                 "seen_once": sorted(self.seen_once), "templates": self.templates,
                 "starter_copied": self.starter_copied, "starter_templates": self.starter_templates,
                 "starter_base": self.starter_base, "studio_access": self.studio_access,
-                "perms_0911": True, "studio_made": self.studio_made,
+                "perms_0911": True, "perms_0912": True, "studio_made": self.studio_made,
                 "samples": self.samples, "preview_cards": self.preview_cards,
                 "dash": self.dash, "online": self.online, "trash": self.trash, "accounts": self.accounts,
                 "ids": 0 if self.ids_080 else 80, "pickers_085": True, "colorbg_091": True,
@@ -2591,6 +2595,57 @@ class ScreensaverManager:
             self.image_files = sorted({*self.image_files, final}, key=str.lower)
         self._notify_all()
         return final
+
+    async def async_rename_picture(self, kind: str, name: str, to: str) -> str:
+        """0.9.12 Studio Catalog › Rename: a header/footer (kind image) or logo file gets a new name (same type);
+        every screensaver and template that uses it follows. The pictures that ship with the integration keep
+        their names. Returns the new file name."""
+        if kind not in ("image", "logo"):
+            raise ValueError("Only headers, footers and logos can be renamed.")
+        files = self.image_files if kind == "image" else self.logo_files
+        if name not in files:
+            raise ValueError("That picture is gone.")
+        if kind == "image" and name in self.starter_image_names:
+            raise ValueError("Pictures that ship with the integration keep their names.")
+        ext = os.path.splitext(name)[1]
+        stem = re.sub(r"\s+", " ", os.path.splitext(str(to or "").strip())[0] if str(to or "").lower().endswith(
+            ext.lower()) else str(to or "")).strip()
+        new = transfer.safe_image_name(stem + ext) if stem else None
+        if not new:
+            raise ValueError("Type a name (letters, numbers, spaces).")
+        if new == name:
+            return name
+        if new.lower() in {f.lower() for f in files if f != name}:
+            raise ValueError(f"There is already a picture named {os.path.splitext(new)[0]}.")
+        folder = self._folder_path(IMAGES_FOLDER if kind == "image" else LOGO_FOLDER)
+        if not folder:
+            raise ValueError("Home Assistant's media folder isn't available.")
+
+        def move() -> None:
+            os.rename(os.path.join(folder, name), os.path.join(folder, new))
+        try:
+            await self.hass.async_add_executor_job(move)
+        except OSError as err:
+            raise ValueError(f"Couldn't rename it: {err}") from None
+        fields = ("header_file", "footer_file") if kind == "image" else ("logo_file",)
+        looks = [self.default, *self.screens.values(), *self.templates.values(), self.draft]
+        if self.studio:
+            for sess in self.studio.sessions.values():
+                looks += [sess.edits, sess.tpl_edits, sess.tdraft]
+        for look in looks:
+            for f in fields:
+                if look.get(f) == name:
+                    look[f] = new
+        if kind == "image":
+            self.image_files = sorted({*(f for f in self.image_files if f != name), new}, key=str.lower)
+            self.logos.pop(IMG_PREFIX + name, None)
+        else:
+            self.logo_files = sorted({*(f for f in self.logo_files if f != name), new}, key=str.lower)
+            self.logos.pop(name, None)
+        self._save()
+        self._refresh_images()
+        self._notify_all()
+        return new
 
     # ---------------- Screensaver export / import (0.5.6) ----------------
     async def async_export_screensaver(self, key: str) -> dict:

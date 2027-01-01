@@ -24,9 +24,9 @@ LABELS = {"screensavers": "Screensavers", "templates": "Templates", "catalog": "
           "schedules": "Schedules", "users": "Users"}
 LEVELS = ("view", "save", "new", "delete", "setup")
 LEVEL_LABELS = {"view": "View", "save": "Save", "new": "New", "delete": "Delete", "setup": "Setup"}
-# What each area offers (the rest aren't in the Studio yet: the grid shows "—" for them)
-AREA_LEVELS = {"screensavers": ("view", "save"), "templates": ("view", "save", "new", "delete"),
-               "catalog": ("view",), "devices": ("view", "save", "new", "delete", "setup"),
+# What each area offers (0.9.12: every area has all four; Users has no Setup)
+AREA_LEVELS = {"screensavers": ("view", "save", "new", "delete"), "templates": ("view", "save", "new", "delete"),
+               "catalog": ("view", "save", "new", "delete"), "devices": ("view", "save", "new", "delete", "setup"),
                "schedules": ("view", "save", "new", "delete"), "users": ("view", "save", "new", "delete")}
 NEEDS = {"view": (), "save": ("view",), "new": ("view", "save"), "delete": ("view", "save"), "setup": ("view", "save")}
 ALL = tuple(f"{a}.{lv}" for a in AREAS for lv in AREA_LEVELS[a])

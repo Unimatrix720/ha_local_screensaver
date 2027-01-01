@@ -114,6 +114,7 @@ class Session:
     cards: bool = False                # 0.9.5: show sample cards on the board
     tbase: dict = field(default_factory=dict)    # 0.9.5: a new template's starting look (for changed / undo)
     seen: float = field(default_factory=time.monotonic)
+    perms: set = field(default_factory=set)      # 0.9.12: the login's permissions (the Catalog frame checks them)
 
     def unsaved(self) -> int:
         return len(self.edits) + len(self.resets - set(self.edits)) + len(self.tpl_edits)
@@ -782,7 +783,7 @@ class Studio:
                 "unsaved": len(changed) if tid in mgr.templates else max(1, len(changed)), "note": s.note or None,
                 "sections": sections, "follow": follow, "fonts": _fonts(), "sample": s.sample, "cards": s.cards,
                 "templates": sorted(({"id": k, "name": t["name"], "starter": t["name"] in starters and not mgr.edit_starters,
-                                      "shipped": t["name"] in starters}
+                                      "shipped": t["name"] in starters, "used": len(mgr.template_users(k))}
                                      for k, t in mgr.templates.items()), key=lambda x: x["name"].lower()),
                 "showing": any(v[0] == s.token for v in self.shows.values()),
                 "sizes": [], "is_default": False, "version": VERSION}
@@ -992,6 +993,9 @@ async def api(hass: HomeAssistant, user, msg: dict) -> dict:
         if cmd == "u_remove":
             return await sd.users_remove(mgr, user, uid)
         raise ValueError(f"Unknown command {cmd}")
+    if cmd.startswith(("ss_", "t_")):                 # 0.9.12 make / delete / export / import
+        from . import studio_library as sl  # noqa: PLC0415
+        return await sl.api(mgr, can, cmd, msg)
     if cmd.startswith("s_"):                          # 0.9.11 the Schedules tab
         sd.need(mgr, user, "schedules.view")
         from . import studio_schedules as ss  # noqa: PLC0415
@@ -1003,8 +1007,12 @@ async def api(hass: HomeAssistant, user, msg: dict) -> dict:
     elif cmd in ("start", "open") and not mine & {"screensavers", "catalog"}:
         sd.need(mgr, user, "screensavers.view")
     if cmd == "start":
-        return {"screensavers": [{"key": k, "name": mgr.screen_label(k), "editing": (h.user_name if (
-                    h := st.holder(k)) and h.user_id != user.id else None)} for k in mgr.screen_keys()],
+        count = {}
+        for rec in mgr.tablets.values():
+            count[rec.get("screensaver", DEFAULT_KEY)] = count.get(rec.get("screensaver", DEFAULT_KEY), 0) + 1
+        return {"screensavers": [{"key": k, "name": mgr.screen_label(k), "devices": count.get(k, 0),
+                                  "editing": (h.user_name if (h := st.holder(k)) and h.user_id != user.id else None)}
+                                 for k in mgr.screen_keys()],
                 "templates": mgr.template_names(), "version": VERSION}
     if cmd == "tstart":
         return {"templates": sorted(({"id": k, "name": t["name"], "starter": st.protected(k), "shipped": st.starter(k)}
@@ -1013,18 +1021,21 @@ async def api(hass: HomeAssistant, user, msg: dict) -> dict:
         tid = msg.get("key") or None
         if tid and tid not in mgr.templates:
             raise ValueError("That template is gone.")
-        return st.state(st.open_template(user, tid, msg.get("token"), msg.get("value"),
-                                         look_only="templates.save" not in can))
+        s = st.open_template(user, tid, msg.get("token"), msg.get("value"), look_only="templates.save" not in can)
+        s.perms = set(can)
+        return st.state(s)
     if cmd == "open":
         key = msg.get("key") or DEFAULT_KEY
         if key not in mgr.screen_keys():
             raise ValueError("That screensaver is gone.")
         s = st.open(user, key, msg.get("token"), look_only="screensavers.save" not in can)
+        s.perms = set(can)
         mgr._refresh_images()
         return st.state(s)
     s = st.get(msg.get("token"))
     if not s or s.user_id != user.id:
         raise LookupError("expired")
+    s.perms = set(can)
     if cmd == "state":
         st.heartbeat(s) if st.can_edit(s) else None
         return st.state(s)
@@ -1148,8 +1159,12 @@ async def ws_studio(hass: HomeAssistant, conn, msg: dict) -> None:
 
 async def async_setup(hass: HomeAssistant, mgr) -> None:
     """The Studio for this manager, its websocket command and the sidebar panel (admins only)."""
-    mgr.studio = Studio(mgr)
     data = hass.data.setdefault(f"{DOMAIN}_studio", {})
+    if data.get("studio"):                           # 0.9.12: a reload (new / deleted screensaver) keeps the sessions
+        mgr.studio = data["studio"]
+        mgr.studio.mgr = mgr
+    else:
+        mgr.studio = data["studio"] = Studio(mgr)
     if not data.get("ws"):
         websocket_api.async_register_command(hass, ws_studio)
         data["ws"] = True

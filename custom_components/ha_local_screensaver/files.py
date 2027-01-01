@@ -293,3 +293,62 @@ def trash_file(mgr, tid: str) -> str | None:
         except Exception:  # noqa: BLE001
             return rec["trash"]
     return thumb
+
+
+# ---------------- 0.9.12 Studio Catalog: .zip export / import ----------------
+MAX_ZIP_FILES = 200
+PICTURE_EXT = (".png", ".svg", ".jpg", ".jpeg", ".webp", ".gif")
+
+
+async def async_zip(mgr, kind: str, names: list[str]) -> bytes:
+    """Headers / footers (kind image) or logos, as one .zip."""
+    import io  # noqa: PLC0415
+    import zipfile  # noqa: PLC0415
+    if kind not in ("image", "logo"):
+        raise ValueError("Pick headers and footers, or logos.")
+    paths = [(n, p) for n in dict.fromkeys(names) if (p := mgr.catalog_file(kind, n))]
+    if not paths:
+        raise ValueError("Pick pictures first.")
+
+    def build() -> bytes:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            for name, path in paths:
+                z.write(path, name)
+        return buf.getvalue()
+    return await mgr.hass.async_add_executor_job(build)
+
+
+async def async_unzip(mgr, kind: str, blob: bytes) -> dict:
+    """Pictures from a .zip into the Catalog (kind header: headers and footers; logo: logos). Each is checked like an
+    upload; a name that's taken gets " (2)". Folders inside the .zip are ignored (just the file names)."""
+    import io  # noqa: PLC0415
+    import zipfile  # noqa: PLC0415
+    from .transfer import MAX_IMAGE  # noqa: PLC0415
+
+    def read() -> list[tuple[str, bytes]]:
+        try:
+            z = zipfile.ZipFile(io.BytesIO(blob))
+        except zipfile.BadZipFile:
+            raise ValueError("That isn't a .zip file that can be read.") from None
+        out = []
+        for info in z.infolist()[: MAX_ZIP_FILES * 2]:
+            name = os.path.basename(info.filename)
+            if info.is_dir() or not name or name.startswith(".") or not name.lower().endswith(PICTURE_EXT):
+                continue
+            if info.file_size > MAX_IMAGE:
+                continue
+            out.append((name, z.read(info)))
+            if len(out) >= MAX_ZIP_FILES:
+                break
+        return out
+    items = await mgr.hass.async_add_executor_job(read)
+    if not items:
+        raise ValueError("No pictures in that .zip (PNG, SVG, JPG, WebP or GIF).")
+    added, failed = [], []
+    for name, data in items:
+        try:
+            added.append(await mgr.async_upload(kind, name, data))
+        except ValueError as err:
+            failed.append(f"{name}: {err}")
+    return {"added": added, "failed": failed}
