@@ -281,7 +281,8 @@ class ScreensaverManager:
         self.starter_templates: list[str] = []       # starter templates added once (by name)
         self.starter_looks: dict[str, dict] = {}     # 0.9.8: each starter template's look as it ships now
         self.starter_base: dict[str, dict] = {}      # 0.9.8: the shipped look each starter last matched (unedited = same)
-        self.studio_access: dict[str, list[str]] = {}   # 0.9.10: {HA user id: Studio boxes}; admins always everything
+        self.studio_access: dict[str, list[str]] = {}   # 0.9.11: {HA user id: ["area.level", …]}; admins always everything
+        self.studio_made: list[str] = []             # 0.9.11: HA user ids made in the Studio's Users tab
         self.identify: dict[str, tuple[str, float]] = {}  # 0.9.10: {tablet key: (name, until)} Identify on the screen
         self.starter_image_names: set[str] = set()   # the starter images that come with the integration
         self.exports: dict[str, dict] = {}           # Configure export download links: {token: {"data", "until"}}
@@ -461,6 +462,10 @@ class ScreensaverManager:
         self.starter_templates = list(data.get("starter_templates", []))
         self.starter_base = {k: v for k, v in data.get("starter_base", {}).items() if isinstance(v, dict)}
         self.studio_access = {k: list(v) for k, v in data.get("studio_access", {}).items() if isinstance(v, list)}
+        if not data.get("perms_0911"):                  # 0.9.11: 0.9.10's boxes become View / Save / New / Delete
+            from .studio_devices import migrate_boxes  # noqa: PLC0415
+            self.studio_access = migrate_boxes(self.studio_access)
+        self.studio_made = [str(x) for x in data.get("studio_made", [])]
         self.preview_cards = bool(data.get("preview_cards", False))
         self.dash.update({k: bool(v) for k, v in data.get("dash", {}).items() if k in self.dash})
         for new in ("devices", "device_schedules"):        # 0.8.0: split from Screensavers and tablets
@@ -1163,6 +1168,7 @@ class ScreensaverManager:
                 "seen_once": sorted(self.seen_once), "templates": self.templates,
                 "starter_copied": self.starter_copied, "starter_templates": self.starter_templates,
                 "starter_base": self.starter_base, "studio_access": self.studio_access,
+                "perms_0911": True, "studio_made": self.studio_made,
                 "samples": self.samples, "preview_cards": self.preview_cards,
                 "dash": self.dash, "online": self.online, "trash": self.trash, "accounts": self.accounts,
                 "ids": 0 if self.ids_080 else 80, "pickers_085": True, "colorbg_091": True,

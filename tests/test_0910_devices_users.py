@@ -17,7 +17,7 @@ async def test_0910_access_boxes_and_users_tab(hass, media, hass_admin_user, has
     with pytest.raises(ValueError, match="isn't available"):
         await api(hass, u, cmd="start")
     # an admin gives Devices + Users
-    for b in ("devices", "users"):
+    for b in ("devices.save", "users.save"):
         await api(hass, hass_admin_user, cmd="u_set", key=u.id, field=b, on=True)
     assert (await api(hass, u, cmd="me"))["boxes"] == ["devices", "users"]
     with pytest.raises(ValueError, match="isn't available"):
@@ -28,17 +28,17 @@ async def test_0910_access_boxes_and_users_tab(hass, media, hass_admin_user, has
     # with Users: can't give what they lack, can't change themselves, can't change an admin
     other = await hass.auth.async_create_user("Marco Chen")
     with pytest.raises(ValueError, match="only what you have"):
-        await api(hass, u, cmd="u_set", key=other.id, field="templates", on=True)
+        await api(hass, u, cmd="u_set", key=other.id, field="templates.view", on=True)
     with pytest.raises(ValueError, match="your own"):
-        await api(hass, u, cmd="u_set", key=u.id, field="devices", on=False)
+        await api(hass, u, cmd="u_set", key=u.id, field="devices.view", on=False)
     with pytest.raises(ValueError, match="Admins"):
-        await api(hass, u, cmd="u_set", key=hass_admin_user.id, field="devices", on=False)
-    r = await api(hass, u, cmd="u_set", key=other.id, field="devices", on=True)
+        await api(hass, u, cmd="u_set", key=hass_admin_user.id, field="devices.view", on=False)
+    r = await api(hass, u, cmd="u_set", key=other.id, field="devices.save", on=True)
     row = next(x for x in r["users"] if x["id"] == other.id)
-    assert row["boxes"] == ["devices"]
-    assert mgr.studio_access[other.id] == ["devices"]
+    assert row["perms"] == ["devices.view", "devices.save"]
+    assert mgr.studio_access[other.id] == ["devices.view", "devices.save"]
     # Catalog only: may open (look only, never the lock) but not change
-    await api(hass, hass_admin_user, cmd="u_set", key=other.id, field="catalog", on=True)
+    await api(hass, hass_admin_user, cmd="u_set", key=other.id, field="catalog.view", on=True)
     a = await api(hass, other, cmd="open", key="lobby")
     assert not a["can_edit"] and "lobby" not in mgr.studio.locks
     with pytest.raises(ValueError, match="isn't available"):
@@ -61,7 +61,7 @@ async def test_0910_devices_tab(hass, media, hass_admin_user, hass_read_only_use
     assert mgr.tablets[tid]["screensaver"] == "lobby"
     # a Devices-only login: change the screensaver, Identify; not rename / unpair
     u = hass_read_only_user
-    await api(hass, hass_admin_user, cmd="u_set", key=u.id, field="devices", on=True)
+    await api(hass, hass_admin_user, cmd="u_set", key=u.id, field="devices.save", on=True)
     d = await api(hass, u, cmd="d_list")
     dev = d["devices"][0]
     assert "requests" not in d and "addrs" not in dev and dev["screensaver"] == "lobby"

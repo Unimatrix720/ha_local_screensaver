@@ -218,18 +218,62 @@ def step_time(hass: HomeAssistant, step: dict, day) -> datetime:
     return datetime.combine(day, dtime(h, m), tzinfo=tz)
 
 
+DAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+
+def step_days(step: dict) -> list[int]:
+    """0.9.11: the weekdays a step runs on (0 = Monday). Missing or empty = every day."""
+    days = sorted({int(d) for d in step.get("days") or [] if str(d).isdigit() and 0 <= int(d) <= 6})
+    return days or list(range(7))
+
+
+def days_label(step: dict) -> str:
+    d = step_days(step)
+    if len(d) == 7:
+        return "every day"
+    if d == [0, 1, 2, 3, 4]:
+        return "weekdays"
+    if d == [5, 6]:
+        return "weekends"
+    if len(d) >= 3 and d == list(range(d[0], d[-1] + 1)):
+        return f"{DAY_NAMES[d[0]]}–{DAY_NAMES[d[-1]]}"
+    return ", ".join(DAY_NAMES[x] for x in d)
+
+
 def ordered(hass: HomeAssistant, steps: list[dict], day) -> list[tuple[datetime, int]]:
-    return sorted(((step_time(hass, s, day), i) for i, s in enumerate(steps)), key=lambda x: (x[0], x[1]))
+    """The steps that run on this day, in time order."""
+    wd = day.weekday()
+    return sorted(((step_time(hass, s, day), i) for i, s in enumerate(steps) if wd in step_days(s)),
+                  key=lambda x: (x[0], x[1]))
+
+
+def carried(hass: HomeAssistant, steps: list[dict], day) -> int:
+    """The step a day starts with: the last one of the nearest day before that has steps."""
+    for back in range(1, 8):
+        if o := ordered(hass, steps, day - timedelta(days=back)):
+            return o[-1][1]
+    return 0
 
 
 def running(hass: HomeAssistant, steps: list[dict], now: datetime | None = None) -> int:
-    """Index of the step running now: the last one that has started today, else the last of the day before."""
+    """Index of the step running now: the last one that has started today, else the last of the day before
+    (0.9.11: of the nearest day before with steps)."""
     now = now or dt_util.now()
-    today = ordered(hass, steps, now.date())
-    started = [i for t, i in today if t <= now]
-    if started:
-        return started[-1]
-    return ordered(hass, steps, now.date() - timedelta(days=1))[-1][1]
+    started = [i for t, i in ordered(hass, steps, now.date()) if t <= now]
+    return started[-1] if started else carried(hass, steps, now.date())
+
+
+def day_plan(hass: HomeAssistant, steps: list[dict], day) -> list[dict]:
+    """0.9.11 for the Studio's timeline: [{"at": minute of the day, "i": step}], starting at 0 with the step the
+    day carries over."""
+    out = [{"at": 0, "i": carried(hass, steps, day)}]
+    for t, i in ordered(hass, steps, day):
+        m = t.hour * 60 + t.minute
+        if m == 0:
+            out[0]["i"] = i
+        else:
+            out.append({"at": m, "i": i})
+    return out
 
 
 def sort_steps(hass: HomeAssistant, sch: dict) -> None:
@@ -275,7 +319,7 @@ def _status(mgr, text: str) -> None:
     done_note(mgr, "schedules", text, by="")
 
 
-async def async_apply(mgr, force: bool = False) -> None:
+async def async_apply(mgr, force: bool = False, only: str | None = None) -> None:
     """Write each scheduled device's levels when its schedule's running step changed (or force), and keep levels
     in step (0.8.1)."""
     hass = mgr.hass
@@ -306,7 +350,7 @@ async def async_apply(mgr, force: bool = False) -> None:
             continue
         step = mgr.schedules[sid]["steps"][mgr.sched_running[sid]]
         want = (int(step.get("saver", 0)), int(step.get("full", 0)) if full_of(mgr, sid) else None)
-        if force or mgr.sched_applied.get(fd.id) != want:
+        if (force and only in (None, sid)) or mgr.sched_applied.get(fd.id) != want:
             await _write(hass, fd, want, mgr.sched_applied.get(fd.id))
             mgr.sched_applied[fd.id] = want
             mgr.sched_stuck.pop(fd.id, None)
@@ -489,7 +533,8 @@ def summary(mgr) -> dict:
                           for k, s in mgr.schedules.items()],
             "full_tablet": not full_of(mgr, edit),
             "editing": sch["name"],
-            "steps": [{"n": i + 1, "label": step_label(s), "saver": s["saver"], "full": s["full"],
+            "steps": [{"n": i + 1, "label": step_label(s) + ("" if len(step_days(s)) == 7 else f" ({days_label(s)})"),
+                       "saver": s["saver"], "full": s["full"],
                        "today": _clock_label(step_time(hass, s, now.date()).strftime("%H:%M")),
                        "running": i == run} for i, s in enumerate(sch["steps"])],
             "now": f"Step {run + 1} ({step_label(sch['steps'][run])}): {_lv(mgr, edit, sch['steps'][run])}",

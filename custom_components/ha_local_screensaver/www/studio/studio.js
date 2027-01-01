@@ -48,17 +48,18 @@ class ScreensaverStudio extends HTMLElement {
     // 0.9.4: the session (your draft) stays when you go to another HA page; the lock lets others in after 3 minutes
     // without this page, and coming back picks the draft up again (the token is kept for this browser tab)
   }
+  can(p) { return !!(this.admin || (this.perms && this.perms.has(p))); }        // 0.9.11: "area.level"
   ws(m) { return this._hass.callWS(Object.assign({ type: "ha_local_screensaver/studio" }, this.token ? { token: this.token } : {}, m)); }
 
   async start() {
     this.shell();
     try {
       const me = await this.ws({ cmd: "me" });      // 0.9.10: only the tabs this login was given
-      this.boxes = new Set(me.boxes); this.admin = me.admin;
+      this.boxes = new Set(me.boxes); this.perms = new Set(me.perms || []); this.admin = me.admin;
       if (!this.boxes.size) { this.$("#root").innerHTML = `<div class="empty">Nothing here for your login yet.</div>`; return; }
       if (!this.boxes.has("screensavers") && !this.boxes.has("catalog")) {
         if (this.boxes.has("templates")) { await this.setView("templates"); return; }
-        this.renderBare(); await this.setView(this.boxes.has("devices") ? "devices" : "users"); return;
+        this.renderBare(); await this.setView(["devices", "schedules", "users"].find(b => this.boxes.has(b))); return;
       }
       const r = await this.ws({ cmd: "start" });
       this.list = r.screensavers; this.version = r.version;
@@ -325,7 +326,7 @@ class ScreensaverStudio extends HTMLElement {
         </main>
         <aside id="right"></aside>
       </div>
-      <div id="catpane" hidden></div><div id="devpane" hidden></div><div id="userpane" hidden></div>
+      <div id="catpane" hidden></div><div id="devpane" hidden></div><div id="schedpane" hidden></div><div id="userpane" hidden></div>
       <div id="msg" hidden></div><div id="modal"></div>`;
       this.$("#frame").onload = () => { this.fit(); setTimeout(() => this.drawPick(), 900); };
       if (st.kind === "template") this.wireTemplateBar();
@@ -355,10 +356,21 @@ class ScreensaverStudio extends HTMLElement {
       this.$(".more").hidden = st.starter || st.is_new || (shipped && !st.can_reset);
       this.$("#treset").hidden = !st.can_reset; this.$("#trename").hidden = shipped; this.$("#tdelete").hidden = shipped;
     }
+    if (st.look_only || st.kind === "template") {             // 0.9.11: View only hides what would change it
+      const lo = !!st.look_only;
+      for (const id of ["save", "discard", "show"]) this.$("#" + id).hidden = lo;
+      if (lo) this.$("#unsaved").innerHTML = "";
+      if (st.kind === "template") {
+        this.$("#tnew").hidden = !this.can("templates.new");
+        this.$("#saveas").hidden = lo || !this.can("templates.new");
+        this.$("#tdelete").hidden = this.$("#tdelete").hidden || !this.can("templates.delete");
+        if (lo) this.$(".more").hidden = true;
+      }
+    }
     this.$("#show").classList.toggle("on", !!st.showing); this.$("#show").innerHTML = st.showing ? `Showing<span class="wtxt"> on its screens</span>` : `Show<span class="wtxt"> on a screen</span>`;
-    this.$("#lock").innerHTML = st.locked_by ? `<div class="lockbar">🔒 <b>${esc(st.locked_by)}</b> is editing ${esc(st.name)}. You can look, but not change it.
+    this.$("#lock").innerHTML = st.look_only ? "" : st.locked_by ? `<div class="lockbar">🔒 <b>${esc(st.locked_by)}</b> is editing ${esc(st.name)}. You can look, but not change it.
         <button id="take">Take over</button></div>` : st.note ? `<div class="lockbar note">${esc(st.note)}</div>`
-      : st.starter ? `<div class="lockbar">🔒 <b>${esc(st.name)}</b> ships with the integration and is protected: try changes, then <button id="saveas2">Save as new…</button> to keep them as your own.</div>` : "";
+      : st.starter && this.can("templates.new") ? `<div class="lockbar">🔒 <b>${esc(st.name)}</b> ships with the integration and is protected: try changes, then <button id="saveas2">Save as new…</button> to keep them as your own.</div>` : "";
     const take = this.$("#take"); if (take) take.onclick = () => this.call({ cmd: "take_over" });
     const sa2 = this.$("#saveas2"); if (sa2) sa2.onclick = () => this.tSaveAs();
     this.renderSizes(); if (st.kind === "template") this.renderTplLeft(); else if (this.mview) this.renderMsgLeft(); else this.renderLeft(); this.renderSide(); this.fit();
@@ -372,15 +384,16 @@ class ScreensaverStudio extends HTMLElement {
   showPane() {
     const v = this.view, body = this.$("#body");
     if (body) body.hidden = !(v === "edit" || v === "templates");
-    for (const [id, on] of [["catpane", v === "catalog"], ["devpane", v === "devices"], ["userpane", v === "users"]]) {
+    for (const [id, on] of [["catpane", v === "catalog"], ["devpane", v === "devices"], ["schedpane", v === "schedules"], ["userpane", v === "users"]]) {
       const p = this.$("#" + id); if (p) p.hidden = !on;
     }
-    this.toggleAttribute("paneview", v === "devices" || v === "users");      // no screensaver picker or Save there
+    this.toggleAttribute("paneview", v === "devices" || v === "users" || v === "schedules");      // no screensaver picker or Save there
     this.$$("nav [data-view]").forEach(b => b.classList.toggle("on", b.dataset.view === v));
     clearInterval(this.dpoll); this.dpoll = null;
     if (v === "catalog") this.renderCatalog();
     else if (v === "devices") this.openDevices();
     else if (v === "users") this.openUsers();
+    else if (v === "schedules") this.openSchedules();
     else this.fit();
   }
   navHtml() {
@@ -388,7 +401,7 @@ class ScreensaverStudio extends HTMLElement {
     if (B.has("screensavers")) t.push(`<b data-view="edit">Screensavers</b>`);
     if (B.has("templates")) t.push(`<b data-view="templates">Templates</b>`);
     if (B.has("devices")) t.push(`<b data-view="devices">Devices</b>`);
-    if (B.has("schedules")) t.push(`<span title="Coming in a later build">Schedules</span>`);
+    if (B.has("schedules")) t.push(`<b data-view="schedules">Schedules</b>`);
     if (B.has("catalog")) t.push(`<b data-view="catalog">Catalog</b>`);
     if (B.has("users")) t.push(`<b data-view="users">Users</b>`);
     return `<nav>${t.join("")}</nav>`;
@@ -396,7 +409,7 @@ class ScreensaverStudio extends HTMLElement {
   /* 0.9.10: a login with only Devices / Users: no screensaver session, just those tabs */
   renderBare() {
     this.$("#root").innerHTML = `<header><ha-menu-button></ha-menu-button><h1>Screensaver Studio <span class="beta">beta</span></h1>${this.navHtml()}<span class="grow"></span></header>
-      <div id="devpane" hidden></div><div id="userpane" hidden></div><div id="msg" hidden></div><div id="modal"></div>`;
+      <div id="devpane" hidden></div><div id="schedpane" hidden></div><div id="userpane" hidden></div><div id="msg" hidden></div><div id="modal"></div>`;
     const mb = this.$("ha-menu-button"); if (mb) { mb.hass = this._hass; mb.narrow = this._narrow; }
     this.$$("nav [data-view]").forEach(b => b.onclick = () => this.setView(b.dataset.view));
   }
@@ -501,7 +514,7 @@ class ScreensaverStudio extends HTMLElement {
   }
   /* ---------------- tabs: Screensavers / Templates / Catalog (each keeps its own session) ---------------- */
   async setView(v, tid) {
-    if (v === "devices" || v === "users" || (v === "catalog" && !(this.st && this.st.kind === "template"))) { this.view = v; this.showPane(); return; }
+    if (v === "devices" || v === "users" || v === "schedules" || (v === "catalog" && !(this.st && this.st.kind === "template"))) { this.view = v; this.showPane(); return; }
     const wasTpl = this.st && this.st.kind === "template";
     if (v === "templates") {
       if (!wasTpl) { this.sst = this.st; this.stok = this.token; }
@@ -568,7 +581,7 @@ class ScreensaverStudio extends HTMLElement {
       (list.length ? order.filter(g => groups.has(g)).map(g => (g ? `<h3>${esc(g)}</h3>` : "") + groups.get(g).map(row).join("")).join("")
         : `<p class="small">${D.devices.length ? "No tablets match." : "No tablets paired yet."}</p>`);
     box.querySelectorAll("[data-dev]").forEach(b => b.onclick = () => { this.dsel = b.dataset.dev; this.renderDevices(); });
-    if (rq) rq.innerHTML = D.setup ? ((D.requests || []).map(r => `<div class="dreq">New tablet wants to pair · <b>code ${esc(r.code)}</b><div class="small">${esc(r.ip)} · ${esc(r.ago)}</div>
+    if (rq) rq.innerHTML = D.requests ? ((D.requests || []).map(r => `<div class="dreq">New tablet wants to pair · <b>code ${esc(r.code)}</b><div class="small">${esc(r.ip)} · ${esc(r.ago)}</div>
         <input data-rn="${esc(r.id)}" placeholder="Tablet name" aria-label="Tablet name"><select data-rs="${esc(r.id)}" aria-label="Screensaver">${D.screensavers.map(s => `<option value="${esc(s.key)}">${esc(s.name)}</option>`).join("")}</select>
         <div class="btns"><button class="primary" data-ra="${esc(r.id)}">Approve</button><button data-rd="${esc(r.id)}">Deny</button></div></div>`).join("") ||
         (D.pairing ? `<p class="small">To pair a tablet, open the screensaver page on it: its code shows up here to approve.</p>` : "")) : "";
@@ -615,19 +628,19 @@ class ScreensaverStudio extends HTMLElement {
     }
     const d = this.curDev(); if (!d) { r.innerHTML = ""; return; }
     const S = D.setup, C = d.controls;
-    const sched = d.schedule ? `<label class="f2">Schedule<select id="d_sch">${D.schedules.map(s => `<option value="${esc(s.id)}" ${s.id === d.schedule.id ? "selected" : ""}>${esc(s.name)}</option>`).join("")}<option value="None" ${d.schedule.id === "None" ? "selected" : ""}>None</option></select></label>
+    const sched = d.schedule ? `<label class="f2">Schedule<select id="d_sch" ${D.can.save ? "" : "disabled"}>${D.schedules.map(s => `<option value="${esc(s.id)}" ${s.id === d.schedule.id ? "selected" : ""}>${esc(s.name)}</option>`).join("")}<option value="None" ${d.schedule.id === "None" ? "selected" : ""}>None</option></select></label>
       ${d.schedule.steps.length ? `<div class="dsteps">${d.schedule.steps.map(x => `<div>${esc(x)}</div>`).join("")}</div>` : ""}` : "";
     r.innerHTML = `<h2>${esc(d.name)}</h2><div class="small">${d.paired ? `Paired ${esc(d.paired)}` : ""}${d.area ? ` · Area: ${esc(d.area)}` : ""}</div>
       <h3>Device</h3>
       ${S ? `<label class="f2">Name<input id="d_name" value="${esc(d.name)}"></label>` : ""}
-      <label class="f2">Assigned screensaver<select id="d_scr">${D.screensavers.map(s => `<option value="${esc(s.key)}" ${s.key === d.screensaver ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label>
+      <label class="f2">Assigned screensaver<select id="d_scr" ${D.can.save ? "" : "disabled"}>${D.screensavers.map(s => `<option value="${esc(s.key)}" ${s.key === d.screensaver ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label>
       ${S ? tg("d_uf", "Uses Fully Kiosk", d.uses_fully) : ""}
       ${sched}
       ${S ? `${tg("d_ck", "Check-in alerts", d.checkin.on)}<label class="f2">Alert after (minutes)<input type="number" id="d_min" min="5" step="5" value="${d.checkin.minutes}"></label>
         ${tg("d_rf", "Page refresh", d.refresh.on)}<label class="f2">Refresh every (hours of screensaver)<input type="number" id="d_hr" min="1" value="${d.refresh.hours}"></label>
         <label class="f2">Screen size <small>${d.size.w ? `reported ${d.size.w}×${d.size.h} @ ${d.size.dpr}×` : ""}</small><input id="d_size" placeholder="As reported (or type 1920x1200)" value="${d.size.override ? d.size.override.join("x") : ""}"></label>`
         : `<p class="small">Last check-in ${esc(d.last_seen)}</p>`}
-      <div class="btns"><button id="d_refresh">⟳ Refresh now</button><button id="d_ident">◎ Identify</button>${S ? `<button id="d_unpair" class="danger">Unpair…</button>` : ""}</div>
+      <div class="btns">${D.can.save ? `<button id="d_refresh">⟳ Refresh now</button><button id="d_ident">◎ Identify</button>` : ""}${D.can.delete ? `<button id="d_unpair" class="danger">Unpair…</button>` : ""}</div>
       ${S ? `<h3>Device controls (Fully Kiosk)</h3>
         <label class="f2">Fully Kiosk device<select id="d_pin"><option value="">Auto (matched by address)${!d.fully_pin && d.fully ? ": " + esc(d.fully) : ""}</option>${(D.fully_devices || []).map(f => `<option value="${esc(f.id)}" ${f.id === d.fully_pin ? "selected" : ""}>${esc(f.name)}${f.address ? ` (${esc(f.address)})` : ""}</option>`).join("")}</select></label>
         <div class="fl2">Its addresses</div>${d.addrs.map(a => `<div class="addr">${esc(a.address)} <small>${a.own ? "checks in from here" : "also this device"}</small>${a.own ? "" : `<button class="x" data-rm="${esc(a.address)}" aria-label="Remove">✕</button>`}</div>`).join("")}
@@ -654,25 +667,337 @@ class ScreensaverStudio extends HTMLElement {
     const st = this._hass && this._hass.states[ent];
     return st && st.attributes.access_token ? `/api/image_proxy/${ent}?token=${st.attributes.access_token}&t=${Date.now() >> 14}` : "";
   }
-  /* ---------------- 0.9.10 Users tab ---------------- */
+  /* ---------------- 0.9.11 Users tab: View / Save / New / Delete per area, Studio-made logins ---------------- */
   async openUsers() {
     try { this.users = await this.dws({ cmd: "u_list" }); } catch (e) { this.say(e.message || String(e)); return; }
     this.renderUsers();
   }
+  async ucall(m) {
+    try { const r = await this.dws(m); this.users = r; if (r.made) { this.usel = r.made; this.udetail = true; } this.renderUsers(); return r; }
+    catch (e) { this.say(e.message || String(e)); this.renderUsers(); return null; }
+  }
   renderUsers() {
     const p = this.$("#userpane"), U = this.users; if (!p || !U) return;
-    const mine = new Set(U.mine);
-    p.innerHTML = `<div class="ut"><h2>Studio access</h2>
-      <p class="small">Who gets which tabs. A user with no boxes gets no Studio. <b>Devices</b>: see tablets, change their screensaver and schedule, Identify, Refresh now. <b>Device setup</b>: pairing, renaming, check-ins, refresh, Fully Kiosk controls and addresses.</p>
-      <div class="utw"><table><tr><th>User</th>${U.boxes.map(b => `<th>${esc(b.label)}</th>`).join("")}</tr>
-      ${U.users.map(u => `<tr class="${u.admin || u.self ? "fixed" : ""}"><td>${esc(u.name)}${u.admin ? ` <span class="b ship">admin</span>` : u.login ? ` <span class="b ship">login</span>` : ""}${u.self ? ` <span class="small">· you</span>` : ""}</td>
-        ${U.boxes.map(b => `<td><input type="checkbox" aria-label="${esc(u.name)}: ${esc(b.label)}" data-u="${esc(u.id)}" data-b="${b.id}" ${u.boxes.includes(b.id) ? "checked" : ""} ${u.admin || u.self || !mine.has(b.id) ? "disabled" : ""}></td>`).join("")}</tr>`).join("")}
-      </table></div></div>`;
-    p.querySelectorAll("[data-u]").forEach(c => c.onchange = async () => {
-      try { this.users = await this.dws({ cmd: "u_set", key: c.dataset.u, field: c.dataset.b, on: c.checked }); }
-      catch (e) { this.say(e.message || String(e)); }
-      this.renderUsers();
-    });
+    if (!p.querySelector(".uv")) {
+      p.innerHTML = `<div class="dv uv"><aside class="dvl"><input id="uq" type="search" placeholder="🔍 Search users" aria-label="Search users">
+        <div id="unewb"></div><div id="ulist"></div></aside><main class="ug" id="ug"></main><aside class="dvr" id="ur"></aside></div>`;
+      const q = p.querySelector("#uq"); q.value = this.uq || ""; q.oninput = () => { this.uq = q.value; this.renderUserList(); };
+    }
+    if (!U.users.find(u => u.id === this.usel)) this.usel = (U.users.find(u => !u.admin && !u.self) || U.users[0] || {}).id;
+    p.querySelector(".uv").toggleAttribute("data-detail", !!this.udetail);
+    p.querySelector("#unewb").innerHTML = U.mine.includes("users.new") ? `<button class="primary wide" id="unew">+ New user</button>` : "";
+    const nb = p.querySelector("#unew"); if (nb) nb.onclick = () => this.uNew();
+    this.renderUserList(); this.renderUserGrid(); this.renderUserRight();
+  }
+  renderUserList() {
+    const U = this.users, box = this.$("#ulist"); if (!box) return;
+    const q = (this.uq || "").trim().toLowerCase();
+    const list = U.users.filter(u => !q || [u.name, u.username, u.summary].some(x => x && x.toLowerCase().includes(q)));
+    box.innerHTML = list.map(u => `<button class="dvi urow ${u.id === this.usel ? "on" : ""}" data-u="${esc(u.id)}"><span class="un"><span>${esc(u.name)}${u.admin ? ` <span class="b ship">admin</span>` : ""}${u.made ? ` <span class="b ship">made here</span>` : ""}${u.self ? ` <span class="small">· you</span>` : ""}</span>
+      <small>${esc(u.summary)}</small></span><span class="chev">›</span></button>`).join("") || `<p class="small">No users match.</p>`;
+    box.querySelectorAll("[data-u]").forEach(b => b.onclick = () => { this.usel = b.dataset.u; this.udetail = true; this.renderUsers(); });
+  }
+  renderUserGrid() {
+    const U = this.users, g = this.$("#ug"), u = U.users.find(x => x.id === this.usel); if (!g) return;
+    if (!u) { g.innerHTML = `<div class="empty">No user picked.</div>`; return; }
+    const mine = new Set(U.mine), has = new Set(u.perms), fixed = u.admin || u.self || !mine.has("users.save");
+    const others = U.users.filter(x => x.id !== u.id && !x.self);
+    g.innerHTML = `<button class="linkbtn back" id="uback">‹ Users</button>
+      <div class="ugh"><h2>${esc(u.name)}</h2><span class="small">${u.admin ? "Admin: always everything" : u.self ? "You can't change your own access" : `HA user${u.username ? ` · ${esc(u.username)}` : ""}${u.local_only ? " · home network only" : ""}`}</span>
+      <span class="grow"></span>${fixed || !others.length ? "" : `<button id="ucopy">Copy from another user…</button>`}</div>
+      <div class="utw"><table class="ugrid"><tr><th>Area</th>${U.levels.map(l => `<th>${esc(l.label)}</th>`).join("")}</tr>
+      ${U.areas.map(a => `<tr><td>${esc(a.label)}</td>${U.levels.map(l => {
+        if (!a.levels.includes(l.id)) return `<td class="na">—</td>`;
+        const k = `${a.id}.${l.id}`;
+        return `<td><input type="checkbox" aria-label="${esc(a.label)}: ${esc(l.label)}" data-p="${k}" ${has.has(k) || u.admin ? "checked" : ""} ${fixed || !mine.has(k) ? "disabled" : ""}></td>`;
+      }).join("")}</tr>`).join("")}</table></div>
+      <p class="small ugnote">View shows the tab · Save changes what's there · New creates · Delete removes. Ticking one ticks what it needs, and unticking View unticks the rest.
+      Setup (Devices): check-ins, page refresh, the Fully Kiosk link, addresses and controls.</p>`;
+    g.querySelector("#uback").onclick = () => { this.udetail = false; this.renderUsers(); };
+    g.querySelectorAll("[data-p]").forEach(c => c.onchange = () => this.ucall({ cmd: "u_set", key: u.id, field: c.dataset.p, on: c.checked }));
+    const cp = g.querySelector("#ucopy"); if (cp) cp.onclick = () => this.uCopy(u, others);
+  }
+  renderUserRight() {
+    const U = this.users, r = this.$("#ur"), u = U.users.find(x => x.id === this.usel); if (!r) return;
+    if (!u || u.admin || u.self) { r.innerHTML = ""; return; }
+    const mine = new Set(U.mine), save = mine.has("users.save");
+    r.innerHTML = `<h3>Login</h3>${u.made && save ? `<label class="f2">Display name<input id="u_name" value="${esc(u.name)}"></label>
+        <label class="tg2"><span>Only from the home network</span><input type="checkbox" id="u_lo" ${u.local_only ? "checked" : ""}></label>
+        <div class="btns"><button id="u_pw">Reset password…</button></div>`
+      : `<p class="small">${u.made ? "" : "Its name, password and where it can sign in from are in Settings › People."}</p>`}
+      ${mine.has("users.delete") && u.perms.length ? `<h3>Remove</h3><button class="danger" id="u_rm">Delete from the Studio…</button>
+        <p class="small">Takes away all of ${esc(u.name)}'s Studio permissions. The Home Assistant login stays (Settings › People).</p>` : ""}`;
+    const $ = id => r.querySelector("#" + id);
+    if ($("u_name")) $("u_name").onchange = () => this.ucall({ cmd: "u_login", key: u.id, data: { name: $("u_name").value } });
+    if ($("u_lo")) $("u_lo").onchange = () => this.ucall({ cmd: "u_login", key: u.id, data: { local_only: $("u_lo").checked } });
+    if ($("u_pw")) $("u_pw").onclick = () => this.uPassword(u);
+    if ($("u_rm")) $("u_rm").onclick = () => { if (confirm(`Delete ${u.name} from the Studio? They lose every Studio permission; their Home Assistant login stays.`)) this.ucall({ cmd: "u_remove", key: u.id }); };
+  }
+  uCopy(u, others) {
+    const box = this.$("#modal");
+    box.innerHTML = `<div class="scrim"><div class="dlg" role="dialog" aria-modal="true"><h2>Copy from another user</h2>
+      <p>${esc(u.name)} gets their permissions (only ones you have yourself).</p>
+      <select id="c_src">${others.map(o => `<option value="${esc(o.id)}">${esc(o.name)} · ${esc(o.summary)}</option>`).join("")}</select>
+      <div class="btns"><button id="c_no">Cancel</button><button class="primary" id="c_yes">Copy</button></div></div></div>`;
+    this.$("#c_no").onclick = () => { box.innerHTML = ""; };
+    this.$("#c_yes").onclick = () => { const v = this.$("#c_src").value; box.innerHTML = ""; this.ucall({ cmd: "u_copy", key: u.id, value: v }); };
+  }
+  uNew() {
+    const U = this.users, box = this.$("#modal"), src = U.users.filter(x => !x.self && !x.admin);
+    box.innerHTML = `<div class="scrim"><div class="dlg wide3" role="dialog" aria-modal="true"><h2>New user</h2>
+      <label class="f2">Display name<input id="n_name" autocomplete="off"></label>
+      <label class="f2">Username<input id="n_user" autocomplete="off" autocapitalize="none"></label>
+      <div class="two2"><label class="f2">Password<input id="n_pw" type="password" autocomplete="new-password"></label><label class="f2">Again<input id="n_pw2" type="password" autocomplete="new-password"></label></div>
+      <label class="tg2"><span>Only from the home network</span><input type="checkbox" id="n_lo" checked></label>
+      <label class="f2">Start with the permissions of<select id="n_src"><option value="">Nobody (no Studio yet)</option>${src.map(o => `<option value="${esc(o.id)}">${esc(o.name)} · ${esc(o.summary)}</option>`).join("")}</select></label>
+      <p class="small">Makes a regular (not admin) Home Assistant login. You can change the permissions after.</p>
+      <div class="btns"><button id="n_no">Cancel</button><button class="primary" id="n_yes">Create</button></div></div></div>`;
+    const $ = id => this.$("#" + id);
+    $("n_no").onclick = () => { box.innerHTML = ""; };
+    $("n_yes").onclick = async () => {
+      const r = await this.ucall({ cmd: "u_new", data: { name: $("n_name").value, username: $("n_user").value, password: $("n_pw").value,
+        again: $("n_pw2").value, local_only: $("n_lo").checked, copy_from: $("n_src").value || null } });
+      if (r) { box.innerHTML = ""; this.say("Login made. They sign in on the Home Assistant login page."); }
+    };
+  }
+  uPassword(u) {
+    const box = this.$("#modal");
+    box.innerHTML = `<div class="scrim"><div class="dlg" role="dialog" aria-modal="true"><h2>Reset ${esc(u.name)}'s password</h2>
+      <label class="f2">New password<input id="p_pw" type="password" autocomplete="new-password"></label><label class="f2">Again<input id="p_pw2" type="password" autocomplete="new-password"></label>
+      <p class="small">They're signed out everywhere and sign in again with the new one.</p>
+      <div class="btns"><button id="p_no">Cancel</button><button class="primary" id="p_yes">Reset</button></div></div></div>`;
+    this.$("#p_no").onclick = () => { box.innerHTML = ""; };
+    this.$("#p_yes").onclick = async () => {
+      const r = await this.ucall({ cmd: "u_login", key: u.id, data: { password: this.$("#p_pw").value, again: this.$("#p_pw2").value } });
+      if (r) { box.innerHTML = ""; this.say(`${u.name}'s password was reset.`); }
+    };
+  }
+  /* ---------------- 0.9.11 Schedules tab ---------------- */
+  async openSchedules() {
+    await this.loadSchedules(this.ssid);
+    clearInterval(this.spoll);
+    this.spoll = setInterval(() => { if (!document.hidden && this.view === "schedules") this.loadSchedules(this.ssid, true); else if (this.view !== "schedules") clearInterval(this.spoll); }, 15000);
+  }
+  async loadSchedules(sid, quiet) {
+    let r; try { r = await this.dws({ cmd: "s_list", key: sid || undefined }); } catch (e) { if (!quiet) this.say(e.message || String(e)); return; }
+    this.sTake(r, quiet);
+  }
+  sTake(r, quiet) {
+    const same = this.sch && this.sch.schedule.id === r.schedule.id;
+    this.sch = r; this.ssid = r.schedule.id;
+    if (!same || !this.sdirty) {
+      this.sdraft = JSON.parse(JSON.stringify({ name: r.schedule.name, full_mode: r.schedule.full_mode, steps: r.schedule.steps }));
+      this.sdirty = false;
+      if (!same) { this.sstep = r.schedule.running; this.sday = 0; this.smore = false; }
+      this.sstep = Math.min(this.sstep || 0, this.sdraft.steps.length - 1);
+    }
+    if (r.note) { this.say(r.note); delete r.note; }
+    const pane = this.$("#schedpane");
+    const typing = quiet && pane && pane.contains(this.shadowRoot.activeElement) && /INPUT|SELECT/.test(this.shadowRoot.activeElement.tagName);
+    if (typing) { this.renderSchedDevs(); this.renderSchedMain(); return; }
+    this.renderSchedules();
+  }
+  async scall(m) {
+    try { const r = await this.dws(m); if (m.cmd !== "s_devices") this.sTake(r); return r; }
+    catch (e) { this.say(e.message || String(e)); return null; }
+  }
+  sDirty() { this.sdirty = true; this.renderSchedules(); }
+  sLabel(s) {
+    if (s.at === "time") { const [h, m] = s.time.split(":").map(Number); return `${(h % 12) || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; }
+    const o = +s.offset || 0; return (s.at === "sunrise" ? "Sunrise" : "Sunset") + (o ? ` ${o > 0 ? "+" : "−"}${Math.abs(o)} min` : "");
+  }
+  sDays(d) {
+    const N = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], x = [...d].sort();
+    if (x.length === 7) return "every day"; if (x.join() === "0,1,2,3,4") return "weekdays"; if (x.join() === "5,6") return "weekends";
+    if (x.length >= 3 && x[x.length - 1] - x[0] === x.length - 1) return `${N[x[0]]}–${N[x[x.length - 1]]}`;
+    return x.map(i => N[i]).join(", ");
+  }
+  sPct(v) { return `${Math.round(v / 255 * 100)}%`; }
+  sMin(s, d) {
+    if (s.at === "time") { const [h, m] = s.time.split(":").map(Number); return h * 60 + m; }
+    return Math.max(0, Math.min(1439, (s.at === "sunrise" ? d.sunrise : d.sunset) + (+s.offset || 0)));
+  }
+  sOrder(steps, d) { return steps.map((s, i) => ({ i, m: this.sMin(s, d) })).filter(x => steps[x.i].days.includes(d.weekday)).sort((a, b) => a.m - b.m || a.i - b.i); }
+  sPlan(k) {
+    const D = this.sch.schedule.days, steps = this.sdraft.steps;
+    let carry = 0;
+    for (let b = 1; b <= 7; b++) { const o = this.sOrder(steps, D[(k - b + 14) % 7]); if (o.length) { carry = o[o.length - 1].i; break; } }
+    const plan = [{ at: 0, i: carry }];
+    for (const x of this.sOrder(steps, D[k])) { if (x.m === 0) plan[0].i = x.i; else plan.push({ at: x.m, i: x.i }); }
+    return plan;
+  }
+  renderSchedules() {
+    const pane = this.$("#schedpane"), R = this.sch; if (!pane || !R) return;
+    if (!pane.querySelector(".sv")) {
+      pane.innerHTML = `<div class="dv sv"><aside class="dvl" id="sl"></aside><main class="sm" id="sm"></main><aside class="dvr" id="sr"><div id="sstep"></div><div id="sdevs"></div></aside></div>`;
+    }
+    this.renderSchedLeft(); this.renderSchedMain(); this.renderSchedStep(); this.renderSchedDevs();
+  }
+  renderSchedLeft() {
+    const l = this.$("#sl"), R = this.sch, C = R.can, d = this.sdraft, ro = !C.save; if (!l) return;
+    const day = R.schedule.days[this.sday || 0];
+    const order = this.sOrder(d.steps, day).map(x => x.i), rest = d.steps.map((_, i) => i).filter(i => !order.includes(i));
+    l.innerHTML = `<h3 class="deskonly">Schedules</h3><div class="deskonly">${R.schedules.map(s => `<button class="dvi ${s.id === R.schedule.id ? "on" : ""}" data-s="${esc(s.id)}"><span class="dn">${esc(s.name)}</span><small>${s.devices} device${s.devices === 1 ? "" : "s"}</small></button>`).join("")}
+      ${C.new ? `<button class="wide" id="s_new">+ New schedule</button>` : ""}</div>
+      <h3>This schedule</h3>
+      ${ro ? `<div class="info"><b>${esc(d.name)}</b><br><small>Screen brightness: ${d.full_mode === "set" ? "set by the schedule" : "left to the tablet"}</small></div>`
+        : `<label class="f2">Name<input id="s_name" value="${esc(d.name)}"></label>
+      <div class="f2">Screen brightness<div class="seg" style="margin-top:4px"><button data-fm="tablet" class="${d.full_mode === "tablet" ? "on" : ""}">Leave to the tablet</button><button data-fm="set" class="${d.full_mode === "set" ? "on" : ""}">Set by the schedule</button></div></div>`}
+      <h3>Steps</h3>${[...order, ...rest].map(i => { const s = d.steps[i], off = !order.includes(i);
+        return `<button class="stp ${i === this.sstep ? "on" : ""} ${off ? "off" : ""}" data-st="${i}"><b>${esc(this.sLabel(s))}</b><small>${esc(this.sDays(s.days))}<br>${this.sPct(s.saver)}${d.full_mode === "set" ? ` · ${this.sPct(s.full)}` : ""}</small></button>`; }).join("")}
+      ${ro ? "" : `<button class="wide" id="s_add" ${d.steps.length >= 24 ? "disabled" : ""}>+ Add a step</button>`}
+      ${C.delete ? `<h3>All schedules</h3><label class="tg2"><span>Keep levels in step</span><input type="checkbox" id="s_keep" ${R.keep ? "checked" : ""}></label>
+        <label class="f2">Schedule for new devices<select id="s_newd">${R.schedules.map(s => `<option value="${esc(s.id)}" ${s.id === R.new_schedule ? "selected" : ""}>${esc(s.name)}</option>`).join("")}<option value="None" ${R.new_schedule === "None" ? "selected" : ""}>None</option></select></label>
+        ${R.schedule.standard ? "" : `<button class="danger wide" id="s_del">Delete ${esc(R.schedule.name)}…</button>`}` : ""}`;
+    const $ = id => l.querySelector("#" + id);
+    l.querySelectorAll("[data-s]").forEach(b => b.onclick = () => this.sSwitch(b.dataset.s));
+    l.querySelectorAll("[data-st]").forEach(b => b.onclick = () => { this.sstep = +b.dataset.st; this.ssheet = true; this.renderSchedules(); });
+    l.querySelectorAll("[data-fm]").forEach(b => b.onclick = () => { d.full_mode = b.dataset.fm; this.sDirty(); });
+    if ($("s_name")) $("s_name").oninput = () => { d.name = $("s_name").value; if (!this.sdirty) { this.sdirty = true; this.renderSchedMain(); } };
+    if ($("s_add")) $("s_add").onclick = () => { const src = d.steps[this.sstep] || {}; d.steps.push({ at: "time", offset: 0, time: "12:00", saver: src.saver ?? 20, full: src.full ?? 150, days: [0, 1, 2, 3, 4, 5, 6] }); this.sstep = d.steps.length - 1; this.ssheet = true; this.sDirty(); };
+    if ($("s_new")) $("s_new").onclick = () => this.sNew();
+    if ($("s_keep")) $("s_keep").onchange = () => this.scall({ cmd: "s_all", key: this.ssid, field: "keep", value: $("s_keep").checked });
+    if ($("s_newd")) $("s_newd").onchange = () => this.scall({ cmd: "s_all", key: this.ssid, field: "new_schedule", value: $("s_newd").value });
+    if ($("s_del")) $("s_del").onclick = () => { if (confirm(`Delete ${R.schedule.name}? Its devices move to the schedule for new devices.`)) this.scall({ cmd: "s_delete", key: this.ssid }); };
+  }
+  sSwitch(sid) {
+    if (sid === this.ssid) return;
+    if (this.sdirty && !confirm(`Discard your unsaved changes to ${this.sch.schedule.name}?`)) { this.renderSchedules(); return; }
+    this.sdirty = false; this.ssheet = false; this.loadSchedules(sid);
+  }
+  renderSchedMain() {
+    const m = this.$("#sm"), R = this.sch, S = R.schedule, C = R.can, d = this.sdraft; if (!m) return;
+    const N = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], k = this.sday || 0, day = S.days[k];
+    const plan = this.sPlan(k), W = 1440;
+    const seg = (f, i) => { const v = d.steps[plan[i].i][f], a = plan[i].at, b = i + 1 < plan.length ? plan[i + 1].at : W;
+      return `<div class="sg ${plan[i].i === this.sstep ? "on" : ""}" data-st="${plan[i].i}" style="left:${a / W * 100}%;width:${(b - a) / W * 100}%;background:rgba(255,200,80,${(0.14 + v / 255 * 0.8).toFixed(3)});color:${v > 150 ? "#222" : "#ddd"}" title="${esc(this.sLabel(d.steps[plan[i].i]))} · ${this.sPct(v)}">${b - a >= 75 ? this.sPct(v) : ""}</div>`; };
+    const lane = f => plan.map((_, i) => seg(f, i)).join("");
+    const counts = {}; S.devices.forEach(x => { counts[x.status] = (counts[x.status] || 0) + 1; });
+    const bad = S.devices.filter(x => x.status === "didn't stick" || x.status === "offline");
+    const dirty = this.sdirty;
+    m.innerHTML = `<div class="sbar">${dirty ? `<span class="dot">● Unsaved changes</span>` : `<span class="ok">All saved</span>`}<span class="grow"></span>
+        ${C.save ? `<button id="s_send" ${dirty ? "disabled title=\"Save first\"" : ""}>Send levels now</button><button id="s_disc" ${dirty ? "" : "disabled"}>Discard</button><button class="primary" id="s_save" ${dirty ? "" : "disabled"}>Save</button>` : ""}</div>
+      <div class="phoneonly srow"><select id="s_pick" aria-label="Schedule">${R.schedules.map(s => `<option value="${esc(s.id)}" ${s.id === S.id ? "selected" : ""}>${esc(s.name)} · ${s.devices} device${s.devices === 1 ? "" : "s"}</option>`).join("")}</select>${C.new ? `<button id="s_new2">+ New</button>` : ""}</div>
+      <div class="sdays">${S.days.map((x, i) => `<button data-day="${i}" class="${i === k ? "on" : ""}">${x.today ? "Today" : N[x.weekday]}</button>`).join("")}</div>
+      <div class="small">${esc(d.name)} · ${day.today ? "today" : ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][day.weekday]} · dimmed steps don't run that day</div>
+      <div class="tl"><div class="tll">Screensaver<br><small>brightness</small></div><div class="lane">${lane("saver")}</div>
+        <div class="tll">Screen<br><small>brightness</small></div><div class="lane ${d.full_mode === "set" ? "" : "tab"}">${d.full_mode === "set" ? lane("full") : `<span>Left to the tablet</span>`}</div>
+        <div></div><div class="hrs">${["12a", "3a", "6a", "9a", "12p", "3p", "6p", "9p", "12a"].map((h, i) => `<span style="left:${i / 8 * 100}%">${h}</span>`).join("")}
+          ${day.today ? `<i class="now" style="left:${S.now / W * 100}%"></i>` : ""}</div></div>
+      <div class="ssum">${S.devices.length} device${S.devices.length === 1 ? "" : "s"}${["in step", "sending", "didn't stick", "offline"].filter(x => counts[x]).map(x => ` · ${counts[x]} ${x}`).join("")}</div>
+      ${bad.map(x => `<div class="sprob">✕ ${esc(x.name)}: ${x.status === "offline" ? "offline (Fully not reachable)" : "levels didn't stick"}</div>`).join("")}
+      ${R.fully ? "" : `<p class="small">No Fully Kiosk Browser devices in Home Assistant yet: schedules set brightness through it.</p>`}`;
+    const $ = id => m.querySelector("#" + id);
+    m.querySelectorAll("[data-day]").forEach(b => b.onclick = () => { this.sday = +b.dataset.day; this.renderSchedules(); });
+    m.querySelectorAll(".sg").forEach(b => b.onclick = () => { this.sstep = +b.dataset.st; this.ssheet = true; this.renderSchedules(); });
+    if ($("s_save")) $("s_save").onclick = () => this.sSave();
+    if ($("s_disc")) $("s_disc").onclick = () => { this.sdirty = false; this.sTake(this.sch); };
+    if ($("s_send")) $("s_send").onclick = () => this.scall({ cmd: "s_send", key: this.ssid });
+    if ($("s_pick")) $("s_pick").onchange = () => this.sSwitch($("s_pick").value);
+    if ($("s_new2")) $("s_new2").onclick = () => this.sNew();
+  }
+  async sSave() {
+    const d = this.sdraft, cur = JSON.stringify(d.steps[this.sstep]);
+    const r = await this.scall({ cmd: "s_save", key: this.ssid, data: { name: d.name, full_mode: d.full_mode, steps: d.steps } });
+    if (r) { const i = this.sdraft.steps.findIndex(s => JSON.stringify(s) === cur); if (i >= 0) { this.sstep = i; this.renderSchedules(); } }
+  }
+  renderSchedStep() {
+    const box = this.$("#sstep"), R = this.sch, d = this.sdraft, ro = !R.can.save, s = d.steps[this.sstep]; if (!box) return;
+    this.toggleAttribute("ssheet", !!this.ssheet);
+    if (!s) { box.innerHTML = ""; return; }
+    if (ro) {
+      box.innerHTML = `<div class="grab"></div><div class="ssh"><h2>Step ${this.sstep + 1} · ${esc(this.sLabel(s))}</h2><button class="phoneonly" id="s_done">Done</button></div>
+        <div class="info">Runs ${esc(this.sDays(s.days))}<br>Screensaver brightness ${s.saver} · ${this.sPct(s.saver)}<br>Screen brightness ${d.full_mode === "set" ? `${s.full} · ${this.sPct(s.full)}` : "left to the tablet"}</div>`;
+      const dn = box.querySelector("#s_done"); if (dn) dn.onclick = () => { this.ssheet = false; this.toggleAttribute("ssheet", false); };
+      return;
+    }
+    const D = ["M", "T", "W", "T", "F", "S", "S"], dis = "";
+    const lvl = (id, label, f) => `<div class="f2">${label}<span class="lv">${s[f]} · ${this.sPct(s[f])}</span>
+      <div class="pm"><button data-pm="${f}" data-d="-1" ${dis} aria-label="Less">−</button><input type="range" id="${id}" min="0" max="255" step="1" value="${s[f]}" ${dis}><button data-pm="${f}" data-d="1" ${dis} aria-label="More">+</button></div></div>`;
+    box.innerHTML = `<div class="grab"></div><div class="ssh"><h2>Step ${this.sstep + 1} · ${esc(this.sLabel(s))}</h2><button class="phoneonly" id="s_done">Done</button></div>
+      <h3>When</h3><div class="seg">${[["sunrise", "Sunrise"], ["sunset", "Sunset"], ["time", "At a time"]].map(([v, t]) => `<button data-at="${v}" class="${s.at === v ? "on" : ""}" ${dis}>${t}</button>`).join("")}</div>
+      ${s.at === "time" ? `<label class="f2">Time<input type="time" id="s_time" value="${esc(s.time)}" ${dis}></label>`
+        : `<label class="f2">Minutes before (−) or after (+)<input type="number" id="s_off" min="-240" max="240" step="5" value="${+s.offset || 0}" ${dis}></label>`}
+      <h3>Days</h3><div class="sdc">${D.map((x, i) => `<button data-dy="${i}" class="${s.days.includes(i) ? "on" : ""}" ${dis} aria-label="${["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][i]}">${x}</button>`).join("")}</div>
+      ${ro ? "" : `<div class="sdq"><button data-q="0,1,2,3,4,5,6">Every day</button><button data-q="0,1,2,3,4">Weekdays</button><button data-q="5,6">Weekends</button></div>`}
+      <h3>Levels</h3>${lvl("s_sv", "Screensaver brightness", "saver")}
+      ${d.full_mode === "set" ? lvl("s_fu", "Screen brightness", "full") : `<p class="small">Screen brightness is left to the tablet (This schedule › Screen brightness).</p>`}
+      ${ro || d.steps.length <= 1 ? "" : `<div class="btns"><button class="danger" id="s_rm">Delete step</button></div>`}`;
+    if (ro) return;
+    const $ = id => box.querySelector("#" + id);
+    const set = (f, v) => { s[f] = v; this.sDirty(); };
+    box.querySelectorAll("[data-at]").forEach(b => b.onclick = () => set("at", b.dataset.at));
+    if ($("s_time")) $("s_time").onchange = () => { if ($("s_time").value) set("time", $("s_time").value.slice(0, 5)); };
+    if ($("s_off")) $("s_off").onchange = () => set("offset", Math.max(-240, Math.min(240, parseInt($("s_off").value, 10) || 0)));
+    box.querySelectorAll("[data-dy]").forEach(b => b.onclick = () => { const i = +b.dataset.dy, has = s.days.includes(i);
+      if (has && s.days.length === 1) { this.say("A step runs on at least one day."); return; }
+      set("days", has ? s.days.filter(x => x !== i) : [...s.days, i].sort()); });
+    box.querySelectorAll("[data-q]").forEach(b => b.onclick = () => set("days", b.dataset.q.split(",").map(Number)));
+    const slide = (id, f) => { const e = $(id); if (!e) return;
+      e.oninput = () => { s[f] = +e.value; const lv = e.closest(".f2").querySelector(".lv"); lv.textContent = `${s[f]} · ${this.sPct(s[f])}`; };
+      e.onchange = () => set(f, +e.value); };
+    slide("s_sv", "saver"); slide("s_fu", "full");
+    box.querySelectorAll("[data-pm]").forEach(b => b.onclick = () => { const f = b.dataset.pm; set(f, Math.max(0, Math.min(255, s[f] + +b.dataset.d))); });
+    if ($("s_rm")) $("s_rm").onclick = () => { d.steps.splice(this.sstep, 1); this.sstep = Math.max(0, this.sstep - 1); this.sDirty(); };
+    const done = box.querySelector("#s_done"); if (done) done.onclick = () => { this.ssheet = false; this.toggleAttribute("ssheet", false); };
+  }
+  renderSchedDevs() {
+    const box = this.$("#sdevs"), R = this.sch, S = R.schedule, C = R.can; if (!box) return;
+    const q = (this.sq || "").trim().toLowerCase();
+    const list = S.devices.filter(x => !q || [x.name, x.area].some(v => v && v.toLowerCase().includes(q)));
+    const show = this.smore || q ? list : list.slice(0, 8);
+    const dot = { "in step": "g", sending: "y", "didn't stick": "r", offline: "r" };
+    box.innerHTML = `<h3>Devices on ${esc(S.name)} (${S.devices.length})</h3>
+      ${S.devices.length > 6 ? `<input id="s_q" type="search" placeholder="🔍 Search" aria-label="Search devices" value="${esc(this.sq || "")}">` : ""}
+      ${show.map(x => `<div class="sdl"><span class="sd2 ${dot[x.status] || ""}"></span><span class="dn">${esc(x.name)}</span><small>${esc(x.status)}</small>${C.save ? `<button class="x" data-off="${esc(x.id)}" aria-label="Take ${esc(x.name)} off" title="Take off this schedule (hands off)">✕</button>` : ""}</div>`).join("")
+        || `<p class="small">${S.devices.length ? "No devices match." : "No devices on this schedule."}</p>`}
+      ${list.length > show.length ? `<button class="linkbtn" id="s_more">+ ${list.length - show.length} more</button>` : ""}
+      ${C.save ? `<button class="wide" id="s_adddev">+ Add devices…</button>` : ""}`;
+    const sq = box.querySelector("#s_q"); if (sq) { sq.oninput = () => { this.sq = sq.value; this.renderSchedDevs(); const n = this.$("#s_q"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }; }
+    const more = box.querySelector("#s_more"); if (more) more.onclick = () => { this.smore = true; this.renderSchedDevs(); };
+    box.querySelectorAll("[data-off]").forEach(b => b.onclick = () => this.scall({ cmd: "s_assign", key: this.ssid, value: "off", data: { ids: [b.dataset.off] } }));
+    const add = box.querySelector("#s_adddev"); if (add) add.onclick = () => this.sAddDevices();
+  }
+  async sAddDevices() {
+    const r = await this.scall({ cmd: "s_devices", key: this.ssid }); if (!r) return;
+    const box = this.$("#modal"), picked = new Set();
+    let q = "", g = this.sgroup || "schedule";
+    const draw = () => {
+      const list = r.devices.filter(x => !q || [x.name, x.area, x.screensaver, x.schedule].some(v => v && v.toLowerCase().includes(q)));
+      const key = x => g === "schedule" ? x.schedule : g === "screensaver" ? x.screensaver : g === "area" ? (x.area || "No area") : "";
+      const groups = new Map(); list.sort((a, b) => a.name.localeCompare(b.name)).forEach(x => { const k = key(x); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(x); });
+      box.querySelector("#a_list").innerHTML = [...groups.keys()].sort((a, b) => a.localeCompare(b)).map(k => `${k ? `<h3>${esc(k)}${groups.get(k).some(x => !x.here) ? ` <button class="mini" data-all="${esc(k)}">Select all</button>` : ""}</h3>` : ""}
+        ${groups.get(k).map(x => `<label class="pkd"><input type="checkbox" data-id="${esc(x.id)}" ${x.here || picked.has(x.id) ? "checked" : ""} ${x.here ? "disabled" : ""}><span class="dn">${esc(x.name)}</span><small>${x.here ? "already on it" : `on ${esc(x.schedule)}`}</small></label>`).join("")}`).join("")
+        || `<p class="small">${r.devices.length ? "No devices match." : "No Fully Kiosk devices in Home Assistant."}</p>`;
+      box.querySelectorAll("[data-id]").forEach(c => c.onchange = () => { c.checked ? picked.add(c.dataset.id) : picked.delete(c.dataset.id); foot(); });
+      box.querySelectorAll("[data-all]").forEach(b => b.onclick = () => { groups.get(b.dataset.all).filter(x => !x.here).forEach(x => picked.add(x.id)); draw(); });
+      foot();
+    };
+    const foot = () => { const n = picked.size, b = box.querySelector("#a_yes"); b.disabled = !n; b.textContent = n ? `Add ${n} device${n === 1 ? "" : "s"}` : "Add devices"; box.querySelector("#a_n").textContent = n ? `${n} picked` : ""; };
+    box.innerHTML = `<div class="scrim"><div class="pk sadd" role="dialog" aria-modal="true"><div class="pkh"><h2>Add devices to ${esc(this.sch.schedule.name)}</h2><button id="a_no">Cancel</button></div>
+      <div class="pks sadds"><input id="a_q" type="search" placeholder="🔍 Search tablets" aria-label="Search tablets"><select id="a_g" aria-label="Group by"><option value="schedule">Group by: Schedule</option><option value="screensaver">Group by: Screensaver</option><option value="area">Group by: Area</option><option value="none">No groups (A–Z)</option></select></div>
+      <div class="sal" id="a_list"></div>
+      <div class="pkf"><span class="small deskonly">Picked tablets move here from the schedule they're on.</span><span class="grow"></span><span id="a_n" class="small"></span><button class="primary" id="a_yes" disabled>Add devices</button></div></div></div>`;
+    box.querySelector("#a_g").value = g;
+    box.querySelector("#a_q").oninput = e => { q = e.target.value.trim().toLowerCase(); draw(); };
+    box.querySelector("#a_g").onchange = e => { g = this.sgroup = e.target.value; draw(); };
+    box.querySelector("#a_no").onclick = () => { box.innerHTML = ""; };
+    box.querySelector("#a_yes").onclick = async () => { const ids = [...picked]; box.innerHTML = ""; await this.scall({ cmd: "s_assign", key: this.ssid, data: { ids } }); };
+    draw();
+  }
+  sNew() {
+    if (this.sdirty && !confirm(`Discard your unsaved changes to ${this.sch.schedule.name}?`)) return;
+    const box = this.$("#modal"), cur = this.sch.schedule;
+    box.innerHTML = `<div class="scrim"><div class="dlg" role="dialog" aria-modal="true"><h2>New schedule</h2>
+      <label class="f2">Name<input id="n_sname" autocomplete="off"></label>
+      <label class="f2">Start with<select id="n_sfrom"><option value="${esc(cur.id)}">A copy of ${esc(cur.name)}</option><option value="">One step at 12:00 PM</option></select></label>
+      <div class="btns"><button id="n_no">Cancel</button><button class="primary" id="n_yes">Create</button></div></div></div>`;
+    this.$("#n_no").onclick = () => { box.innerHTML = ""; };
+    this.$("#n_yes").onclick = async () => {
+      this.sdirty = false;
+      const r = await this.scall({ cmd: "s_new", data: { name: this.$("#n_sname").value, copy_of: this.$("#n_sfrom").value || null } });
+      if (r) box.innerHTML = "";
+    };
   }
   /* ---------------- 0.9.2 Catalog tab: the catalog page in a frame, for the open screensaver ---------------- */
   renderCatalog() {
@@ -1408,7 +1733,7 @@ button.b { cursor: pointer; border: 0; font: inherit; font-size: 10px; } .rs { f
 /* 0.9.2 */
 #catpane { flex: 1; display: flex; flex-direction: column; min-height: 0; } #catpane[hidden], #body[hidden] { display: none; }
 /* 0.9.10 Devices / Users */
-#devpane, #userpane { flex: 1; min-height: 0; } #devpane[hidden], #userpane[hidden] { display: none; }
+#devpane, #userpane, #schedpane { flex: 1; min-height: 0; } #devpane[hidden], #userpane[hidden], #schedpane[hidden] { display: none; }
 :host([paneview]) .pickrow2, :host([paneview]) .acts, :host([paneview]) #lock { display: none !important; }
 :host([paneview]) #root { padding-bottom: 0 !important; }
 .dv { display: grid; grid-template-columns: 300px minmax(0, 1fr) 370px; height: 100%; min-height: 0; }
@@ -1440,9 +1765,60 @@ button.b { cursor: pointer; border: 0; font: inherit; font-size: 10px; } .rs { f
 .ut td { padding: 10px 8px; border-top: 1px solid var(--line); text-align: center; white-space: nowrap; } .ut tr.fixed td { opacity: .6; }
 .ut input[type=checkbox] { width: 18px; height: 18px; }
 :host([layout=phone]) .dv, :host([layout=two]) .dv { display: flex; flex-direction: column; height: auto; }
-:host([layout=phone]) #devpane, :host([layout=two]) #devpane, :host([layout=phone]) #userpane { overflow: auto; }
+:host([layout=phone]) #devpane, :host([layout=two]) #devpane, :host([layout=phone]) #userpane, :host([layout=two]) #userpane, :host([layout=phone]) #schedpane, :host([layout=two]) #schedpane { overflow: auto; }
 :host([layout=phone]) .dvm { order: -1; } :host([layout=phone]) .dvl, :host([layout=phone]) .dvr, :host([layout=two]) .dvl, :host([layout=two]) .dvr { border: 0; overflow: visible; }
 :host([layout=phone]) .ut { padding: 14px; }
+/* 0.9.11 Users / Schedules */
+button.danger { color: #ef9a9a; border-color: #6b2d2d; } .uv #uq { width: 100%; box-sizing: border-box; margin-bottom: 10px; }
+.sg { display: flex; align-items: center; justify-content: center; font-size: 11px; overflow: hidden; white-space: nowrap; }
+.linkbtn { background: none; border: 0; color: var(--acc); padding: 4px 0; cursor: pointer; } .back, .phoneonly { display: none; }
+.urow { align-items: flex-start; } .urow .un { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.urow .un small { margin: 0; white-space: normal; line-height: 1.35; } .chev { color: #777; align-self: center; }
+.ug { padding: 22px 30px; overflow: auto; min-width: 0; } .ugh { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; } .ugh h2 { font-weight: 400; margin: 0; font-size: 24px; }
+.ugrid { border-collapse: collapse; width: 100%; max-width: 900px; margin-top: 16px; } .ugrid th { font-size: 12px; font-weight: 500; color: var(--tx2); padding: 8px; }
+.ugrid th:first-child, .ugrid td:first-child { text-align: left; } .ugrid td { padding: 11px 8px; border-top: 1px solid var(--line); text-align: center; }
+.ugrid input { width: 20px; height: 20px; } .ugrid .na { color: #555; } .ugnote { max-width: 900px; margin-top: 14px; }
+.dlg.wide3 { width: min(460px, 92vw); } .two2 { display: flex; gap: 10px; } .two2 > * { flex: 1; } .dlg select { width: 100%; }
+.sm { display: flex; flex-direction: column; gap: 12px; padding: 16px 24px; overflow: auto; background: #0b0b0b; min-width: 0; }
+.sbar { display: flex; align-items: center; gap: 8px; } .sbar .dot { color: #ffb74d; font-size: 13px; } .sbar .ok { color: #81c784; font-size: 13px; }
+.sdays { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; } .sdays button { border-radius: 16px; padding: 5px 12px; font-size: 13px; }
+.sdays button.on { background: var(--acc); border-color: var(--acc); color: #fff; } .sm > .small { text-align: center; }
+.tl { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 10px 12px; align-items: center; background: #151a22; border: 1px solid #26344a; border-radius: 12px; padding: 18px 20px 10px 14px; }
+.tll { font-size: 12px; color: var(--tx2); line-height: 1.3; } .lane { position: relative; height: 64px; border-radius: 6px; overflow: hidden; background: #0e1218; }
+.lane.tab { display: grid; place-items: center; background: repeating-linear-gradient(45deg, #12161c 0 8px, #0e1218 8px 16px); } .lane.tab span { font-size: 12px; color: var(--tx2); }
+.sg { position: absolute; top: 0; bottom: 0; border-right: 2px solid #0b0b0b; cursor: pointer; box-sizing: border-box; } .sg.on { box-shadow: inset 0 0 0 2px var(--acc); }
+.hrs { position: relative; height: 18px; } .hrs span { position: absolute; transform: translateX(-50%); font-size: 11px; color: #777; } .hrs span:first-child { transform: none; } .hrs span:last-of-type { transform: translateX(-100%); }
+.hrs .now { position: absolute; bottom: 18px; height: 170px; width: 2px; background: #ff5252; pointer-events: none; }
+.tl { position: relative; overflow: hidden; }
+.ssum { background: #1f2a35; color: #cfe8ff; border-radius: 10px; padding: 9px 12px; font-size: 13px; }
+.sprob { border: 1px solid #6b2d2d; background: #2a1515; border-radius: 8px; padding: 7px 10px; font-size: 12px; color: #ffcdd2; }
+.stp { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 9px 10px; margin-bottom: 5px; background: #222; border-radius: 10px; }
+.stp small { margin-left: auto; color: var(--tx2); text-align: right; font-size: 12px; line-height: 1.35; } .stp.on { border-color: var(--acc); background: #1f3550; } .stp.off { opacity: .4; }
+.ssh { display: flex; align-items: center; gap: 8px; } .ssh h2 { flex: 1; }
+.sdc { display: flex; gap: 4px; } .sdc button { flex: 1; padding: 7px 0; font-size: 13px; } .sdc button.on { background: #1f3550; border-color: var(--acc); color: #cfe8ff; }
+.sdq { display: flex; gap: 4px; margin-top: 6px; } .sdq button { font-size: 12px; padding: 4px 8px; }
+.lv { float: right; color: var(--tx); } .pm { display: flex; align-items: center; gap: 8px; margin-top: 6px; } .pm input { flex: 1; } .pm button { width: 40px; height: 36px; padding: 0; font-size: 18px; flex: none; }
+.sdl { display: flex; align-items: center; gap: 8px; padding: 7px 4px; border-bottom: 1px solid #262626; font-size: 13px; } .sdl small { margin-left: auto; color: var(--tx2); white-space: nowrap; }
+.sdl .dn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .sdl .x { padding: 1px 8px; font-size: 12px; }
+.sd2 { width: 9px; height: 9px; border-radius: 50%; flex: none; background: #777; } .sd2.g { background: #66bb6a; } .sd2.y { background: #ffb74d; } .sd2.r { background: #e57373; }
+#sdevs input[type=search] { width: 100%; box-sizing: border-box; margin-bottom: 6px; }
+.sadd { width: min(640px, 94vw); height: min(720px, 90vh); height: min(720px, 90dvh); } .sadds { display: flex; gap: 8px; } .sadds input { flex: 1; } .sadds select { width: auto; }
+.sal { flex: 1; overflow: auto; padding: 4px 18px; min-height: 0; } .sal h3 { display: flex; align-items: center; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--tx2); font-weight: 500; margin: 14px 0 4px; }
+.pkd { display: flex; align-items: center; gap: 10px; padding: 9px 4px; border-bottom: 1px solid #262626; font-size: 14px; cursor: pointer; } .pkd small { margin-left: auto; color: var(--tx2); font-size: 12px; } .pkd input { width: 20px; height: 20px; }
+:host([layout=phone]) .phoneonly { display: block; } :host([layout=phone]) .deskonly { display: none; } :host([layout=phone]) .ssh .phoneonly { display: inline-block; }
+:host([layout=phone]) .srow { display: flex; gap: 6px; } :host([layout=phone]) .srow select { flex: 1; min-width: 0; }
+:host([layout=phone]) .uv:not([data-detail]) .ug, :host([layout=phone]) .uv:not([data-detail]) #ur { display: none; } :host([layout=phone]) .uv[data-detail] .dvl { display: none; }
+:host([layout=phone]) .uv .back { display: block; } :host([layout=phone]) .ug { padding: 12px 14px; } :host([layout=phone]) .ugh h2 { font-size: 20px; }
+:host([layout=phone]) .ugh .grow { display: none; } :host([layout=phone]) .ugh button { width: 100%; } :host([layout=phone]) .ugrid th, :host([layout=phone]) .ugrid td { padding: 9px 3px; }
+:host([layout=phone]) .sm { order: -1; padding: 10px 12px; } :host([layout=phone]) .tl { grid-template-columns: 1fr; gap: 4px; padding: 10px 12px 8px; } :host([layout=phone]) .lane { height: 34px; }
+:host([layout=phone]) .tll br, :host([layout=phone]) .tll small { display: none; } :host([layout=phone]) .tl > div:empty { display: none; }
+:host([layout=phone]) .sbar { position: fixed; left: var(--hl, 0); right: 0; bottom: 0; z-index: 40; padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); background: var(--app-header-background-color, var(--card)); border-top: 1px solid var(--line); }
+:host([layout=phone]) #schedpane { padding-bottom: 70px; } :host([layout=phone]) .sdays { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; scrollbar-width: none; } :host([layout=phone]) .sdays button { flex: none; }
+:host([layout=phone]) #sstep { position: fixed; left: var(--hl, 0); right: 0; bottom: 0; z-index: 45; max-height: 78vh; max-height: 78dvh; overflow: auto; background: var(--card); border-radius: 16px 16px 0 0;
+  box-shadow: 0 -8px 24px rgba(0,0,0,.6); padding: 8px 14px calc(14px + env(safe-area-inset-bottom, 0px)); transform: translateY(105%); transition: transform .2s; }
+:host([layout=phone][ssheet]) #sstep { transform: none; }
+:host([layout=phone]) .sadd { width: 100vw; height: 100vh; height: 100dvh; border-radius: 0; border: 0; }
+:host([layout=two]) .sv .sm { order: -1; } :host([layout=two]) .uv .ug { padding: 14px; }
 .using { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 10px 14px 0; padding: 8px 12px; background: #0b2a3a; border: 1px solid #1e5a85; border-radius: 10px; }
 .using .small { max-width: 900px; } #catframe { flex: 1; border: 0; width: 100%; min-height: 0; }
 nav b[data-view] { cursor: pointer; }

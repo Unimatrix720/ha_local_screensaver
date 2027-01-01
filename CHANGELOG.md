@@ -2,6 +2,22 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.9.11
+- **Permissions: View / Save / New / Delete for each area** (Screensavers, Templates, Catalog, Devices, Schedules, Users), plus **Setup** for Devices. View shows the tab; Save changes what's there; New creates; Delete removes. Ticking one ticks what it needs, and unticking View unticks the rest. Parts that aren't in the Studio yet show "—" (Screensavers New / Delete, Catalog Save / New / Delete).
+  - 0.9.10's boxes carry over so nobody gains or loses anything (Device setup becomes Devices Setup + New + Delete; Schedules becomes Schedules View).
+  - View only: screensavers and templates open without Save, Discard or Show (and never hold the lock). Templates: a new template or Save as new… needs New, Delete… needs Delete. Devices: changing a tablet's screensaver or schedule, Identify and Refresh now need Save; approving or turning down a pairing request needs New; Unpair needs Delete.
+- **Users tab, new layout.** The users with search and a short summary of each one's access, a View / Save / New / Delete / Setup grid for the one picked, and **Copy from another user…**. You can give only what you have, and never change yourself or an admin.
+  - **+ New user** (Users: New) makes a regular (not admin) Home Assistant login with a username and password, home network only by default, starting with a copy of someone's permissions.
+  - For logins made in the Studio: display name, home network only and **Reset password…** (Users: Save). Other logins are changed in Settings › People.
+  - **Delete from the Studio…** (Users: Delete) takes away every Studio permission; the Home Assistant login stays.
+- **Schedules tab.** The schedules with their device counts; a day picker (Today and the next six days) over a 24-hour timeline of Screensaver and Screen brightness; a summary of the schedule's devices with any that didn't stick or are offline listed.
+  - **Days per step:** each step runs on the days you pick (M T W T F S S, or Every day / Weekdays / Weekends). Steps that don't run on the picked day are dimmed. A day starts with whatever the last step of the day before left running. Steps from before run every day, so nothing changes for them.
+  - Step editor: Sunrise / Sunset (minutes before or after) / At a time, the days, and both brightness sliders with **− / +** for fine tuning (0–255, with the %).
+  - The schedule's devices with search, problems first, ✕ to take one off (hands off), and **+ Add devices…**: search, group by Schedule / Screensaver / Area, **Select all** per group, and which schedule each one is on now.
+  - Edits stay on the page until Save (or Discard). Adding and taking off devices, Send levels now (this schedule's devices only) and the All schedules settings apply right away.
+  - Permissions: View sees everything; Save changes steps, days, levels, the name, devices and Send levels now; New makes a schedule (a copy of the one open, or one step); Delete removes one (not Standard; its devices move to the schedule for new devices) and changes Keep levels in step and the schedule for new devices.
+- The Management dashboard's schedule steps show their days when they don't run every day.
+
 ## 0.9.10
 - **Studio for more than admins: Users tab.** Each Home Assistant user gets only the Studio parts they're given: Screensavers, Templates, Catalog, Devices, Device setup, Schedules, Users. Admins always get everything; nobody else gets anything until given it. Someone with **Users** sets other people's access, but can give only what they have themselves and can't change their own. The Studio now shows in the sidebar for every user; with nothing given it just says so.
 - **Devices tab.** Every paired tablet with search (name, screensaver, area, address) and Group by Screensaver / Area / Status / None, its status (showing / awake / offline, last check-in), and a live preview of what it shows at its own screen size.

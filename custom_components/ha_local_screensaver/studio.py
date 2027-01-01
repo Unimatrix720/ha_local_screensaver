@@ -304,7 +304,7 @@ class Studio:
                       "partner": mgr.footer_partner(mgr.look(EDITOR_KEY).get("header_file"))}
         holder = self.holder(s.key)
         return {"key": s.key, "name": mgr.screen_label(s.key), "is_default": s.key == DEFAULT_KEY,
-                "token": s.token, "can_edit": bool(holder and holder.token == s.token),
+                "token": s.token, "can_edit": bool(holder and holder.token == s.token), "look_only": s.look_only,
                 "locked_by": holder.user_name if holder and holder.token != s.token else None,
                 "unsaved": s.unsaved() - len(same) - (1 if "message_template_base" in s.edits else 0), "note": s.note or None, "sections": sections, "layout": layout,
                 "msections": msections,
@@ -713,7 +713,8 @@ class Studio:
         finally:
             STUDIO.reset(tok)
 
-    def open_template(self, user, tid: str | None, token: str | None = None, copy_of: str | None = None) -> Session:
+    def open_template(self, user, tid: str | None, token: str | None = None, copy_of: str | None = None,
+                      look_only: bool = False) -> Session:
         """A Templates tab session on template tid (None: a new one, from copy_of's look or the Default's)."""
         self._tidy()
         mgr = self.mgr
@@ -737,7 +738,10 @@ class Studio:
             s.tdraft = {"id": tid if tid in mgr.templates else None, "name": name, **look}
             s.tbase = dict(look)
         s.seen = time.monotonic()
-        if key not in self.locks:
+        s.look_only = look_only
+        if look_only and self.locks.get(key) == s.token:
+            self.locks.pop(key, None)
+        if key not in self.locks and not look_only:
             self.locks[key] = s.token
         mgr._refresh_images()
         return s
@@ -773,7 +777,7 @@ class Studio:
                 "can_reset": self.starter(tid) and mgr.edit_starters and s.tdraft.get("name") in mgr.starter_looks and any(
                     s.tdraft.get(f) != mgr.starter_looks[s.tdraft["name"]].get(f) for f in LOOK_FIELDS),
                 "used_by": mgr.template_users(tid) if tid in mgr.templates else [],
-                "can_edit": bool(holder and holder.token == s.token),
+                "can_edit": bool(holder and holder.token == s.token), "look_only": s.look_only,
                 "locked_by": holder.user_name if holder and holder.token != s.token else None,
                 "unsaved": len(changed) if tid in mgr.templates else max(1, len(changed)), "note": s.note or None,
                 "sections": sections, "follow": follow, "fonts": _fonts(), "sample": s.sample, "cards": s.cards,
@@ -953,13 +957,14 @@ async def api(hass: HomeAssistant, user, msg: dict) -> dict:
     cmd = msg["cmd"]
     from . import studio_devices as sd  # noqa: PLC0415
     mine = sd.boxes(mgr, user)                       # 0.9.10: only what this login was given (admins: all)
+    can = sd.perms(mgr, user)                        # 0.9.11: View / Save / New / Delete per area
     if cmd == "me":
-        return {"boxes": sorted(mine, key=sd.BOXES.index), "admin": bool(user and user.is_admin),
-                "name": user.name if user else "", "version": VERSION}
+        return {"boxes": sorted(mine, key=sd.BOXES.index), "perms": sorted(can, key=sd.ALL.index),
+                "admin": bool(user and user.is_admin), "name": user.name if user else "", "version": VERSION}
     if not mine:
         raise ValueError("The Studio isn't available for your login.")
     if cmd.startswith("d_"):                          # the Devices tab
-        sd.need(mgr, user, "devices")
+        sd.need(mgr, user, "devices.view")
         if cmd == "d_list":
             return sd.devices_list(mgr, user)
         if cmd == "d_view":
@@ -972,16 +977,31 @@ async def api(hass: HomeAssistant, user, msg: dict) -> dict:
             return {**sd.devices_list(mgr, user), "note": note}
         raise ValueError(f"Unknown command {cmd}")
     if cmd.startswith("u_"):                          # the Users tab
-        sd.need(mgr, user, "users")
+        sd.need(mgr, user, "users.view")
+        uid, data = msg.get("key") or "", msg.get("data") or {}
         if cmd == "u_list":
             return await sd.users_list(mgr, user)
         if cmd == "u_set":
-            return await sd.users_set(mgr, user, msg.get("key") or "", msg.get("field") or "", bool(msg.get("on")))
+            return await sd.users_set(mgr, user, uid, msg.get("field") or "", bool(msg.get("on")))
+        if cmd == "u_copy":
+            return await sd.users_copy(mgr, user, uid, str(msg.get("value") or ""))
+        if cmd == "u_new":
+            return await sd.users_new(mgr, user, data)
+        if cmd == "u_login":
+            return await sd.users_login(mgr, user, uid, data)
+        if cmd == "u_remove":
+            return await sd.users_remove(mgr, user, uid)
         raise ValueError(f"Unknown command {cmd}")
+    if cmd.startswith("s_"):                          # 0.9.11 the Schedules tab
+        sd.need(mgr, user, "schedules.view")
+        from . import studio_schedules as ss  # noqa: PLC0415
+        return await ss.api(mgr, user, can, cmd, msg)
     if cmd in ("tstart", "topen"):
-        sd.need(mgr, user, "templates")
+        sd.need(mgr, user, "templates.view")
+        if cmd == "topen" and not (msg.get("key") or None):
+            sd.need(mgr, user, "templates.new")
     elif cmd in ("start", "open") and not mine & {"screensavers", "catalog"}:
-        sd.need(mgr, user, "screensavers")
+        sd.need(mgr, user, "screensavers.view")
     if cmd == "start":
         return {"screensavers": [{"key": k, "name": mgr.screen_label(k), "editing": (h.user_name if (
                     h := st.holder(k)) and h.user_id != user.id else None)} for k in mgr.screen_keys()],
@@ -993,12 +1013,13 @@ async def api(hass: HomeAssistant, user, msg: dict) -> dict:
         tid = msg.get("key") or None
         if tid and tid not in mgr.templates:
             raise ValueError("That template is gone.")
-        return st.state(st.open_template(user, tid, msg.get("token"), msg.get("value")))
+        return st.state(st.open_template(user, tid, msg.get("token"), msg.get("value"),
+                                         look_only="templates.save" not in can))
     if cmd == "open":
         key = msg.get("key") or DEFAULT_KEY
         if key not in mgr.screen_keys():
             raise ValueError("That screensaver is gone.")
-        s = st.open(user, key, msg.get("token"), look_only="screensavers" not in mine)
+        s = st.open(user, key, msg.get("token"), look_only="screensavers.save" not in can)
         mgr._refresh_images()
         return st.state(s)
     s = st.get(msg.get("token"))
@@ -1014,9 +1035,15 @@ async def api(hass: HomeAssistant, user, msg: dict) -> dict:
         return {"can_edit": st.can_edit(s), "locked_by": (h.user_name if (h := st.holder(s.key)) and h.token != s.token
                                                           else None), "note": s.note or None}
     if s.kind == "template":
-        sd.need(mgr, user, "templates")
+        sd.need(mgr, user, "templates.view")
+        if cmd == "delete":
+            sd.need(mgr, user, "templates.delete")
+        elif cmd == "save" and (msg.get("on") or s.tdraft.get("id") not in mgr.templates):
+            sd.need(mgr, user, "templates.new")           # Save as new… / a new template's first Save
+        elif cmd not in ("choices", "close", "sample", "cards", "state", "heartbeat"):
+            sd.need(mgr, user, "templates.save")
         return await _tapi(st, s, cmd, msg)
-    if cmd not in ("choices", "close") and "screensavers" not in mine:   # Catalog only: look, don't change
+    if cmd not in ("choices", "close") and "screensavers.save" not in can:   # View / Catalog only: look, don't change
         raise ValueError("That isn't available for your login.")
     if cmd == "take_over":
         st.take_over(s)
@@ -1108,7 +1135,7 @@ async def _tapi(st: Studio, s: Session, cmd: str, msg: dict) -> dict:
                                   vol.Optional("target"): str, vol.Optional("item"): str, vol.Optional("slot"): str,
                                   vol.Optional("name"): str, vol.Optional("on"): bool, vol.Optional("viewer"): str,
                                   vol.Optional("width"): vol.Any(None, int), vol.Optional("height"): vol.Any(None, int),
-                                  vol.Optional("sub"): str})
+                                  vol.Optional("sub"): str, vol.Optional("data"): dict})
 @websocket_api.async_response
 async def ws_studio(hass: HomeAssistant, conn, msg: dict) -> None:
     try:
