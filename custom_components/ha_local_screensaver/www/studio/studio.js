@@ -1545,11 +1545,11 @@ class ScreensaverStudio extends HTMLElement {
   }
   drawUsers(m, U, u, mine, fixed, others) {
     m.innerHTML = `<button class="linkbtn back" id="mback">‹ Management</button>
-      <div class="cbar ubar">${this.pkBtn("u_pk", u.name || "Users", "User")}${mine.has("users.new") ? `<button id="unew">+<span class="wtxt"> New user</span></button>` : ""}
+      <div class="ucols"><div class="ucol"><div class="cbar ubar">${this.pkBtn("u_pk", u.name || "Users", "User")}${mine.has("users.new") ? `<button id="unew">+<span class="wtxt"> New</span></button>` : ""}
 <span class="grow"></span>
         ${fixed ? `<span class="small">${u.admin ? "admin: always has everything" : u.self ? "you: someone else changes your groups" : ""}</span>`
           : `<span class="savebar"><span class="${this.udirty() ? "dot" : "ok"}">${this.udirty() ? "● Unsaved changes" : "All saved"}</span><button id="u_disc" ${this.udirty() ? "" : "disabled"}>Discard</button><button class="primary" id="u_save" ${this.udirty() ? "" : "disabled"}>Save</button></span>`}</div>
-      <div class="ucols"><div id="ug" class="ugw"></div><aside id="ur" class="urw"></aside></div>`;
+      <div id="ug" class="ugw"></div></div><aside id="ur" class="urw"></aside></div>`;
     m.querySelector("#mback").onclick = () => { if (!this.leaveOk()) return; this.mdetail = false; this.renderManage(); };
     m.querySelector("#u_pk").onclick = () => this.pick({ title: "Users", cur: this.usel,
       items: U.users.map(x => ({ id: x.id, name: x.name, detail: [x.admin ? "admin" : x.made ? "made here" : "", x.summary].filter(Boolean).join(" · ") })),
@@ -1606,11 +1606,11 @@ class ScreensaverStudio extends HTMLElement {
     const redraw = () => this.keepScroll(m, () => this.drawGroups(m, R, g));
     this.gopen = this.gopen || {};
     m.innerHTML = `<button class="linkbtn back" id="mback">‹ Management</button>
-      <div class="cbar ubar">${this.pkBtn("g_pk", g ? g.name : "Permission groups", "Group")}${R.can_new ? `<button id="gnew">+<span class="wtxt"> New</span></button>` : ""}
+      <div class="ucols"><div class="ucol"><div class="cbar ubar">${this.pkBtn("g_pk", g ? g.name : "Permission groups", "Group")}${R.can_new ? `<button id="gnew">+<span class="wtxt"> New</span></button>` : ""}
         ${g && (g.editable || R.can_new) ? `<span class="more"><button id="gmore" aria-label="More">⋯</button><span id="gmenu" class="menu" hidden>${g.editable ? `<button id="gren">Rename…</button>` : ""}${R.can_new ? `<button id="gcopy">Copy…</button>` : ""}${g.deletable ? `<button id="gdel" class="danger">Delete…</button>` : ""}</span></span>` : ""}
         <span class="grow"></span>${g ? (ro ? `<span class="small">Gives more than you have: look only</span>`
           : `<span class="savebar"><span class="${dirty ? "dot" : "ok"}">${dirty ? "● Unsaved changes" : "All saved"}</span><button id="g_disc" ${dirty ? "" : "disabled"}>Discard</button><button class="primary" id="g_save" ${dirty ? "" : "disabled"}>Save</button></span>`) : ""}</div>
-      ${g ? `<div class="ucols"><div class="ugw" id="gg"></div><aside class="urw" id="gr"></aside></div>` : `<div class="empty">No permission groups yet.${R.can_new ? " Make one with + New." : ""}</div>`}`;
+      ${g ? `<div class="ugw" id="gg"></div></div><aside class="urw" id="gr"></aside></div>` : `<div class="empty">No permission groups yet.${R.can_new ? " Make one with + New." : ""}</div></div></div>`}`;
     const $ = id => m.querySelector("#" + id);
     $("mback").onclick = () => { if (!this.leaveOk()) return; this.mdetail = false; this.renderManage(); };
     $("g_pk").onclick = () => this.pick({ title: "Permission groups", cur: g && g.id, items: R.groups.map(x => ({ id: x.id, name: x.name, detail: `${x.members} ${x.members === 1 ? "person" : "people"}` })),
@@ -2600,8 +2600,8 @@ button.b { cursor: pointer; border: 0; font: inherit; font-size: 10px; } .rs { f
 /* 0.9.10 Devices / Users */
 #devpane, #userpane, #schedpane, #mgmtpane { flex: 1; min-height: 0; } #devpane[hidden], #userpane[hidden], #schedpane[hidden], #mgmtpane[hidden] { display: none; }
 .dv.mv { grid-template-columns: 300px minmax(0, 1fr); } .mm { padding: 22px 30px; overflow: auto; max-width: 760px; }
-.mm.wide { max-width: none; padding: 0; display: flex; flex-direction: column; } .ubar { padding: 12px 22px; border-bottom: 1px solid var(--line); }
-.ucols { flex: 1; display: flex; min-height: 0; } .ugw { flex: 1; overflow: auto; padding: 16px 24px; background: #0b0b0b; min-width: 0; } .urw { width: 360px; border-left: 1px solid var(--line); padding: 18px 16px; overflow: auto; }
+.mm.wide { max-width: none; padding: 0; margin: 0; display: flex; flex-direction: column; } .ubar { padding: 12px 22px; border-bottom: 1px solid var(--line); }
+.ucols { flex: 1; display: flex; min-height: 0; } .ucol { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; } .ugw { flex: 1; overflow: auto; padding: 16px 24px; background: #0b0b0b; min-width: 0; } .urw { width: 360px; border-left: 1px solid var(--line); padding: 18px 16px; overflow: auto; }
 .ugw h3, .urw h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--tx2); font-weight: 500; margin: 4px 0 10px; }
 :host([layout=phone]) .mm.wide .back { margin: 10px 14px 0; } :host([layout=phone]) .ubar { padding: 10px 12px; flex-wrap: wrap; } :host([layout=phone]) .ubar .grow { display: none; }
 :host([layout=phone]) .ucols, :host([layout=two]) .ucols { flex-direction: column; } :host([layout=phone]) .urw, :host([layout=two]) .urw { width: auto; border-left: 0; border-top: 1px solid var(--line); }

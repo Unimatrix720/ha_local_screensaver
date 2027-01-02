@@ -2,6 +2,10 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.10.0b3 (beta)
+- **Permission groups and Users use the Screensavers layout.** The bar (picker, + New, ⋯, All saved, Discard, Save) sits on top of the middle column only, so Save ends between the middle and right columns. The right column runs full height, from the top tabs down.
+- Users: "+ New user" is now "+ New", like the other pages.
+
 ## 0.10.0b2 (beta)
 - **Save and Discard on Permission groups and Users**, like the Screensavers tab. Changes (scopes, ticks, items, name, members, switches; a person's groups, display name and home network only) wait until Save. Discard throws them away, and leaving the page with unsaved changes asks first. A group is saved all at once, and checked all at once: nothing is saved if any of it gives more than you have.
 - The Permission groups bar matches Screensavers: picker, + New, ⋯, then All saved / Unsaved changes, Discard and Save.
