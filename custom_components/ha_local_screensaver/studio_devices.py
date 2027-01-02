@@ -176,6 +176,28 @@ async def users_group(mgr, user, uid: str, gid: str, on: bool) -> dict:
     return await users_list(mgr, user)
 
 
+async def users_groups(mgr, user, uid: str, want: list) -> dict:
+    """0.10.0b2 Save on the Users page: their groups become these. Only groups you can change may be added or
+    dropped; groups you can't change stay as they are."""
+    from . import access  # noqa: PLC0415
+    need(mgr, user, "users.save")
+    await _target(mgr, user, uid)
+    if uid == user.id:
+        raise ValueError("You can't change your own groups.")
+    want = {str(g) for g in want or [] if str(g) in mgr.groups}
+    have = set(access.groups_of(mgr, uid))
+    for gid in want ^ have:
+        g = mgr.groups[gid]
+        if not (access.covers(mgr, user, "groups", gid, "save") and access.within(mgr, user, g)):
+            raise ValueError(f"You can't change {g['name']}.")
+    for gid in want - have:
+        mgr.groups[gid]["members"].append(uid)
+    for gid in have - want:
+        mgr.groups[gid]["members"].remove(uid)
+    mgr._save()
+    return await users_list(mgr, user)
+
+
 async def users_remove(mgr, user, uid: str) -> dict:
     """Delete from the Studio: out of every group. Only if you can change every group they're in."""
     from . import access  # noqa: PLC0415

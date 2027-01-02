@@ -1105,6 +1105,8 @@ async def _api(hass: HomeAssistant, user, msg: dict) -> dict:
             return await sd.users_list(mgr, user)
         if cmd == "u_group":                          # 0.10.0: add to / take out of a permission group
             return await sd.users_group(mgr, user, uid, str(msg.get("field") or ""), bool(msg.get("on")))
+        if cmd == "u_groups":                         # 0.10.0b2: Save on the Users page
+            return await sd.users_groups(mgr, user, uid, data.get("groups") or [])
         if cmd == "u_new":
             return await sd.users_new(mgr, user, data)
         if cmd == "u_login":

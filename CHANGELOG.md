@@ -2,6 +2,13 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.10.0b2 (beta)
+- **Save and Discard on Permission groups and Users**, like the Screensavers tab. Changes (scopes, ticks, items, name, members, switches; a person's groups, display name and home network only) wait until Save. Discard throws them away, and leaving the page with unsaved changes asks first. A group is saved all at once, and checked all at once: nothing is saved if any of it gives more than you have.
+- The Permission groups bar matches Screensavers: picker, + New, ⋯, then All saved / Unsaved changes, Discard and Save.
+- Rows follow the tab order: Screensavers, Templates, Devices, Schedules, then Calendars, Photo folders and Permission groups. "Tablets" is now **Devices**.
+- Fixed: ticking something further down the page jumped back to the top.
+- Fixed: the tick-several picker showed a sideways scroll bar.
+
 ## 0.10.0b1 (beta)
 - **Permission groups** (Management › Permission groups) replace per-user permissions. A group covers, per kind, **None**, **Only these** (pick them) or **All** (including ones added later): Screensavers (All includes the Default), Tablets, Templates, Schedules, Calendars, Photo folders (a screensaver's own folder comes with it) and Permission groups. Each kind has its own View / Save / New / Delete (Setup for tablets) ticks. Install-wide areas (Users, General, Calendars and Photos settings, Alarm, Access & Pairing, Weather, Logins, Dashboard, Backup, Activity, About) have ticks too.
 - People get the total of their groups. Nobody can give more than they have, manage a group that gives more than they have, or change their own groups. Admins always have everything.

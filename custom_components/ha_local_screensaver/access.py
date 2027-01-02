@@ -25,9 +25,9 @@ from .const import DEFAULT_KEY
 
 # kind: (label, the "area" its permissions use, the levels it offers)
 KINDS: dict[str, tuple[str, str, tuple[str, ...]]] = {
-    "screensavers": ("Screensavers", "screensavers", ("view", "save", "new", "delete")),
-    "tablets": ("Tablets", "devices", ("view", "save", "new", "delete", "setup")),
+    "screensavers": ("Screensavers", "screensavers", ("view", "save", "new", "delete")),   # 0.10.0b2: tab order
     "templates": ("Templates", "templates", ("view", "save", "new", "delete")),
+    "tablets": ("Devices", "devices", ("view", "save", "new", "delete", "setup")),
     "schedules": ("Schedules", "schedules", ("view", "save", "new", "delete")),
     "calendars": ("Calendars", "calendar_use", ("view",)),
     "folders": ("Photo folders", "catalog", ("view", "save", "new", "delete")),
@@ -407,7 +407,8 @@ async def _refresh_admins(mgr) -> None:
 
 
 async def api(mgr, actor, cmd: str, msg: dict) -> dict:
-    """g_list, g_new, g_rename, g_copy, g_delete, g_row (scope / a level / items), g_install, g_switch, g_member."""
+    """g_list, g_new, g_rename, g_copy, g_delete, g_save (the whole group), g_row (scope / a level / items), g_install,
+    g_switch, g_member."""
     await _refresh_admins(mgr)
     data, gid = msg.get("data") or {}, msg.get("key") or ""
     mine = perms(mgr, actor)
@@ -493,6 +494,56 @@ async def api(mgr, actor, cmd: str, msg: dict) -> dict:
         if not within(mgr, actor, new):
             raise ValueError("You can only give what you can do yourself.")
         mgr.groups[gid] = new
+    elif cmd == "g_save":                             # 0.10.0b2: the whole group at once (Save on the page)
+        g = _manage(mgr, actor, gid)
+        name = re.sub(r"\s+", " ", str(data.get("name") or "")).strip()[:60]
+        if not name:
+            raise ValueError("Type a name for the group.")
+        if any(k != gid and o["name"].lower() == name.lower() for k, o in mgr.groups.items()):
+            raise ValueError(f"There's already a group called {name}.")
+        new = copy.deepcopy(g)
+        new["name"] = name
+        for kind, r in (data.get("rows") or {}).items():
+            if kind not in KINDS:
+                raise ValueError("Unknown row.")
+            sc = r.get("scope")
+            if sc not in SCOPES:
+                raise ValueError("Pick None, Only these or All.")
+            offered = KINDS[kind][2]
+            can = [] if sc == "none" else close_levels([x for x in r.get("can") or [] if x in offered], offered) or ["view"]
+            valid = dict(all_items(mgr, kind))
+            items = [str(x) for x in dict.fromkeys(r.get("items") or []) if str(x) in valid]
+            if kind == "groups" and gid in items:
+                raise ValueError("A group can't manage itself.")
+            new["rows"][kind] = {"scope": sc, "items": items, "can": can}
+        if "install" in data:
+            new["install"] = {}
+            for a, lvs in (data.get("install") or {}).items():
+                if a not in INSTALL:
+                    raise ValueError("Unknown permission.")
+                cur = close_levels([x for x in lvs or [] if x in INSTALL[a][1]], INSTALL[a][1])
+                if cur:
+                    new["install"][a] = cur
+        for f in ("studio_only", "kiosk"):
+            if f in data:
+                new[f] = bool(data[f])
+        if "members" in data:
+            want = [str(u) for u in dict.fromkeys(data.get("members") or [])]
+            for uid in set(want) ^ set(g["members"]):
+                if uid == actor.id:
+                    raise ValueError("You can't change your own groups.")
+                if uid in want:
+                    t = await mgr.hass.auth.async_get_user(uid)
+                    if t is None or t.system_generated:
+                        raise ValueError("That person is gone.")
+                    if t.is_admin:
+                        raise ValueError("Admins always have everything; they aren't put in groups.")
+            new["members"] = want
+        new = clean_group(new)
+        if not within(mgr, actor, new):
+            raise ValueError("You can only give what you can do yourself.")
+        mgr.groups[gid] = new
+        note = f"Saved {name}."
     elif cmd == "g_member":
         g = _manage(mgr, actor, gid)
         uid, on = str(data.get("user") or ""), bool(data.get("on"))
