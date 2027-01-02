@@ -346,9 +346,6 @@ def _device(mgr, tid: str, setup: bool, admin: bool) -> dict:
         "size": {"w": w, "h": h, "dpr": dpr, "override": rec.get("screen_override")},
         "checkin": {"on": mgr.checkin_on(vk), "minutes": mgr.offline_minutes(vk)},
         "refresh": setting(mgr, vk),
-        # 0.9.17: photo copies: default (follows All devices), match (a copy its size) or original
-        "photo_size": rec.get("photo_size") if rec.get("photo_size") in ("match", "original") else "default",
-        "photo_copy": (lambda b: "the photo itself" if b == 0 else f"{b} px")(mgr.photo_bucket(vk)),
     }
     if setup:
         addrs = [a for a in [rec.get("address") or rec.get("ip")] if a]
@@ -389,8 +386,7 @@ def devices_list(mgr, user) -> dict:
         up = mgr.upkeep
         out["all"] = {"restart": up["restart"], "non_fully": up["non_fully"], "new_refresh": up["new_on"],
                       "new_hours": up["new_hours"], "new_checkin": mgr.new_checkin_on(),
-                      "new_minutes": mgr.new_checkin_minutes(), "new_schedule": mgr.sched_new,
-                      "photo_mode": mgr.photo_mode(None)}
+                      "new_minutes": mgr.new_checkin_minutes(), "new_schedule": mgr.sched_new}
     return out
 
 
@@ -429,12 +425,6 @@ async def device_set(mgr, user, msg: dict) -> None:
             if v not in mgr.schedules:
                 raise ValueError("That schedule is gone.")
             mgr.sched_new = v
-        elif f == "photo_mode":                                # 0.9.17: the default for every device
-            if v not in ("match", "original"):
-                raise ValueError("Pick Match each screen or Original.")
-            mgr.set_install("photo_mode", v)
-            mgr.start_rescan()
-            mgr._notify_all()
         else:
             raise ValueError("Unknown setting.")
         mgr._save()
@@ -493,13 +483,6 @@ async def device_set(mgr, user, msg: dict) -> None:
             if not m:
                 raise ValueError("Type a size like 1920x1200.")
             mgr.set_screen_override(vk, int(m[1]), int(m[2]))
-    elif f == "photo_size":                                    # 0.9.17: this device's photo copies
-        if v not in ("default", "match", "original"):
-            raise ValueError("Pick Default, Match the screen or Original.")
-        rec.pop("photo_size", None) if v == "default" else rec.__setitem__("photo_size", v)
-        mgr._save_pairing()
-        mgr.start_rescan()
-        mgr.bump(vk, "reload")
     elif f == "fully_pin":
         if v and v not in {fd.id for fd in schedules.fully_devices(mgr.hass, mgr)}:
             raise ValueError("That Fully Kiosk device is gone.")

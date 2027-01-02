@@ -15,7 +15,7 @@ Tap any picture for the full size. See the [template gallery](#gallery-starter-t
 ## What it does
 
 - Photos from any folder in `/media`, including a NAS share added through **Settings → System → Storage → Add network storage** (choose *Media*).
-- Photos are copied into a cache (`/config/.cache/ha_local_screensaver`, left out of Home Assistant backups), one copy per screen size in use (0.9.17). The devices are only ever served those copies (or, set per device, the photo itself), so the screensaver keeps working if the NAS is offline.
+- Photos are copied into a cache (`/config/.cache/ha_local_screensaver`, left out of Home Assistant backups), one copy per photo with its long side at most the Photo size (1080p, 1440p or 4K, default 4K; portrait or landscape). The devices are only ever served those copies, so the screensaver keeps working if the NAS is offline.
 - The photo folders are only read at HA startup, by the **Nightly rescan** (3:00 AM by default) and when you press **Photo rescan**, so the NAS isn't touched in between.
 - A **Photo library** keeps the folder list short: each screensaver's Photo folder list only shows that folder and its subfolders, not every folder on the NAS.
 - Clock, weather and agenda cards. Each one can be shown or hidden. The weather card can show the current weather, the forecast, or both.
@@ -118,7 +118,7 @@ Built for venues with many rooms: each screen keeps a list of calendars, so 30 c
 ## Photos
 
 - **Photo order:** Random shows every photo once, shuffled, before any repeats. The two Sequential choices go A to Z by folder path, then name (case doesn't matter; `IMG_2` comes before `IMG_10`), and wrap back to A. *Continue* picks up after the last photo that device showed (kept in the device's browser, so each device has its own place); *from start* begins at the first photo each time the screensaver opens.
-- **Photo size** (Configure → Photo size): 1080p (1920 × 1080), 1440p (2560 × 1440) or **4K** (3840 × 2160, default). Bigger photos shrink to fit, keeping their shape; smaller ones are copied as they are. Changing it rebuilds the copies in the background.
+- **Photo size** (Studio › Management › Photos, or Configure → Photo size): 1080p, 1440p or **4K** (default): the long side of each copy (1920, 2560 or 3840 px), portrait or landscape. Bigger photos shrink to fit, keeping their shape; smaller ones are copied as they are. Changing it rebuilds the copies in the background.
 - **Photo library** (Configure → Photo library): open folders one level at a time, pick **Use this folder**, then check or change the path and save. Every screensaver's **Photo folder** list shows the library and its subfolders (2 levels), so a NAS with thousands of folders stays easy to pick from. For a venue, make one library (e.g. `Screensavers`) with a subfolder per room.
 - **Photo folder path**: the same setting as the Photo folder list, as text. Picking in the list fills it in (easy to copy); typing a path uses any folder under `/media`, also outside the library. `/media/` in front and backslashes are fine. If a folder in use can't be read (typo, or the NAS is offline), **Settings → Repairs** lists it.
 - **Photo share** (diagnostic): where to copy photos for that screensaver's folder, ready to paste into File Explorer, e.g. `\\homeassistant.local\media\Screensaver\Gallery` (needs the **Samba share** add-on). Its `mac` attribute has the `smb://` address. If the folder is on network storage, it shows the NAS share instead, e.g. `\\192.168.1.5\Media\Pictures\Gallery`.
@@ -287,7 +287,7 @@ An admin-only page in Home Assistant's sidebar (**Screensaver Studio**, `/screen
 - **Users, Logins & Kiosk Mode, Dashboard, Backup, Activity, About in Management** (0.9.14); Configure opens to the Studio, with the old menus under Classic settings.
 - **Sample messages in the Studio** (0.9.15): a Samples switch and ▶ Play in the Message view to test message rotation, in the preview or on a screen.
 - **Browse screensavers** (0.9.16): every screensaver as a picture, to find and open one; Random shows every photo before repeating.
-- **Photo upkeep** (0.9.17): copies per screen size, upload masters (4K / 8K / Full size), per-device photo size, own folders, folder upload, storage line.
+- **Photo upkeep** (0.9.17, 0.9.19): one copy size, upload masters (4K / 8K / Full size), own folders, folder upload, storage line.
 - **Message view** (0.9.8): a Screen / Message switch above the preview; the message board full size, edited like a template (click its parts), with What it says, Shows as and the template it comes from.
 - **Default message templates** (0.9.8): the templates that ship with the integration can be changed unless Configure › Message templates › Edit default message templates is off; Reset to original puts back the shipped look.
 - **Phones and tablets** (0.9.6): under ~600 px wide the preview is on top and settings slide up from the bottom; 600–1100 px shows two columns; Save is in a bar at the bottom. On a touchscreen, Card layout is tap a card, then tap where it goes.

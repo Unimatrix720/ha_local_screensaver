@@ -2,6 +2,11 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.9.19
+- **Back to one photo copy size** (Management › Photos › Photo size: 1080p, 1440p or **4K**, the default). Each photo's long side is brought down to that size, portrait or landscape, keeping its shape. Photos that already fit are used as they are. The per-screen copies and per-device Photo size from 0.9.17 are removed, which also fixes two bugs found before release: small photos could drop out of rotation when a 1280 px screen checked in, and Open access mode could keep remaking copies when one screensaver had screens of different sizes.
+- The copies stay out of Home Assistant backups. The first rescan after updating remakes every copy once (screens keep showing the old ones until the new ones are ready), so a big NAS library keeps the box busy for a while.
+- "Keep the originals" is now "Keep the originals of uploaded photos": it only applies to photos uploaded through the Studio. Photos in your own folders (a NAS, a file share) are never changed or deleted.
+
 ## 0.9.18
 - **One preview size picker** in the same row as Screen | Message, on Screensavers and Templates: ‹ [Lobby Kiosk · 1920 × 1200 ▾] ›. The list groups Its devices (one entry per screen size, with how many tablets share it), Standard sizes, and Custom…. The arrows step through the sizes. It replaces the row of size buttons and "More sizes", so it stays tidy with any number of screen sizes. On phones the size shows under the row.
 

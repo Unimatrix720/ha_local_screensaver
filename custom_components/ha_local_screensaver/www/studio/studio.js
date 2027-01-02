@@ -17,7 +17,6 @@ const PAGE_IDS = [["clock", "clock"], ["weather", "weather"], ["agenda", "calend
 // 0.9.5 Templates tab: the parts of the board (CSS selectors in the frame) and the setting each opens
 const TPL_IDS = [["#bhdr", "header"], ["#bmsg .bt", "title"], ["#bmsg .bs", "content"], ["#bftr", "footer"],
   ["#agenda", "card"], ["#ctl", "card"]];
-const PSZ = { match: "Match each screen", original: "Original" };   // 0.9.17 photo copies
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 class ScreensaverStudio extends HTMLElement {
@@ -924,12 +923,9 @@ class ScreensaverStudio extends HTMLElement {
       r.innerHTML = `<h2>All devices</h2><h3>Device upkeep</h3>${tg("a_restart", "Refresh after HA restart", A.restart)}${tg("a_non", "Include non-Fully devices", A.non_fully)}
         <h3>New devices</h3>${tg("a_ck", "Check-in alerts", A.new_checkin)}<label class="f2">Alert after (minutes)<input type="number" id="a_min" min="5" step="5" value="${A.new_minutes}"></label>
         ${tg("a_rf", "Page refresh", A.new_refresh)}<label class="f2">Refresh every (hours of screensaver)<input type="number" id="a_hr" min="1" value="${A.new_hours}"></label>
-        <div class="f2">Schedule${this.pkBtn("a_sch", (D.schedules.find(x => x.id === A.new_schedule) || { name: "None" }).name, "Schedule for new devices")}</div>
-        <h3>Photos</h3><div class="f2">Photo size${this.pkBtn("a_psz", PSZ[A.photo_mode] || "Match each screen", "Photo size for every device")}</div>
-        <p class="small">The default for every device (each can pick its own). Match each screen: a copy made for the screen's size, sharp and quick. Original: the photo file itself (bigger downloads, slower on tablets).</p>`;
+        <div class="f2">Schedule${this.pkBtn("a_sch", (D.schedules.find(x => x.id === A.new_schedule) || { name: "None" }).name, "Schedule for new devices")}</div>`;
       const on = (id, f) => { const e = r.querySelector("#" + id); e.onchange = () => this.dsetv(f, e.type === "checkbox" ? e.checked : e.value, "all"); };
       on("a_restart", "restart"); on("a_non", "non_fully"); on("a_ck", "new_checkin"); on("a_min", "new_minutes"); on("a_rf", "new_refresh"); on("a_hr", "new_hours");
-      r.querySelector("#a_psz").onclick = () => this.pick({ title: "Photo size for every device", cur: A.photo_mode, items: [{ id: "match", name: "Match each screen", detail: "recommended" }, { id: "original", name: "Original", detail: "the photo file itself" }], onPick: v => this.dsetv("photo_mode", v, "all") });
       r.querySelector("#a_sch").onclick = () => this.pick({ title: "Schedule for new devices", cur: A.new_schedule, items: D.schedules.map(x => ({ id: x.id, name: x.name })), onPick: v => this.dsetv("new_schedule", v, "all") });
       return;
     }
@@ -945,7 +941,6 @@ class ScreensaverStudio extends HTMLElement {
       ${sched}
       ${S ? `${tg("d_ck", "Check-in alerts", d.checkin.on)}<label class="f2">Alert after (minutes)<input type="number" id="d_min" min="5" step="5" value="${d.checkin.minutes}"></label>
         ${tg("d_rf", "Page refresh", d.refresh.on)}<label class="f2">Refresh every (hours of screensaver)<input type="number" id="d_hr" min="1" value="${d.refresh.hours}"></label>
-        <div class="f2">Photo size <small>gets ${esc(d.photo_copy)}</small>${this.pkBtn("d_psz", d.photo_size === "default" ? `Default (${PSZ[D.all ? D.all.photo_mode : "match"]})` : PSZ[d.photo_size], "Photo size")}</div>
         <label class="f2">Screen size <small>${d.size.w ? `reported ${d.size.w}×${d.size.h} @ ${d.size.dpr}×` : ""}</small><input id="d_size" placeholder="As reported (or type 1920x1200)" value="${d.size.override ? d.size.override.join("x") : ""}"></label>`
         : `<p class="small">Last check-in ${esc(d.last_seen)}</p>`}
       <div class="btns">${D.can.save ? `<button id="d_refresh">⟳ Refresh now</button><button id="d_ident">◎ Identify</button>` : ""}${D.can.delete ? `<button id="d_unpair" class="danger">Unpair…</button>` : ""}</div>
@@ -965,7 +960,6 @@ class ScreensaverStudio extends HTMLElement {
     bind("d_name", "name"); bind("d_uf", "uses_fully"); bind("d_ck", "checkin");
     if ($("d_scr")) $("d_scr").onclick = () => this.pick({ title: `Screensaver for ${d.name}`, cur: d.screensaver, items: D.screensavers.map(x => ({ id: x.key, name: x.name })), onPick: v => this.dsetv("screensaver", v) });
     if ($("d_sch")) $("d_sch").onclick = () => this.pick({ title: `Schedule for ${d.name}`, cur: d.schedule.id, items: [...D.schedules.map(x => ({ id: x.id, name: x.name })), { id: "None", name: "None", detail: "hands off" }], onPick: v => this.dsetv("schedule", v) });
-    if ($("d_psz")) $("d_psz").onclick = () => this.pick({ title: `Photo size for ${d.name}`, cur: d.photo_size, items: [{ id: "default", name: "Default", detail: "as All devices" }, { id: "match", name: "Match the screen", detail: "a copy its size" }, { id: "original", name: "Original", detail: "the photo file itself" }], onPick: v => this.dsetv("photo_size", v) });
     bind("d_min", "checkin_minutes"); bind("d_rf", "refresh"); bind("d_hr", "refresh_hours"); bind("d_size", "size"); bind("d_pin", "fully_pin");
     bind("d_fss", "fully_screensaver"); bind("d_ftm", "fully_timer"); bind("d_fmo", "fully_motion"); bind("d_fki", "fully_kiosk");
     const act = (id, v, ask) => { const e = $(id); if (e) e.onclick = () => { if (ask && !confirm(ask)) return; this.dcall({ cmd: "d_act", key: d.id, value: v }); }; };
@@ -1330,7 +1324,7 @@ class ScreensaverStudio extends HTMLElement {
   mact(sec, value, data) { return this.mcall({ cmd: "m_act", key: sec, value, data: data || {} }); }
   renderManage() {
     const p = this.$("#mgmtpane"), G = this.mg; if (!p || !G) return;
-    const L = { users: ["Users", "who can do what, logins"], general: ["General", "install name, templates, Trash"], calendars: ["Calendars", "which ones, online, rooms"], photos: ["Photos", "upkeep, uploads, library"],
+    const L = { users: ["Users", "who can do what, logins"], general: ["General", "install name, templates, Trash"], calendars: ["Calendars", "which ones, online, rooms"], photos: ["Photos", "size, upkeep, uploads, library"],
       alarm: ["Alarm", "panel and icons"], access: ["Access & Pairing", "open or pairing, codes"], weather: ["Weather", "for every screensaver"],
       logins: ["Logins & Kiosk Mode", "Screensaver User and Manager"], dashboard: ["Dashboard", "what the old dashboard shows"],
       backup: ["Backup", "export and import"], activity: ["Activity", "who changed what"], about: ["About", "version and diagnostics"] };
@@ -1371,10 +1365,11 @@ class ScreensaverStudio extends HTMLElement {
         <h3>Uploads</h3>
         <div class="f2">Upload size${this.pkBtn("m_us", D.upload_size, "Upload size", ro)}</div>
         <p class="small">Uploaded photos are kept at this size, shape untouched (never cropped). ${D.upload_size === "Full size" ? "Full size keeps them as big as they came." : `Bigger ones are shrunk to ${esc(D.upload_size)} once, at high quality.`} Location and camera data are taken out.${D.heic ? " iPhone HEIC photos are turned into JPEG." : ""}</p>
-        ${tg("m_ko", "Keep the originals too (hidden .originals folder, not shown on screens)", D.keep_originals)}
+        ${tg("m_ko", "Keep the originals of uploaded photos (hidden .originals folder, not shown on screens)", D.keep_originals)}
         <h3>Copies for the screens</h3>
-        <div class="info">${D.copies.files} cop${D.copies.files === 1 ? "y" : "ies"} · ${gb(D.copies.bytes)} · sizes ${D.copies.sizes.map(x => x + " px").join(", ")}</div>
-        <p class="small">Each screen gets a copy made for its size (set per device in Devices). The copies aren't in Home Assistant backups: they're made again.</p>
+        <div class="f2">Photo size${this.pkBtn("m_psz", D.size, "Photo size", ro)}</div>
+        <div class="info">${D.copies.files} cop${D.copies.files === 1 ? "y" : "ies"} · ${gb(D.copies.bytes)}</div>
+        <p class="small">The screens show a copy of each photo, its long side at most this size (portrait or landscape, shape kept). Changing it remakes the copies. Your photos are never changed, and the copies aren't in Home Assistant backups.</p>
         <h3>Storage</h3>
         <div class="info">Uploaded photos (library): <b>${gb(S.photos)}</b> · free on disk: <b>${gb(S.free)}</b>${S.near_limit ? `<br><span class="warn">Close to Home Assistant Cloud's ${gb(S.cloud_limit)} backup limit when Media is in the backup.</span>` : ""}</div>
         ${D.counts.length ? `<details><summary>Photos per folder (${D.counts.length})</summary>${D.counts.map(c => `<div class="sdl"><span class="dn">${esc(c.folder)}</span><small>${c.photos}</small></div>`).join("")}</details>` : ""}
@@ -1445,6 +1440,9 @@ class ScreensaverStudio extends HTMLElement {
       $("m_nr").onchange = () => this.mset("photos", "nightly", $("m_nr").checked);
       $("m_nt").onchange = () => this.mset("photos", "nightly_time", $("m_nt").value);
       $("m_ko").onchange = () => this.mset("photos", "keep_originals", $("m_ko").checked);
+      $("m_psz").onclick = () => this.pick({ title: "Photo size", cur: D.size, items: D.sizes.map(x => ({ id: x, name: x,
+        detail: x === "4K" ? "3840 px long side (recommended)" : x === "1440p" ? "2560 px long side" : "1920 px long side" })),
+        onPick: v => { if (v !== D.size && confirm(`Remake every photo copy at ${v}? This can take a while on a big library.`)) this.mset("photos", "size", v); } });
       $("m_us").onclick = () => this.pick({ title: "Upload size", cur: D.upload_size, items: D.upload_sizes.map(x => ({ id: x, name: x,
         detail: x === "4K" ? "3840 px long side (recommended)" : x === "8K" ? "7680 px long side" : "as big as they come" })), onPick: v => this.mset("photos", "upload_size", v) });
       const go = async f => { this.mbrowse = f; this.mg = await this.dws({ cmd: "m_list", value: f }); this.renderManage(); };

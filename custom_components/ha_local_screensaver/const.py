@@ -1,7 +1,7 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.9.18"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.9.19"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
 PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text", "time", "datetime", "light",
              "image"]
@@ -267,11 +267,9 @@ OFFLINE_DEFAULT = 30          # minutes without a check-in before the offline re
 
 # Install-wide settings on the Default device (no following, no reset)
 INSTALL_SETTINGS = {"nightly_rescan": True, "nightly_rescan_time": "03:00", "trash_keep_days": 30,
-                    # 0.9.17: photo copies per screen, and uploads kept as 4K masters
-                    "photo_mode": "match", "upload_size": "4K", "keep_originals": False}
+                    # 0.9.17: uploads kept as 4K masters
+                    "upload_size": "4K", "keep_originals": False}
 # 0.9.17: each screen gets a copy in one of these sizes (long side), made ahead; bigger screens get the photo itself
-PHOTO_BUCKETS = (1280, 1920, 2560, 3840)
-PHOTO_BUCKET_DEFAULT = 1920          # a screen whose size isn't known yet (and the Studio's preview)
 UPLOAD_SIZES = {"4K": 3840, "8K": 7680, "Full size": 0}
 OWN_FOLDERS = "Screensavers"        # screensavers' own photo folders: <library>/Screensavers/<name>
 ORIGINALS_FOLDER = ".originals"      # Keep the originals: next to the masters, hidden (never a photo in the rotation)

@@ -1,4 +1,4 @@
-"""0.9.17: per-screen photo copies, upload masters (no re-encode when it fits, hidden data removed, originals kept
+"""0.9.17 / 0.9.19: one photo copy size (long side), upload masters (no re-encode when it fits, hidden data removed, originals kept
 on request), photo upkeep in Management › Photos, a screensaver's own folder, Refresh / Next photo from ⋯, the
 missing-folder warning, device photo size, the cache out of backups and the old-dashboard notice."""
 import io
@@ -21,50 +21,32 @@ def _jpeg(size, exif_gps=True) -> bytes:
     return out.getvalue()
 
 
-async def test_0917_buckets_and_modes(hass, media):
+async def test_0919_one_copy_long_side(hass, media):
+    """0.9.19: one copy per photo, its long side at most the Photo size, portrait or landscape, shape kept."""
     entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}})
     mgr = entry.runtime_data
-    assert mgr.photo_bucket(None) == 1920                                   # unknown screen: the default copy
-    mgr.screen_sizes["open:tab"] = {"w": 1920, "h": 1200, "dpr": 1.5}
-    assert mgr.photo_bucket("open:tab") == 1920
-    mgr.screen_sizes["open:fold"] = {"w": 2184, "h": 1968, "dpr": 2.6}
-    assert mgr.photo_bucket("open:fold") == 2560
-    mgr.screen_sizes["open:tv"] = {"w": 3840, "h": 2160, "dpr": 1}
-    assert mgr.photo_bucket("open:tv") == 3840
-    mgr.screen_sizes["open:8k"] = {"w": 7680, "h": 4320, "dpr": 1}
-    assert mgr.photo_bucket("open:8k") == 0                                 # bigger than 4K: the photo itself
-    assert mgr.buckets_in_use() == {1920, 2560, 3840}
-    mgr.tablets["t1"] = {"name": "Lobby Kiosk", "screensaver": "lobby", "cookie": "x", "hash": "x",
-                         "screen": [2560, 1600, 2], "photo_size": "original"}
-    assert mgr.photo_bucket("tablet:t1") == 0                              # its own choice: Original
-    mgr.tablets["t1"].pop("photo_size")
-    mgr.install["photo_mode"] = "original"                                  # the default for every device
-    assert mgr.photo_bucket("tablet:t1") == 0
-    mgr.tablets["t1"]["photo_size"] = "match"
-    assert mgr.photo_bucket("tablet:t1") == 2560
-
-
-async def test_0917_copies_per_size_and_original(hass, media):
-    entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}})
-    mgr = entry.runtime_data
+    Image.new("RGB", (4000, 6000), (9, 9, 9)).save(media / "Wallpapers" / "tall.jpg")
     mgr.set("lobby", "photo_folder", "Wallpapers")
     await hass.async_block_till_done()
-    mgr.screen_sizes["open:tv"] = {"w": 3840, "h": 2160, "dpr": 1}
+    mgr.screen_sizes["open:fire"] = {"w": 1280, "h": 800, "dpr": 1}             # screen sizes don't matter any more
     mgr.start_rescan()
     await _rescanned(hass, entry)
-    ent = mgr.index["Wallpapers"]["big.jpg"]                                 # 4000x3000
-    assert set(ent["more"]) == {"3840"}
-    with Image.open(mgr.photo_path("Wallpapers", "big.jpg", 3840)) as im:
-        assert im.size == (3840, 2880)                                      # shape kept
-    with Image.open(mgr.photo_path("Wallpapers", "big.jpg", 1920)) as im:
-        assert im.size == (1920, 1440)
-    with Image.open(mgr.photo_path("Wallpapers", "big.jpg", 2560)) as im:   # no 2560 copy yet: the next bigger
+    idx = mgr.index["Wallpapers"]
+    assert set(idx) == {"big.jpg", "sub/small.png", "tall.jpg"} and not any("more" in e for e in idx.values())
+    with Image.open(mgr.photo_path("Wallpapers", "tall.jpg")) as im:
+        assert im.size == (2560, 3840)                                         # portrait: 3840 tall
+    with Image.open(mgr.photo_path("Wallpapers", "big.jpg")) as im:
         assert im.size == (3840, 2880)
-    assert mgr.photo_path("Wallpapers", "big.jpg", 0) == str(media / "Wallpapers" / "big.jpg")   # Original
-    small = mgr.index["Wallpapers"]["sub/small.png"]
-    assert small.get("asis") and "more" not in small                        # fits already: one copy, as it is
-    # the cache lives in /config/.cache (not in backups)
-    assert mgr.cache_dir == hass.config.path(".cache", "ha_local_screensaver")
+    assert open(mgr.photo_path("Wallpapers", "sub/small.png"), "rb").read() == (media / "Wallpapers/sub/small.png").read_bytes()
+    assert mgr.cache_dir == hass.config.path(".cache", "ha_local_screensaver")   # not in backups
+    # 0.9.17 leftovers ("more" sizes) go on the next rescan
+    ent = idx["big.jpg"]
+    extra = os.path.join(mgr.cache_dir, "old_2560.jpg")
+    open(extra, "wb").write(b"x")
+    mgr.index["Wallpapers"]["big.jpg"] = {**ent, "key": "stale", "more": {"2560": {"key": "k", "file": "old_2560.jpg"}}}
+    mgr.start_rescan()
+    await _rescanned(hass, entry)
+    assert not os.path.exists(extra) and "more" not in mgr.index["Wallpapers"]["big.jpg"]
 
 
 async def test_0917_upload_master(hass, media):
@@ -108,8 +90,7 @@ async def test_0917_manage_photo_upkeep(hass, media):
     P = r["photos"]
     assert P["nightly"] is True and P["nightly_time"] == "03:00" and P["upload_size"] == "4K"
     assert P["upload_sizes"] == ["4K", "8K", "Full size"] and P["keep_originals"] is False
-    assert 1920 in P["copies"]["sizes"] and "storage" in P and P["storage"]["cloud_limit"] == 5 * 1024 ** 3
-    assert "size" not in P and "sizes" not in P                              # the 1080p/1440p/4K buttons are gone
+    assert P["size"] == "4K" and P["sizes"] == ["1080p", "1440p", "4K"] and P["storage"]["cloud_limit"] == 5 * 1024 ** 3
     r = await api(hass, A, cmd="m_set", key="photos", field="nightly_time", value="02:30")
     assert mgr.install["nightly_rescan_time"] == "02:30"
     await api(hass, A, cmd="m_set", key="photos", field="nightly", value=False)
@@ -118,6 +99,9 @@ async def test_0917_manage_photo_upkeep(hass, media):
     assert mgr.install["upload_size"] == "8K" and "8K" in r["note"]
     await api(hass, A, cmd="m_set", key="photos", field="keep_originals", value=True)
     assert mgr.install["keep_originals"] is True
+    r = await api(hass, A, cmd="m_set", key="photos", field="size", value="1440p")
+    await hass.async_block_till_done()
+    assert mgr.photo_size == "1440p" and "1440p" in r["note"]
     r = await api(hass, A, cmd="m_act", key="photos", value="rescan")
     assert "Rescanning" in r["note"]
     await _rescanned(hass, entry)
@@ -151,22 +135,6 @@ async def test_0917_own_folder_bump_and_missing(hass, media):
     await api(hass, A, cmd="set", token=o["token"], field="photo_folder", value=r["folder"])
     st = await api(hass, A, cmd="state", token=o["token"])
     assert st["folder_missing"] is None and st["own_folder"] is True
-
-
-async def test_0917_device_photo_size(hass, media, hass_admin_user):
-    entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}, "access": "pairing"})
-    mgr = entry.runtime_data
-    mgr.tablets["t1"] = {"name": "Lobby Kiosk", "screensaver": "lobby", "cookie": "x", "hash": "x", "screen": [2560, 1600, 2]}
-    d = await api(hass, hass_admin_user, cmd="d_list")
-    dev = d["devices"][0]
-    assert dev["photo_size"] == "default" and dev["photo_copy"] == "2560 px" and d["all"]["photo_mode"] == "match"
-    await api(hass, hass_admin_user, cmd="d_set", key="t1", field="photo_size", value="original")
-    assert mgr.tablets["t1"]["photo_size"] == "original"
-    assert (await api(hass, hass_admin_user, cmd="d_list"))["devices"][0]["photo_copy"] == "the photo itself"
-    await api(hass, hass_admin_user, cmd="d_set", key="t1", field="photo_size", value="default")
-    assert "photo_size" not in mgr.tablets["t1"]
-    await api(hass, hass_admin_user, cmd="d_set", key="all", field="photo_mode", value="original")
-    assert mgr.install["photo_mode"] == "original" and mgr.photo_bucket("tablet:t1") == 0
 
 
 async def test_0917_dashboard_retiring_notice(hass, media):

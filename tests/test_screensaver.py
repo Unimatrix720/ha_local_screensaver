@@ -129,7 +129,7 @@ async def test_photo_cache_rescan(hass, media, hass_client_no_auth):
         return r.status, (await r.read() if r.status == 200 else b"")
     assert (await (await photos()).json())["photos"] == ["big.jpg", "sub/small.png"]
     st, data = await served("big.jpg")
-    assert st == 200 and Image.open(io.BytesIO(data)).size == (1920, 1440)      # 4000x3000: the default copy (1920 long side)
+    assert st == 200 and Image.open(io.BytesIO(data)).size == (3840, 2880)      # 4000x3000: long side down to 4K (default)
     st, data = await served("sub/small.png")
     assert st == 200 and data == (media / "Wallpapers/sub/small.png").read_bytes()  # small: copied as is
     assert hass.states.get("sensor.ha_screensaver_screensaver_hall_photo_count").state == "2"
@@ -149,7 +149,7 @@ async def test_photo_cache_rescan(hass, media, hass_client_no_auth):
     await _rescanned(hass, entry)
     assert (await (await photos()).json())["photos"] == ["new.jpg", "sub/small.png"]
     st, data = await served("sub/small.png")
-    assert Image.open(io.BytesIO(data)).size == (1920, 1152)                 # the new, bigger file, resized
+    assert Image.open(io.BytesIO(data)).size == (3840, 2304)                 # the new, bigger file, resized
     assert not (cache / old_small).exists()                                    # old copy gone
     assert (await served("big.jpg"))[0] == 404                                 # deleted photo gone
     files = sorted(f.name for f in cache.iterdir() if f.name != "index.json" and not f.name.startswith("logo_"))
@@ -163,17 +163,15 @@ async def test_photo_cache_rescan(hass, media, hass_client_no_auth):
     assert (await served("new.jpg"))[0] == 200
     (media / "Wallpapers_away").rename(media / "Wallpapers")
 
-    # 0.9.17: a bigger screen checks in -> a copy its size is made (photos that fit the default get none)
-    mgr.note_screen("open:big", 1280, 800, 2)
+    # Configure -> Photo size 1080p: copies are rebuilt smaller, old ones removed
+    flow = await _classic(hass, entry)
+    assert "photos" in flow["menu_options"]
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "photos"})
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"photo_size": "1080p"})
     await hass.async_block_till_done()
     await _rescanned(hass, entry)
-    from PIL import Image as _I
-    assert _I.open(mgr.photo_path("Wallpapers", "sub/small.png", 2560)).size == (2560, 1536)
-    assert mgr.photo_path("Wallpapers", "new.jpg", 2560) == mgr.photo_path("Wallpapers", "new.jpg")   # small: one copy
-    assert len([f for f in cache.iterdir() if f.name != "index.json" and not f.name.startswith("logo_")]) == 3
-    mgr.screen_sizes.pop("open:big")                                             # no screen that size any more
-    await hass.services.async_call("button", "press", {"entity_id": "button.ha_screensaver_default_photo_rescan"}, blocking=True)
-    await _rescanned(hass, entry)
+    st, data = await served("sub/small.png")
+    assert Image.open(io.BytesIO(data)).size == (1920, 1152)                 # 1080p = 1920 px long side
     assert len([f for f in cache.iterdir() if f.name != "index.json" and not f.name.startswith("logo_")]) == 2
 
     # Rebuild photo cache: everything deleted and made again; originals untouched
@@ -1001,7 +999,7 @@ async def test_nightly_rescan(hass, media):
     await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     assert entry.runtime_data.install == {"nightly_rescan": False, "nightly_rescan_time": "02:15",
-                                          "trash_keep_days": 30, "photo_mode": "match", "upload_size": "4K",
+                                          "trash_keep_days": 30, "upload_size": "4K",
                                           "keep_originals": False}   # kept
 
 
@@ -1334,7 +1332,7 @@ async def test_diagnostics_have_no_secrets(hass, media, hass_client_no_auth):
     text = str(diag)
     rec = entry.runtime_data.tablets["lobby_door"]
     assert rec["hash"] not in text and rec["cookie"] not in text
-    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.9.18"
+    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.9.19"
 
 
 # ---------------------------------------------------------------- 0.4.6 ----------------------------------------------------------------

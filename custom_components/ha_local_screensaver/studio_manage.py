@@ -166,7 +166,13 @@ async def api(mgr, can: set, cmd: str, msg: dict) -> dict:
             pool = [c for c in mgr.calendars if c != cal] + ([cal] if on else [])
             _opts(mgr, **{OPT_CALENDARS: pool})
         elif sec == "photos":
-            if f == "nightly":                              # 0.9.17: photo upkeep
+            if f == "size":                                 # 0.9.19: the one copy size (long side)
+                if v not in PHOTO_SIZES:
+                    raise ValueError("Pick 1080p, 1440p or 4K.")
+                if v != mgr.photo_size:
+                    _opts(mgr, **{OPT_PHOTO_SIZE: v})
+                    note = f"Photo size is {v}. The copies are being remade (your photos aren't touched)."
+            elif f == "nightly":                            # 0.9.17: photo upkeep
                 mgr.set_install("nightly_rescan", bool(v))
             elif f == "nightly_time":
                 if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(v or "")):
@@ -444,8 +450,7 @@ async def _backup_file(mgr, pick: dict) -> dict:
     if pick.get("settings"):
         o = mgr.entry.options
         out["settings"] = {"photo_size": mgr.photo_size, "upload_size": mgr.install.get("upload_size", "4K"),
-                           "keep_originals": bool(mgr.install.get("keep_originals")),
-                           "photo_mode": mgr.install.get("photo_mode", "match"), "edit_starters": bool(o.get(OPT_EDIT_STARTERS, True)),
+                           "keep_originals": bool(mgr.install.get("keep_originals")), "edit_starters": bool(o.get(OPT_EDIT_STARTERS, True)),
                            "trash_days": int(mgr.install.get("trash_keep_days", 30)),
                            "weather": mgr.get(DEFAULT_KEY, "weather_entity") or "",
                            "dash": {k: bool(mgr.dash.get(k)) for k in DASH_SHOWN}}
@@ -536,8 +541,6 @@ async def _backup_import(mgr, can: set, data: dict, do: bool) -> dict:
                 mgr.install["upload_size"] = st["upload_size"]
             if "keep_originals" in st:
                 mgr.install["keep_originals"] = bool(st["keep_originals"])
-        if "devices.setup" in can and st.get("photo_mode") in ("match", "original"):
-            mgr.install["photo_mode"] = st["photo_mode"]
         if "weather.save" in can and st.get("weather") and st["weather"] in mgr.weather_choices():
             mgr.set(DEFAULT_KEY, "weather_entity", st["weather"])
         if "dashboard.save" in can:
@@ -587,8 +590,8 @@ async def photo_upkeep(mgr) -> dict:
         "nightly_time": str(mgr.install.get("nightly_rescan_time", "03:00"))[:5],
         "upload_size": mgr.install.get("upload_size", "4K"), "upload_sizes": list(UPLOAD_SIZES),
         "keep_originals": bool(mgr.install.get("keep_originals")), "heic": heic_ok(),
-        "copies": {"bytes": mgr.cache_bytes, "files": mgr.cache_files,
-                   "sizes": sorted(mgr.buckets_in_use())},
+        "copies": {"bytes": mgr.cache_bytes, "files": mgr.cache_files},
+        "size": mgr.photo_size, "sizes": list(PHOTO_SIZES),     # 0.9.19: one copy size again
         "counts": counts[:200],
         # in a backup with Media: the library's photos (the copies aren't backed up: they're remade)
         "storage": {"photos": photos_bytes, "free": free, "cloud_limit": CLOUD_BACKUP_LIMIT,

@@ -92,8 +92,6 @@ from .const import (
     PHOTO_EXTENSIONS,
     PHOTO_ORIGINAL_MAX_BYTES,
     PHOTO_SIZES,
-    PHOTO_BUCKETS,
-    PHOTO_BUCKET_DEFAULT,
     UPLOAD_SIZES,
     ORIGINALS_FOLDER,
     OWN_FOLDERS,
@@ -1522,10 +1520,7 @@ class ScreensaverManager:
         info = {"w": round(css_w * dpr), "h": round(css_h * dpr), "dpr": dpr}
         if self.screen_sizes.get(viewer) == info:
             return
-        before = self.buckets_in_use()
         self.screen_sizes[viewer] = info
-        if not self.buckets_in_use() <= before:        # 0.9.17: a new screen size: make its copies in the background
-            self.hass.loop.call_soon_threadsafe(self.start_rescan)
         if viewer.startswith(TABLET_PREFIX) and (rec := self.tablets.get(viewer[len(TABLET_PREFIX):])) is not None:
             if rec.get("screen") != [info["w"], info["h"], dpr]:
                 rec["screen"] = [info["w"], info["h"], dpr]
@@ -3204,54 +3199,13 @@ class ScreensaverManager:
         """The photos ready to show for a folder (from memory; never touches the NAS)."""
         return sorted(self.index.get(folder, {}))
 
-    def photo_path(self, folder: str, rel: str, size: int | None = None) -> str | None:
-        """The ready-made copy for one photo, or None. Only photos listed in the index are ever served.
-        0.9.17: size = the screen's copy size (PHOTO_BUCKETS), 0 = the photo itself (Original; a copy if the
-        photo can't be read now, e.g. the NAS is away). A size without its copy yet gets the next bigger one."""
+    def photo_path(self, folder: str, rel: str) -> str | None:
+        """The ready-made copy for one photo, or None. Only photos listed in the index are ever served."""
         ent = self.index.get(folder, {}).get(rel)
         if not ent:
             return None
-        if size == 0:
-            base = self._folder_path(folder)
-            src = os.path.join(base, rel) if base else None
-            if src and os.path.isfile(src) and os.path.splitext(rel)[1].lower() in (".jpg", ".jpeg", ".png", ".webp", ".gif"):
-                return src
-        copies = {PHOTO_BUCKET_DEFAULT: ent["file"], **{int(b): m["file"] for b, m in (ent.get("more") or {}).items()}}
-        want = size or max(PHOTO_BUCKETS)
-        order = sorted((b for b in copies if b >= want), key=int) + sorted((b for b in copies if b < want), reverse=True)
-        for b in order:
-            path = os.path.join(self.cache_dir, copies[b])
-            if os.path.isfile(path):
-                return path
-        return None
-
-    # ---------------- 0.9.17: a copy for each screen's size ----------------
-    def photo_mode(self, viewer: str | None) -> str:
-        """match | original: the device's own choice, else the default (Devices › All devices)."""
-        if viewer and viewer.startswith(TABLET_PREFIX):
-            own = (self.tablets.get(viewer[len(TABLET_PREFIX):]) or {}).get("photo_size")
-            if own in ("match", "original"):
-                return own
-        return "original" if self.install.get("photo_mode") == "original" else "match"
-
-    def photo_bucket(self, viewer: str | None) -> int:
-        """The copy size this screen gets (long side), or 0 for the photo itself."""
-        if self.photo_mode(viewer) == "original":
-            return 0
-        w, h, _dpr = self.screen_size(viewer) if viewer else (0, 0, 1)
-        if not w or not h:
-            return PHOTO_BUCKET_DEFAULT
-        px = max(w, h)
-        return next((b for b in PHOTO_BUCKETS if b >= px), 0)   # bigger than 4K: the photo itself
-
-    def buckets_in_use(self) -> set[int]:
-        """The copy sizes to make: the default, plus each known screen's (paired devices and open-mode screens)."""
-        viewers = set(self.screen_sizes) | {tablet_key(t) for t in self.tablets}
-        out = {PHOTO_BUCKET_DEFAULT}
-        for v in viewers:
-            if (b := self.photo_bucket(v)) in PHOTO_BUCKETS:
-                out.add(b)
-        return out
+        path = os.path.join(self.cache_dir, ent["file"])
+        return path if os.path.isfile(path) else None
 
     @property
     def photo_size(self) -> str:
@@ -3308,13 +3262,14 @@ class ScreensaverManager:
 
     def _rescan_sync(self, folders: list[str], full: bool) -> bool:
         """Runs in the executor. Returns False if a folder couldn't be read (its old copies are kept).
-        0.9.17: each photo gets a copy for every screen size in use (PHOTO_BUCKETS, by long side; the default size
-        always), made ahead of time. A photo that already fits a size is copied as it is, and bigger sizes skip it."""
-        buckets = sorted(self.buckets_in_use())
+        One copy per photo (0.9.19, back from 0.9.17's copy per screen size): its long side at most the Photo size
+        (4K = 3840 px, portrait or landscape), shape kept. Photos that already fit are copied as they are."""
+        long = max(PHOTO_SIZES[self.photo_size])
+        box, tag = (long, long), f"{long}sq"
         os.makedirs(self.cache_dir, exist_ok=True)
         all_ok = True
         self._publish("Scanning folders")
-        todo: list[tuple[str, str, str, int, list[tuple[int, str]]]] = []
+        todo: list[tuple[str, str, str, str, int]] = []
         for folder in folders:
             rels = self._list_photos(folder)
             if rels is None:
@@ -3331,76 +3286,33 @@ class ScreensaverManager:
                     st = os.stat(src)
                 except OSError:
                     continue
-                sig = f"{folder}/{rel}|{st.st_mtime_ns}|{st.st_size}"
+                key = hashlib.sha1(f"{folder}/{rel}|{st.st_mtime_ns}|{st.st_size}|{tag}".encode()).hexdigest()
                 prev = old.get(rel)
-                need: list[tuple[int, str]] = []
-                ok_prev = prev if prev and prev.get("key") == self._copy_key(sig, PHOTO_BUCKET_DEFAULT) and \
-                    os.path.isfile(os.path.join(self.cache_dir, prev["file"])) else None
-                if not ok_prev:
-                    need = [(b, self._copy_key(sig, b)) for b in buckets]
+                if prev and prev["key"] == key and os.path.isfile(os.path.join(self.cache_dir, prev["file"])):
+                    keep[rel] = prev                            # unchanged: reuse the copy
                 else:
-                    more = dict(ok_prev.get("more") or {})
-                    for b in buckets:
-                        if b == PHOTO_BUCKET_DEFAULT or self._fits_smaller(ok_prev, b):
-                            continue
-                        m = more.get(str(b))
-                        if not (m and m["key"] == self._copy_key(sig, b)
-                                and os.path.isfile(os.path.join(self.cache_dir, m["file"]))):
-                            need.append((b, self._copy_key(sig, b)))
-                    for b in [x for x in more if int(x) not in buckets]:      # a size no screen uses any more
-                        self._track(more[b]["file"], -1)
-                        self._remove(more.pop(b)["file"])
-                    ok_prev = {**ok_prev, "more": more} if more else {k: v for k, v in ok_prev.items() if k != "more"}
-                    keep[rel] = ok_prev
-                if need:
-                    todo.append((folder, rel, src, st.st_size, need))
+                    todo.append((folder, rel, src, key, st.st_size))
             # Deleted photos drop out now; changed/new ones are added as their copies are made
-            replaced = {rel: old[rel] for f, rel, *_ in todo if f == folder and rel in old and rel not in keep}
-            self.index[folder] = {**replaced, **keep}           # keep showing the old copy until the new one is ready
+            replaced = {rel: old[rel] for f, rel, *_ in todo if f == folder and rel in old}
+            self.index[folder] = {**keep, **replaced}           # keep showing the old copy until the new one is ready
         self.rescan.update(done=0, total=len(todo))
         last = time.monotonic()
-        for n, (folder, rel, src, size, need) in enumerate(todo, 1):
+        for n, (folder, rel, src, key, size) in enumerate(todo, 1):
             if self._stop.is_set():
                 return True
+            made, _asis = self._make_copy(src, key, size, box)
             entries = dict(self.index.get(folder, {}))
             prev = entries.get(rel)
-            ent = dict(prev) if prev and not any(b == PHOTO_BUCKET_DEFAULT for b, _k in need) else None
-            more = dict((ent or {}).get("more") or {})
-            for b, key in need:
-                if ent is not None and b != PHOTO_BUCKET_DEFAULT and self._fits_smaller({**ent, "more": more}, b):
-                    break                                       # it already fits a smaller size: no bigger copies
-                made, asis = self._make_copy(src, key, size, (b, b))
-                if not made:
-                    if b == PHOTO_BUCKET_DEFAULT:
-                        break
-                    continue
+            old_files = [prev["file"], *(m["file"] for m in (prev.get("more") or {}).values())] if prev else []
+            if made:                                        # (0.9.17's extra sizes, "more", go with the old copy)
+                entries[rel] = {"key": key, "file": made}
                 self._track(made, +1)
-                if b == PHOTO_BUCKET_DEFAULT:
-                    if prev:                                    # the old copies go (the default and any sizes)
-                        for old_file in [prev["file"], *(m["file"] for m in (prev.get("more") or {}).values())]:
-                            if old_file != made:
-                                self._track(old_file, -1)
-                                self._remove(old_file)
-                    ent, more = {"key": key, "file": made, **({"asis": True} if asis else {})}, {}
-                else:
-                    if (old_m := more.get(str(b))) and old_m["file"] != made:
-                        self._track(old_m["file"], -1)
-                        self._remove(old_m["file"])
-                    more[str(b)] = {"key": key, "file": made, **({"asis": True} if asis else {})}
-                if asis:
-                    break
-            if ent is None:                                     # couldn't make even the default copy
-                if prev:
-                    entries.pop(rel, None)
-                    for old_file in [prev["file"], *(m["file"] for m in (prev.get("more") or {}).values())]:
-                        self._track(old_file, -1)
-                        self._remove(old_file)
             else:
-                if more:
-                    ent["more"] = more
-                else:
-                    ent.pop("more", None)
-                entries[rel] = ent
+                entries.pop(rel, None)
+            for f in old_files:
+                if f != made:
+                    self._track(f, -1)
+                    self._remove(f)
             self.index[folder] = entries
             self.rescan["done"] = n
             if time.monotonic() - last > 2 or n == len(todo):
@@ -3416,17 +3328,6 @@ class ScreensaverManager:
         self._save_index()
         self._count_cache()
         return all_ok
-
-    @staticmethod
-    def _copy_key(sig: str, bucket: int) -> str:
-        return hashlib.sha1(f"{sig}|b{bucket}".encode()).hexdigest()
-
-    @staticmethod
-    def _fits_smaller(ent: dict, bucket: int) -> bool:
-        """The photo was copied as it is for a smaller size: it needs no bigger copy."""
-        if ent.get("asis"):
-            return bucket > PHOTO_BUCKET_DEFAULT
-        return any(m.get("asis") and int(b) < bucket for b, m in (ent.get("more") or {}).items())
 
     def _make_copy(self, src: str, key: str, size: int, box: tuple[int, int]) -> tuple[str | None, bool]:
         """Copy small photos as they are; shrink bigger ones to fit the box (shape kept, never cropped).
@@ -3491,7 +3392,6 @@ class ScreensaverManager:
     def _collect_garbage(self) -> None:
         """Delete copies no photo points to any more (deleted photos, old sizes, folders no longer used)."""
         used = {e["file"] for f in self.index.values() for e in f.values()} | {
-            m["file"] for f in self.index.values() for e in f.values() for m in (e.get("more") or {}).values()} | {
             v["file"] for v in self.logos.values()}
         for name in os.listdir(self.cache_dir):
             if name.startswith("thumb_") and name[6:-4] in {os.path.splitext(u)[0] for u in used}:

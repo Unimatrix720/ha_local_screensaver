@@ -231,8 +231,7 @@ class PhotoView(_Base):
             return err
         key = who[0]
         rel = request.query.get("p", "")
-        size = mgr.photo_bucket(who[1])                  # 0.9.17: the copy made for this screen (or the photo itself)
-        path = await hass.async_add_executor_job(mgr.photo_path, mgr.get(key, "photo_folder"), rel, size)
+        path = await hass.async_add_executor_job(mgr.photo_path, mgr.get(key, "photo_folder"), rel)
         if not path:
             return web.Response(status=404)
         return web.FileResponse(path, headers={"Cache-Control": "private, max-age=3600"})
