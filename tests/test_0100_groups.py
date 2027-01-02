@@ -183,8 +183,9 @@ async def test_0100_migration_and_switches(hass, media):
     assert g["install"] == {"users": ["view"]}
     gid = next(k for k, v in mgr.groups.items() if v is g)
     await api(hass, A, cmd="g_switch", key=gid, field="studio_only", data={"on": True})
-    await api(hass, A, cmd="g_switch", key=gid, field="kiosk", data={"on": True})
-    assert access.studio_only(mgr, "d1") and access.kiosk(mgr, "d1")
+    with pytest.raises(ValueError, match="Unknown setting"):                       # 0.10.0b5: Kiosk Mode switch gone
+        await api(hass, A, cmd="g_switch", key=gid, field="kiosk", data={"on": True})
+    assert access.studio_only(mgr, "d1") and access.locked(mgr, "d1")                # no dashboards: full screen
     other = await _group(hass, "Front desk", [("tablets", "all", [], ["view"])], members=["d1"])
     assert not access.studio_only(mgr, "d1")                                        # least restrictive wins
     r = await api(hass, A, cmd="u_list")

@@ -72,7 +72,8 @@ def open_levels(levels, drop: str, offered) -> list[str]:
 
 # ---------------- the store ----------------
 def blank_group(name: str) -> dict:
-    return {"name": name, "members": [], "studio_only": False, "kiosk": False,
+    return {"name": name, "members": [], "studio_only": False,
+            "dashboards": {"scope": "none", "items": []},     # 0.10.0b5: what Studio only members still see
             "rows": {k: {"scope": "none", "items": [], "can": []} for k in KINDS},
             "install": {}}
 
@@ -81,7 +82,10 @@ def clean_group(g: dict) -> dict:
     """A stored group, tidied (unknown keys and levels dropped)."""
     out = blank_group(str(g.get("name") or "Group")[:60])
     out["members"] = [str(x) for x in dict.fromkeys(g.get("members") or [])]
-    out["studio_only"], out["kiosk"] = bool(g.get("studio_only")), bool(g.get("kiosk"))
+    out["studio_only"] = bool(g.get("studio_only"))         # (0.10.0b5: the old Kiosk Mode switch is gone)
+    d = g.get("dashboards") or {}
+    out["dashboards"] = {"scope": d.get("scope") if d.get("scope") in SCOPES else "none",
+                         "items": [str(x) for x in dict.fromkeys(d.get("items") or [])]}
     if g.get("for"):
         out["for"] = str(g["for"])                   # made from that user's 0.9.x grid
     for k, (_l, _a, offered) in KINDS.items():
@@ -262,6 +266,10 @@ def within(mgr, actor, g: dict) -> bool:
     """The group gives nothing the actor can't do themselves."""
     if actor.is_admin:
         return True
+    if studio_only(mgr, actor.id):                   # 0.10.0b5: only the dashboards they have themselves
+        have, d = dashboards_of(mgr, actor.id), g.get("dashboards") or {}
+        if have is not None and d.get("scope") != "none" and (d.get("scope") == "all" or not set(d.get("items") or []) <= have):
+            return False
     mine = perms(mgr, actor)
     for k, r in g["rows"].items():
         if r["scope"] == "none":
@@ -363,7 +371,11 @@ def _row_out(mgr, kind: str, r: dict, names: dict) -> dict:
 def group_out(mgr, actor, gid: str, people: dict) -> dict:
     g = mgr.groups[gid]
     names = {k: dict(all_items(mgr, k)) for k in KINDS}
-    return {"id": gid, "name": g["name"], "studio_only": g["studio_only"], "kiosk": g["kiosk"],
+    dash = dict(dashboards(mgr.hass))
+    d = g.get("dashboards") or {"scope": "none", "items": []}
+    return {"id": gid, "name": g["name"], "studio_only": g["studio_only"],
+            "dashboards": {"scope": d["scope"], "total": len(dash),                       # 0.10.0b5
+                           "items": [{"id": x, "name": dash.get(x, x)} for x in d["items"]]},
             "members": [{"id": u, "name": people.get(u, "(gone)")} for u in g["members"]],
             "rows": [_row_out(mgr, k, g["rows"][k], names[k]) for k in KINDS],
             "install": [{"area": a, "label": lab, "levels": list(lv), "can": g["install"].get(a, [])}
@@ -389,6 +401,9 @@ async def listing(mgr, actor, gid: str | None = None) -> dict:
             "pick": {k: [{"id": i, "name": n} for i, n in all_items(mgr, k)
                          if actor.is_admin or any(covers(mgr, actor, k, i, lv) for lv in KINDS[k][2])]
                      for k in KINDS},
+            "pick_dashboards": [{"id": p, "name": n} for p, n in dashboards(mgr.hass)
+                                if actor.is_admin or not studio_only(mgr, actor.id)
+                                or (h := dashboards_of(mgr, actor.id)) is None or p in h],
             "people": [{"id": u, "name": n} for u, n in sorted(people.items(), key=lambda x: x[1].lower())
                        if u != actor.id and not _is_admin_id(mgr, u)],
             "mine": sorted(mine)}
@@ -487,7 +502,7 @@ async def api(mgr, actor, cmd: str, msg: dict) -> dict:
                 new["install"][a] = cur
         else:
             f = msg.get("field")
-            if f not in ("studio_only", "kiosk"):
+            if f != "studio_only":
                 raise ValueError("Unknown setting.")
             new[f] = bool(data.get("on"))
         new = clean_group(new)
@@ -524,9 +539,16 @@ async def api(mgr, actor, cmd: str, msg: dict) -> dict:
                 cur = close_levels([x for x in lvs or [] if x in INSTALL[a][1]], INSTALL[a][1])
                 if cur:
                     new["install"][a] = cur
-        for f in ("studio_only", "kiosk"):
-            if f in data:
-                new[f] = bool(data[f])
+        if "studio_only" in data:
+            new["studio_only"] = bool(data["studio_only"])
+        if "dashboards" in data:                       # 0.10.0b5: None / Only these / All of the non-admin dashboards
+            d = data.get("dashboards") or {}
+            if d.get("scope") not in SCOPES:
+                raise ValueError("Pick None, Only these or All.")
+            valid = dict(dashboards(mgr.hass))
+            keep = set(new.get("dashboards", {}).get("items") or [])         # (ones gone for now stay listed)
+            new["dashboards"] = {"scope": d["scope"],
+                                 "items": [str(x) for x in dict.fromkeys(d.get("items") or []) if str(x) in valid or str(x) in keep]}
         if "members" in data:
             want = [str(u) for u in dict.fromkeys(data.get("members") or [])]
             for uid in set(want) ^ set(g["members"]):
@@ -589,7 +611,7 @@ def what_they_can(mgr, uid: str) -> list[dict]:
             can[k] = [lv.capitalize() for lv in r["can"]]
         out.append({"id": gid, "name": g["name"], "covers": " · ".join(covers_txt) or "nothing",
                     "can": can, "install": {a: [lv.capitalize() for lv in lvs] for a, lvs in g["install"].items()},
-                    "studio_only": g["studio_only"], "kiosk": g["kiosk"]})
+                    "studio_only": g["studio_only"]})
     return out
 
 
@@ -599,7 +621,39 @@ def studio_only(mgr, uid: str) -> bool:
     return bool(gs) and all(mgr.groups[g]["studio_only"] for g in gs)
 
 
-def kiosk(mgr, uid: str) -> bool:
-    gs = groups_of(mgr, uid)
-    return bool(gs) and all(mgr.groups[g]["kiosk"] for g in gs)
+def dashboards_of(mgr, uid: str) -> set[str] | None:
+    """0.10.0b5: the dashboards a Studio only person keeps (all their groups together); None = all of them."""
+    out: set[str] = set()
+    for gid in groups_of(mgr, uid):
+        d = mgr.groups[gid].get("dashboards") or {}
+        if d.get("scope") == "all":
+            return None
+        if d.get("scope") == "some":
+            out |= set(d.get("items") or [])
+    return out
+
+
+def locked(mgr, uid: str) -> bool:
+    """0.10.0b5: Studio only with no dashboards: the Studio full screen, no sidebar or menu."""
+    return studio_only(mgr, uid) and dashboards_of(mgr, uid) == set()
+
+
+# 0.10.0b5: built-in dashboards' sidebar titles are translation keys; their names as Home Assistant shows them
+BUILTIN_NAMES = {"lovelace": "Overview", "home": "Home", "map": "Map", "energy": "Energy", "logbook": "Logbook",
+                 "history": "History", "todo": "To-do lists", "media-browser": "Media", "calendar": "Calendar",
+                 "areas": "Areas", "light": "Lights", "climate": "Climate", "security": "Security"}
+
+
+def dashboards(hass, exclude=("screensaver-studio",)) -> list[tuple[str, str]]:
+    """Dashboards a regular (non-admin) login can have in the sidebar: (url path, name). Admin-only ones are left
+    out (Home Assistant already blocks them for every non-admin)."""
+    from homeassistant.components import frontend  # noqa: PLC0415
+    out = []
+    for path, p in hass.data.get(frontend.DATA_PANELS, {}).items():
+        title = getattr(p, "sidebar_title", None)
+        if not title or getattr(p, "require_admin", False) or path in exclude:
+            continue
+        name = BUILTIN_NAMES.get(path) or (title if " " in title or title[:1].isupper() else path.replace("-", " ").capitalize())
+        out.append((path, name))
+    return sorted(out, key=lambda x: x[1].lower())
 

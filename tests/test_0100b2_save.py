@@ -19,7 +19,7 @@ async def test_0100b2_group_saves_whole(hass, media, hass_admin_user):
     mgr = entry.runtime_data
     sam = await hass.auth.async_create_user("Sam Whitaker", group_ids=["system-users"])
     gid = await _group(hass, "Front desk")
-    draft = {"name": "Front desk team", "studio_only": True, "kiosk": False, "members": [sam.id],
+    draft = {"name": "Front desk team", "studio_only": True, "members": [sam.id],
              "install": {"activity": ["view"], "general": ["save"]},
              "rows": {"screensavers": {"scope": "some", "can": ["new"], "items": ["lobby", "nope"]},
                       "tablets": {"scope": "all", "can": [], "items": []},

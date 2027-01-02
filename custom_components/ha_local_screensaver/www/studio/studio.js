@@ -51,11 +51,52 @@ class ScreensaverStudio extends HTMLElement {
   can(p) { return !!(this.admin || (this.perms && this.perms.has(p))); }        // 0.9.11: "area.level"
   ws(m) { return this._hass.callWS(Object.assign({ type: "ha_local_screensaver/studio" }, this.token ? { token: this.token } : {}, m)); }
 
+  /* 0.10.0b5: Home Assistant's own kiosk state (no sidebar, no menu button) for Studio only people with no
+     dashboards. Not the Kiosk Mode add-on: nothing to install. Set each time the Studio opens (it's their home page). */
+  kiosk(on) {
+    if (!on && !window.__halsKiosk) return;
+    window.__halsKiosk = on;
+    window.dispatchEvent(new CustomEvent("hass-kiosk-mode", { detail: { enable: on } }));
+  }
+  meMenu() {
+    const me = this.meInfo; if (!me || !me.lock) return "";
+    return `<span class="mewrap"><button id="mebtn" class="mebtn" aria-label="${esc(me.name)}: account"><i>${esc((me.name || "?").trim().charAt(0).toUpperCase())}</i><span class="wtxt">${esc(me.name)}</span></button>
+      <span id="memenu" class="menu" hidden>${me.password ? `<button id="mepw">Change my password…</button>` : ""}<button id="meout">Sign out</button></span></span>`;
+  }
+  wireMe() {
+    const b = this.$("#mebtn"); if (!b) return;
+    const m = this.$("#memenu");
+    b.onclick = () => { m.hidden = !m.hidden; };
+    const pw = this.$("#mepw"); if (pw) pw.onclick = () => { m.hidden = true; this.myPassword(); };
+    this.$("#meout").onclick = () => { if (confirm("Sign out of Home Assistant?")) this.dispatchEvent(new CustomEvent("hass-logout", { bubbles: true, composed: true })); };
+  }
+  myPassword() {
+    const box = this.$("#modal"); if (!box) return;
+    box.innerHTML = `<div class="scrim"><div class="dlg" role="dialog" aria-modal="true"><h2>Change my password</h2>
+      <label class="f2">Current password<input id="mp0" type="password" autocomplete="current-password"></label>
+      <label class="f2">New password<input id="mp1" type="password" autocomplete="new-password"></label>
+      <label class="f2">New password again<input id="mp2" type="password" autocomplete="new-password"></label>
+      <p class="small" id="mperr"></p>
+      <div class="btns"><button id="mpno">Cancel</button><button class="primary" id="mpyes">Change</button></div></div></div>`;
+    const $ = id => this.$("#" + id), err = t => { $("mperr").textContent = t; };
+    $("mpno").onclick = () => { box.innerHTML = ""; };
+    $("mpyes").onclick = async () => {
+      if (!$("mp0").value) return err("Type your current password.");
+      if ($("mp1").value.length < 8) return err("The new password needs at least 8 characters.");
+      if ($("mp1").value !== $("mp2").value) return err("The two new passwords don't match.");
+      try {
+        await this._hass.callWS({ type: "config/auth_provider/homeassistant/change_password", current_password: $("mp0").value, new_password: $("mp1").value });
+        box.innerHTML = ""; this.say("Password changed.");
+      } catch (e) { err(e.code === "invalid_current_password" ? "That isn't your current password." : (e.message || String(e))); }
+    };
+    $("mp0").focus();
+  }
   async start() {
     this.shell();
     try {
       const me = await this.ws({ cmd: "me" });      // 0.9.10: only the tabs this login was given
       this.tabset = new Set(me.boxes);   /* 0.9.14: was this.boxes, which hid the boxes() method (preview clicks) */ this.perms = new Set(me.perms || []); this.admin = me.admin;
+      this.meInfo = me; this.kiosk(!!me.lock);        // 0.10.0b5: Studio only, no dashboards: the Studio full screen
       if (!this.tabset.size) { this.$("#root").innerHTML = `<div class="empty">Nothing here for your login yet.</div>`; return; }
       if (!this.tabset.has("screensavers") && !this.tabset.has("catalog")) {
         if (this.tabset.has("templates")) { await this.setView("templates"); return; }
@@ -317,7 +358,7 @@ class ScreensaverStudio extends HTMLElement {
       <header>
         <ha-menu-button></ha-menu-button>
         <h1>Screensaver Studio <span class="beta">beta</span></h1>
-        ${this.navHtml()}
+        ${this.navHtml()}${this.meMenu()}
       </header>
       <div id="lock"></div>
       <div id="body">
@@ -362,6 +403,7 @@ class ScreensaverStudio extends HTMLElement {
       const mb = this.$("ha-menu-button"); if (mb) { mb.hass = this._hass; mb.narrow = this._narrow; }
       this.wireOverlay();
       this.$$("nav [data-view]").forEach(b => b.onclick = () => this.setView(b.dataset.view));   // see setView
+      this.wireMe();
     }
     if (this.$("#pick")) this.$("#pick span").textContent = st.name;
     if (this.$("#tpick")) this.$("#tpick span").textContent = st.is_new ? "New template (not saved)" : st.name;
@@ -729,10 +771,11 @@ class ScreensaverStudio extends HTMLElement {
   }
   /* 0.9.10: a login with only Devices / Users: no screensaver session, just those tabs */
   renderBare() {
-    this.$("#root").innerHTML = `<header><ha-menu-button></ha-menu-button><h1>Screensaver Studio <span class="beta">beta</span></h1>${this.navHtml()}<span class="grow"></span></header>
+    this.$("#root").innerHTML = `<header><ha-menu-button></ha-menu-button><h1>Screensaver Studio <span class="beta">beta</span></h1>${this.navHtml()}<span class="grow"></span>${this.meMenu()}</header>
       <div id="devpane" hidden></div><div id="schedpane" hidden></div><div id="userpane" hidden></div><div id="mgmtpane" hidden></div><div id="msg" hidden></div><div id="modal"></div>`;
     const mb = this.$("ha-menu-button"); if (mb) { mb.hass = this._hass; mb.narrow = this._narrow; }
     this.$$("nav [data-view]").forEach(b => b.onclick = () => this.setView(b.dataset.view));
+    this.wireMe();
   }
   async editTemplate(id) { await this.setView("templates", id); }
   async openTemplate(id, copyOf) {
@@ -1052,7 +1095,7 @@ class ScreensaverStudio extends HTMLElement {
       ${u.what.map(w => `<tr><td>${esc(w.name)}</td><td class="cv">${esc(w.covers)}</td>${K.map(k => `<td>${w.can[k[0]] ? esc(w.can[k[0]].join(", ")) : "—"}</td>`).join("")}</tr>`).join("")}
       <tr class="dim"><td>Everything else</td><td class="cv" colspan="${K.length + 1}">not available</td></tr></table></div>` : `<p class="small">Not in any group yet, so nothing in the Studio.</p>`}
       ${u.what.some(w => Object.keys(w.install).length) ? `<p class="small">Install-wide: ${esc([...new Set(u.what.flatMap(w => Object.keys(w.install)))].join(", "))}.</p>` : ""}
-      <div class="note2">Studio only: <b>${u.studio_only ? "yes" : "no"}</b> · Kiosk Mode: <b>${u.kiosk ? "yes" : "no"}</b>${u.what.length > 1 ? " (only when every group has it)" : ""}.
+      <div class="note2">${u.studio_only ? `Studio only: <b>yes</b> · ${u.dashboards === null ? "keeps all dashboards" : u.dashboards.length ? `keeps ${esc(u.dashboards.join(", "))}` : "the Studio full screen, no sidebar"}` : "Studio only: <b>no</b> (full Home Assistant)"}.
         Change what a group gives in Management › Permission groups.</div>`;
   }
   renderUserRight() {
@@ -1576,13 +1619,15 @@ class ScreensaverStudio extends HTMLElement {
     this.gdraft = null; this.udraft = null; return true;
   }
   gTake(g) {                                           // the page edits a copy; Save sends it all
-    const d = { id: g.id, name: g.name, studio_only: g.studio_only, kiosk: g.kiosk,
+    const d = { id: g.id, name: g.name, studio_only: g.studio_only,
+      dashboards: { scope: g.dashboards.scope, items: g.dashboards.items.map(i => ({ ...i })) },
       rows: Object.fromEntries(g.rows.map(r => [r.kind, { scope: r.scope, can: [...r.can], items: r.items.map(i => ({ ...i })) }])),
       install: Object.fromEntries(g.install.map(a => [a.area, [...a.can]])), members: g.members.map(p => ({ ...p })) };
     d.base = JSON.stringify(this.gPlain(d)); this.gdraft = d;
   }
   gPlain(d) {
-    return { name: d.name.trim(), studio_only: d.studio_only, kiosk: d.kiosk, members: d.members.map(p => p.id),
+    return { name: d.name.trim(), studio_only: d.studio_only, members: d.members.map(p => p.id),
+      dashboards: { scope: d.dashboards.scope, items: d.dashboards.scope === "some" ? d.dashboards.items.map(i => i.id) : [] },
       install: Object.fromEntries(Object.entries(d.install).filter(([, v]) => v.length)),
       rows: Object.fromEntries(Object.entries(d.rows).map(([k, r]) => [k, { scope: r.scope, can: r.scope === "none" ? [] : r.can, items: r.items.map(i => i.id) }])) };
   }
@@ -1641,9 +1686,17 @@ class ScreensaverStudio extends HTMLElement {
         ${open ? `<div class="bd">${x.items.slice(0, show).map(i => `<span class="chip2">${esc(i.name)}${ro ? "" : `<button data-rm="${esc(i.id)}" aria-label="Remove ${esc(i.name)}">✕</button>`}</span>`).join("")}
           ${n > show ? `<button class="linkbtn" data-all>Show all ${n}</button>` : ""}${ro ? "" : `<span class="grow"></span><button class="linkbtn" data-add>+ Add…</button>`}</div>` : ""}</div>`;
     };
+    const dashRow = () => {                             // 0.10.0b5: the dashboards Studio only members keep
+      const x = d.dashboards, open = x.scope === "some", n = x.items.length, tot = g.dashboards.total;
+      return `<div class="scope" data-dash><div class="hd"><b>Dashboards</b><small>${x.scope === "all" ? `all ${tot}, and new ones` : x.scope === "none" ? "none: the Studio full screen" : `${n} of ${tot}`} · Studio only</small>
+        <span class="grow"></span>${seg("Dashboards", x.scope)}<button class="chev" aria-hidden="true">${open ? "▾" : ""}</button></div>
+        ${open ? `<div class="bd">${x.items.map(i => `<span class="chip2">${esc(i.name)}${ro ? "" : `<button data-drm="${esc(i.id)}" aria-label="Remove ${esc(i.name)}">✕</button>`}</span>`).join("")}
+          ${ro ? "" : `<span class="grow"></span><button class="linkbtn" data-dadd>+ Add…</button>`}</div>` : ""}</div>`;
+    };
     const gg = $("gg");
     gg.innerHTML = `<h3>What this group covers and can do</h3><p class="small">For each kind: none, only the ones picked, or all (including ones added later), and what members can do with them. Nothing changes until Save.</p>
       ${g.rows.map(rowHtml).join("")}
+      ${d.studio_only ? dashRow() : ""}
       <h3>Install-wide</h3>${g.install.map(a => `<div class="scope inst" data-area="${a.area}"><div class="hd"><b>${esc(a.label)}</b><small></small>${ticks(a.levels, d.install[a.area] || [], "data-il", false)}</div></div>`).join("")}
       <p class="small">You can only give what you can do yourself. Nobody can change their own groups, and admins always have everything.</p>`;
     gg.querySelectorAll(".scope[data-kind]").forEach(el => {
@@ -1659,6 +1712,18 @@ class ScreensaverStudio extends HTMLElement {
           onDone: ids => { const keep = x.items.filter(i => !pool.some(p => p.id === i.id)); x.items = [...keep, ...ids.map(id => ({ id, name: names[id] }))]; redraw(); } });
       };
     });
+    const dr = gg.querySelector("[data-dash]");
+    if (dr) {
+      const x = d.dashboards;
+      dr.querySelectorAll("[data-sc]").forEach(b => b.onclick = () => { x.scope = b.dataset.sc; redraw(); });
+      dr.querySelectorAll("[data-drm]").forEach(b => b.onclick = () => { x.items = x.items.filter(i => i.id !== b.dataset.drm); redraw(); });
+      const add = dr.querySelector("[data-dadd]"); if (add) add.onclick = () => {
+        const pool = R.pick_dashboards || [], names = Object.fromEntries([...pool, ...x.items].map(i => [i.id, i.name]));
+        this.pickMany({ title: `Dashboards for ${d.name}`, items: pool, cur: x.items.map(i => i.id),
+          note: "Dashboards set to Admin only in Settings › Dashboards aren't listed: no regular login can open those.",
+          onDone: ids => { const keep = x.items.filter(i => !pool.some(p => p.id === i.id)); x.items = [...keep, ...ids.map(id => ({ id, name: names[id] }))]; redraw(); } });
+      };
+    }
     gg.querySelectorAll(".scope[data-area]").forEach(el => el.querySelectorAll("[data-il]").forEach(c => c.onchange = () => {
       const a = g.install.find(y => y.area === el.dataset.area); d.install[a.area] = tick(d.install[a.area] || [], c.dataset.il, c.checked, a.levels); redraw(); }));
     const gr = $("gr");
@@ -1667,15 +1732,12 @@ class ScreensaverStudio extends HTMLElement {
       ${d.members.map(p => `<div class="mem"><span>${esc(p.name)}</span>${ro ? "" : `<button class="x" data-gm="${esc(p.id)}" aria-label="Take ${esc(p.name)} out">✕</button>`}</div>`).join("") || `<p class="small">Nobody yet.</p>`}
       ${ro ? "" : `<button class="linkbtn" id="g_addp">+ Add people…</button>`}
       <h3>Studio only</h3><label class="tg2"><span>Members only see the Studio</span><input type="checkbox" id="g_so" ${d.studio_only ? "checked" : ""} ${dis}></label>
-      <p class="small">The Studio becomes their Home Assistant home page and every other sidebar item is hidden, on every device they sign in on. Their profile and notifications stay. Someone also in a group without this keeps full Home Assistant. It tidies Home Assistant for them; it doesn't lock pages.</p>
-      <h3>Kiosk Mode</h3><label class="tg2"><span>Hide the header and sidebar for members</span><input type="checkbox" id="g_ki" ${d.kiosk ? "checked" : ""} ${dis}></label>
-      <p class="small">Needs Kiosk Mode (HACS). Only when every group they're in has it.</p>
+      <p class="small">The Studio becomes their Home Assistant home page, on every device they sign in on. Pick the dashboards they keep under <b>Dashboards</b>: with none, the Studio is full screen (no sidebar or menu) and has Change my password and Sign out. If they change their home page or sidebar, it's put back. Someone also in a group without this keeps full Home Assistant. Nothing to install.</p>
       ${g.deletable ? `<h3>Group</h3><button class="danger" id="g_del2">Delete group…</button><p class="small">Members lose what this group gave them.</p>` : ""}`;
     const q = id => gr.querySelector("#" + id);
     if (!ro) {
       q("g_name").oninput = () => { const was = this.gdirty(); d.name = q("g_name").value; if (was !== this.gdirty()) { const pos = q("g_name").selectionStart; redraw(); const i = m.querySelector("#g_name"); i.focus(); i.setSelectionRange(pos, pos); } };
       q("g_so").onchange = () => { d.studio_only = q("g_so").checked; redraw(); };
-      q("g_ki").onchange = () => { d.kiosk = q("g_ki").checked; redraw(); };
       gr.querySelectorAll("[data-gm]").forEach(b => b.onclick = () => { d.members = d.members.filter(p => p.id !== b.dataset.gm); redraw(); });
       q("g_addp").onclick = () => {
         const names = Object.fromEntries([...R.people, ...d.members].map(p => [p.id, p.name]));
@@ -2461,6 +2523,11 @@ h4 { font-size: 12px; color: var(--tx2); font-weight: 500; margin: 14px 0 6px; }
 .pmt { display: flex; gap: 14px; align-items: center; padding: 0 18px 6px; font-size: 12px; } .pmt > * { flex: none; width: auto; } .pmt span { margin-left: auto; color: var(--tx2); }
 .pkr.pmr { display: flex !important; flex-direction: row !important; gap: 10px; align-items: center; justify-content: flex-start; } .pkr.pmr .pkn { flex: 1; } .pkr.pmr input { flex: none; width: auto; margin: 0; }
 .ngl { max-height: 200px; overflow: auto; }
+.mewrap { margin-left: auto; position: relative; } .mebtn { display: flex; align-items: center; gap: 8px; background: none; border: 0; padding: 4px 6px; }
+.mebtn i { font-style: normal; width: 30px; height: 30px; border-radius: 50%; background: var(--acc); color: #fff; display: grid; place-items: center; font-weight: 500; }
+.menu { position: absolute; right: 0; top: 40px; z-index: 30; display: flex; flex-direction: column; gap: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 6px; min-width: 170px; }
+.menu[hidden] { display: none; } .menu button { text-align: left; white-space: nowrap; } .menu .danger { color: #ef9a9a; }
+.mewrap .menu { top: 46px; }
 .savebar { display: flex; align-items: center; gap: 8px; } .savebar .ok { color: var(--tx2); font-size: 13px; } .savebar .dot { color: #f0b429; font-size: 13px; }
 #pklist { overflow-x: hidden; } .pkr.pmr { box-sizing: border-box; max-width: 100%; min-width: 0; } .pkr.pmr .pkn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 :host([layout=phone]) .ubar .savebar .ok, :host([layout=phone]) .ubar .savebar .dot { display: none; }

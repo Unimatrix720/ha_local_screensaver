@@ -1,7 +1,10 @@
 """Screensaver Studio 0.10.0b4: Studio only.
 
 Members of a permission group with Studio only on (and in no group without it; admins never) get the Studio as
-their Home Assistant home page, and every other sidebar item hidden. Both are saved in the person's own frontend
+their Home Assistant home page, and every other sidebar item hidden but the dashboards their groups give them
+(0.10.0b5). With no dashboards the Studio also turns on Home Assistant's built-in kiosk state in their browser (no
+sidebar, no menu button), and gives them Change my password and Sign out itself. Changes they make to their home page
+or sidebar are put back (snap back). Both are saved in the person's own frontend
 settings (the same ones Home Assistant uses when someone sets their default dashboard or edits their sidebar), so
 they apply on every device they sign in on, and their open pages update straight away.
 
@@ -77,12 +80,16 @@ async def sync(mgr) -> None:
                 if core.get("default_panel") != PANEL:
                     core["default_panel"] = PANEL
                     await store.async_set_item("core", core)
-                add = [p for p in panels if p not in hidden]
-                if add or PANEL in hidden:
-                    rec["hid"] = sorted({*rec["hid"], *add})
-                    side["hiddenPanels"] = [p for p in hidden if p != PANEL] + add
+                keep = access.dashboards_of(mgr, uid)      # 0.10.0b5: the dashboards their groups give (None = all)
+                hide = [] if keep is None else [p for p in panels if p not in keep]
+                add = [p for p in hide if p not in hidden]
+                back = [p for p in rec["hid"] if p not in hide and p in hidden]     # given to them since
+                if add or back or PANEL in hidden:
+                    rec["hid"] = sorted((set(rec["hid"]) - set(back)) | set(add))
+                    side["hiddenPanels"] = [p for p in hidden if p != PANEL and p not in back] + add
                     await store.async_set_item("sidebar", side)
                     changed = True
+                _watch(mgr, uid, store)
             else:                                        # turned off, out of the group, made admin or removed
                 if uid in users:
                     if core.get("default_panel") == PANEL:
@@ -95,9 +102,31 @@ async def sync(mgr) -> None:
                         side["hiddenPanels"] = [p for p in hidden if p not in rec["hid"]]
                         await store.async_set_item("sidebar", side)
                 mgr.so_applied.pop(uid, None)
+                _unwatch(mgr, uid)
                 changed = True
         if changed:
             mgr._save_quiet()
+
+
+def _watch(mgr, uid: str, store) -> None:
+    """0.10.0b5 snap back: if a Studio only person changes their home page or sidebar (Profile › Appearance), it's
+    put back within a second or so. Our own writes come through here too; the sync then finds nothing to do."""
+    subs = mgr.__dict__.setdefault("_so_watch", {})
+    if uid in subs:
+        return
+
+    @callback
+    def changed() -> None:
+        schedule(mgr)
+    subs[uid] = [store.async_subscribe("core", changed), store.async_subscribe("sidebar", changed)]
+
+
+def _unwatch(mgr, uid: str) -> None:
+    for unsub in mgr.__dict__.get("_so_watch", {}).pop(uid, []):
+        try:
+            unsub()
+        except ValueError:
+            pass
 
 
 @callback
@@ -124,6 +153,8 @@ def start(mgr) -> None:
         if getattr(mgr, "_so_handle", None):
             mgr._so_handle.cancel()
             mgr._so_handle = None
+        for uid in list(mgr.__dict__.get("_so_watch", {})):
+            _unwatch(mgr, uid)
     mgr._unsubs.append(cancel)
     schedule(mgr)
 

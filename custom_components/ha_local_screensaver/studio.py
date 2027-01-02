@@ -1080,9 +1080,13 @@ async def _api(hass: HomeAssistant, user, msg: dict) -> dict:
     from . import studio_devices as sd  # noqa: PLC0415
     mine = sd.boxes(mgr, user)                       # 0.9.10: only what this login was given (admins: all)
     can = sd.perms(mgr, user)                        # 0.9.11: View / Save / New / Delete per area
+    from . import access as access_mod  # noqa: PLC0415
     if cmd == "me":
         return {"boxes": sorted(mine, key=sd.BOXES.index), "perms": sorted(can, key=sd.ALL.index),
-                "admin": bool(user and user.is_admin), "name": user.name if user else "", "version": VERSION}
+                "admin": bool(user and user.is_admin), "name": user.name if user else "", "version": VERSION,
+                # 0.10.0b5: Studio only with no dashboards: full screen (HA's kiosk state) and the name menu
+                "lock": bool(user and not user.is_admin and access_mod.locked(mgr, user.id)),
+                "password": bool(user and any(getattr(c, "auth_provider_type", "") == "homeassistant" for c in getattr(user, "credentials", None) or []))}
     if not mine:
         raise ValueError("The Studio isn't available for your login.")
     if cmd.startswith("d_"):                          # the Devices tab

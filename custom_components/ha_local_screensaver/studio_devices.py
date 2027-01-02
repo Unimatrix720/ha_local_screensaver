@@ -146,7 +146,8 @@ async def users_list(mgr, user) -> dict:
                      "groups": [{"id": g, "name": mgr.groups[g]["name"], "can_change": g in manageable
                                  and u.id != user.id and not u.is_admin} for g in gs],
                      "what": [] if u.is_admin else access.what_they_can(mgr, u.id),
-                     "studio_only": access.studio_only(mgr, u.id), "kiosk": access.kiosk(mgr, u.id),
+                     "studio_only": access.studio_only(mgr, u.id),
+                     "dashboards": _dash_names(mgr, u.id),                          # 0.10.0b5
                      "summary": "Everything" if u.is_admin else (f"{len(gs)} group{'s' if len(gs) != 1 else ''}"
                                                                  if gs else "No Studio")})
     rows.sort(key=lambda r: (not r["admin"], not r["self"], r["name"].lower()))
@@ -174,6 +175,16 @@ async def users_group(mgr, user, uid: str, gid: str, on: bool) -> dict:
     await _target(mgr, user, uid)
     await access.api(mgr, user, "g_member", {"key": gid, "data": {"user": uid, "on": on}})
     return await users_list(mgr, user)
+
+
+def _dash_names(mgr, uid: str):
+    """0.10.0b5: the dashboards a Studio only person keeps: None = all, [] = none (the Studio full screen)."""
+    from . import access  # noqa: PLC0415
+    have = access.dashboards_of(mgr, uid)
+    if have is None:
+        return None
+    names = dict(access.dashboards(mgr.hass))
+    return sorted((names.get(p, p) for p in have), key=str.lower)
 
 
 async def users_groups(mgr, user, uid: str, want: list) -> dict:

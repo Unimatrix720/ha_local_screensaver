@@ -2,6 +2,15 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.10.0b5 (beta)
+- **Dashboards for Studio only groups.** A group with Studio only on has a **Dashboards** row (None / Only these / All) for the dashboards its members keep in their sidebar. Only dashboards that aren't Admin only are listed (Admin only ones are blocked for every regular login anyway). Someone in several Studio only groups gets the dashboards of all of them.
+- **No dashboards = the Studio full screen.** Home Assistant's own kiosk state is turned on when they open the Studio: no sidebar and no ☰ menu, so Profile and other pages aren't a click away. The Studio's top bar gets their name, with **Change my password…** and **Sign out**. Nothing to install: the Kiosk Mode add-on isn't used.
+- **Changes snap back.** If a Studio only person changes their home page or shows a hidden dashboard (Profile › Appearance), it's put back within a couple of seconds.
+- The group's **Kiosk Mode** switch is gone (it needed the Kiosk Mode add-on and couldn't act on the Studio). Studio only and the Dashboards row replace it.
+- Users: "What X can do" says which dashboards a Studio only person keeps, or that they get the Studio full screen.
+- Fixed: the group page's ⋯ menu had no styling.
+- Still to come (next beta): removing the old Screensaver dashboard, its setting entities, the built-in Screensaver User / Manager logins and the Logins & Kiosk Mode section.
+
 ## 0.10.0b4 (beta)
 - **Studio only works.** Members of a group with Studio only on get the Studio as their Home Assistant home page, and every other sidebar item hidden, on every device they sign in on. It applies as soon as the group is saved (they don't need to open anything), and new dashboards are hidden for them too. Their profile and notifications stay. Someone also in a group without Studio only keeps full Home Assistant; admins are never Studio only. Turning it off, or taking someone out of the group, puts back their own home page and only the items the Studio hid. Removing the integration puts everyone back too. This tidies Home Assistant for them; Home Assistant can't stop someone opening a page by its address.
 - **Photos served straight from the library.** Photos on the Home Assistant box that already fit the Photo size (JPG, PNG, WebP or GIF, upright) are shown from their folder, with no copy in the cache. Bigger or turned photos, and photos on a NAS or network share, still get a copy. On the first rescan, existing copies that aren't needed are removed (nothing is resized again). Management › Photos shows how many are "served from the library".

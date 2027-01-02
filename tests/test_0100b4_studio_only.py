@@ -47,3 +47,45 @@ async def test_0100b4_studio_only(hass, media, hass_admin_user):
     # removing the integration puts everyone back
     await studio_only.restore_all(hass, mgr.so_applied)
     assert "default_panel" not in sa.data["core"]
+
+
+async def test_0100b5_dashboards_lock_and_snap_back(hass, media, hass_admin_user):
+    """0.10.0b5: a group's Dashboards row decides what Studio only members keep; with none they're locked to the
+    Studio (the page gets lock = true); changes they make to their home page or sidebar snap back."""
+    import asyncio
+    entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}})
+    mgr = entry.runtime_data
+    frontend.async_register_built_in_panel(hass, "map", "Map", "mdi:map")
+    frontend.async_register_built_in_panel(hass, "lovelace", "Lobby board", "mdi:view", frontend_url_path="lobby-board")
+    frontend.async_register_built_in_panel(hass, "lovelace", "Office", "mdi:view", frontend_url_path="office", require_admin=True)
+    sam = await hass.auth.async_create_user("Sam Whitaker", group_ids=["system-users"])
+    gid = await _group(hass, "Front desk", [("screensavers", "some", ["lobby"], ["view"])], members=[sam.id])
+    r = await api(hass, A, cmd="g_list", key=gid)
+    names = {d["id"]: d["name"] for d in r["pick_dashboards"]}
+    assert names.get("map") == "Map" and names.get("lobby-board") == "Lobby board" and "office" not in names   # no admin-only
+    assert r["group"]["dashboards"]["scope"] == "none"
+    await api(hass, A, cmd="g_save", key=gid, data={"name": "Front desk", "studio_only": True,
+                                                    "dashboards": {"scope": "some", "items": ["lobby-board", "office"]}})
+    assert mgr.groups[gid]["dashboards"] == {"scope": "some", "items": ["lobby-board"]}
+    from custom_components.ha_local_screensaver import access
+    assert access.dashboards_of(mgr, sam.id) == {"lobby-board"} and not access.locked(mgr, sam.id)
+    await studio_only.sync(mgr)
+    st = await async_user_store(hass, sam.id)
+    assert "map" in st.data["sidebar"]["hiddenPanels"] and "lobby-board" not in st.data["sidebar"]["hiddenPanels"]
+    # snap back: they un-hide Map and set their own home page; it's put back
+    await st.async_set_item("sidebar", {"hiddenPanels": [p for p in st.data["sidebar"]["hiddenPanels"] if p != "map"]})
+    await st.async_set_item("core", {"default_panel": "map"})
+    await asyncio.sleep(1.2)
+    await hass.async_block_till_done()
+    assert st.data["core"]["default_panel"] == "screensaver-studio" and "map" in st.data["sidebar"]["hiddenPanels"]
+    # no dashboards: locked (the page gets lock: true and offers Change my password / Sign out)
+    await api(hass, A, cmd="g_save", key=gid, data={"name": "Front desk", "dashboards": {"scope": "none", "items": []}})
+    assert access.locked(mgr, sam.id)
+    me = await api(hass, sam, cmd="me")
+    assert me["lock"] is True
+    await studio_only.sync(mgr)
+    assert "lobby-board" in st.data["sidebar"]["hiddenPanels"]
+    # All: every dashboard comes back (the ones the Studio hid)
+    await api(hass, A, cmd="g_save", key=gid, data={"name": "Front desk", "dashboards": {"scope": "all", "items": []}})
+    await studio_only.sync(mgr)
+    assert st.data["sidebar"]["hiddenPanels"] == [] and not (await api(hass, sam, cmd="me"))["lock"]
