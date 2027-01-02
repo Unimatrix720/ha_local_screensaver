@@ -63,4 +63,8 @@ async def test_094_quiet_writes_are_restored(hass, media):
     from custom_components.ha_local_screensaver import studio
     st = studio._studio(hass)
     e = st.entities()["clock_size"]
-    assert "async_write_ha_state" not in e.__dict__ and e.__dict__.get("_studio_quiet", 0) == 0
+    # 0.10.0b6: the Studio's own field (never in Home Assistant), not the dashboard's entity
+    assert getattr(e, "studio_field", False)
+    from homeassistant.helpers.entity_platform import async_get_platforms
+    ha = [x for p in async_get_platforms(hass, "ha_local_screensaver") for x in p.entities.values() if getattr(x, "field", None) == "clock_size"]
+    assert ha and all(x is not e for x in ha)

@@ -25,7 +25,6 @@ import voluptuous as vol
 
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.entity_platform import async_get_platforms
 from homeassistant.util import dt as dt_util
 
 from .const import (OWN_FOLDERS, DEFAULT_KEY, DOMAIN, EDITOR_KEY, LIVE_FIELDS, LOGO_HEADER, LOOK_FIELDS, NO_TEMPLATE, TABLET_PREFIX,
@@ -235,14 +234,10 @@ class Studio:
 
     # ---------------- the editor's entities ----------------
     def entities(self, key: str = EDITOR_KEY) -> dict[str, object]:
-        out = {}
-        for p in async_get_platforms(self.mgr.hass, DOMAIN):
-            if p.domain not in SETTING_DOMAINS:
-                continue
-            for e in p.entities.values():
-                if getattr(e, "key", None) == key and getattr(e, "mgr", None) is self.mgr:
-                    out[e.field] = e
-        return out
+        """0.10.0b6: the Studio's own fields (fields.py), not Home Assistant's entities: the same settings and
+        rules, made only for the Studio, so the old dashboard and its entities can go without touching it."""
+        from . import fields  # noqa: PLC0415
+        return fields.for_key(self.mgr, key)
 
     def _field(self, e, s: Session, own: set, tpl: dict | None) -> dict:
         dom = e.entity_id.split(".")[0]
@@ -403,42 +398,28 @@ class Studio:
 
     # ---------------- changes ----------------
     async def _apply(self, e, value) -> None:
+        """Change one of the Studio's own fields (0.10.0b6: they're never in Home Assistant, so the old trick of
+        silencing the dashboard's entity while a draft changes isn't needed)."""
         dom = e.entity_id.split(".")[0]
-        # the dashboard's editor entity doesn't show the session's draft: its state writes are skipped meanwhile
-        # (0.9.4: counted, so two changes to one entity at once can't leave it switched off)
-        n = e.__dict__.get("_studio_quiet", 0)
-        if n == 0:
-            e.__dict__["_studio_saved"] = e.__dict__.get("async_write_ha_state")
-            e.async_write_ha_state = lambda: None
-        e._studio_quiet = n + 1
-        try:
-            if dom == "select":
-                await e.async_select_option(str(value))
-            elif dom == "number":
-                await e.async_set_native_value(float(value))
-            elif dom == "switch":
-                await (e.async_turn_on() if value else e.async_turn_off())
-            elif dom == "text":
-                await e.async_set_value(str(value or ""))
-            elif dom == "light":
-                if value in (None, False, "off"):
-                    await e.async_turn_off()
-                else:
-                    h = str(value).lstrip("#")
-                    await e.async_turn_on(rgb_color=(int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)))
-            elif dom == "datetime":
-                if value:
-                    await e.async_set_value(dt_util.parse_datetime(str(value)))
+        if dom == "select":
+            await e.async_select_option(str(value))
+        elif dom == "number":
+            await e.async_set_native_value(float(value))
+        elif dom == "switch":
+            await (e.async_turn_on() if value else e.async_turn_off())
+        elif dom == "text":
+            await e.async_set_value(str(value or ""))
+        elif dom == "light":
+            if value in (None, False, "off"):
+                await e.async_turn_off()
             else:
-                raise ValueError(f"Can't change {e.field}")
-        finally:
-            e._studio_quiet -= 1
-            if e._studio_quiet == 0:
-                saved = e.__dict__.pop("_studio_saved", None)
-                if saved is None:
-                    e.__dict__.pop("async_write_ha_state", None)
-                else:
-                    e.async_write_ha_state = saved
+                h = str(value).lstrip("#")
+                await e.async_turn_on(rgb_color=(int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)))
+        elif dom == "datetime":
+            if value:
+                await e.async_set_value(dt_util.parse_datetime(str(value)))
+        else:
+            raise ValueError(f"Can't change {e.field}")
 
     async def set(self, s: Session, f: str, value, target: str | None = None) -> None:
         """Change one setting in the session's draft. A look setting of a screensaver with a message template:

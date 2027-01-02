@@ -2,6 +2,10 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.10.0b6 (beta)
+- **The Studio has its own settings.** Until now the Studio changed every setting through the old dashboard's editor entities in Home Assistant. It now has its own copies of those fields (the same options, limits and rules), made only for the Studio and never added to Home Assistant, reading and writing the settings directly. Nothing looks or works differently; this is what lets the next beta remove the old dashboard and its entities without touching the Studio.
+- The old Screensaver dashboard and its entities still work alongside for now.
+
 ## 0.10.0b5 (beta)
 - **Dashboards for Studio only groups.** A group with Studio only on has a **Dashboards** row (None / Only these / All) for the dashboards its members keep in their sidebar. Only dashboards that aren't Admin only are listed (Admin only ones are blocked for every regular login anyway). Someone in several Studio only groups gets the dashboards of all of them.
 - **No dashboards = the Studio full screen.** Home Assistant's own kiosk state is turned on when they open the Studio: no sidebar and no ☰ menu, so Profile and other pages aren't a click away. The Studio's top bar gets their name, with **Change my password…** and **Sign out**. Nothing to install: the Kiosk Mode add-on isn't used.
