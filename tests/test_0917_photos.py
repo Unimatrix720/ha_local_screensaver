@@ -148,3 +148,43 @@ async def test_0917_dashboard_retiring_notice(hass, media):
     mgr.dash["sidebar"] = False
     dashboard.async_apply(hass, mgr)
     assert not ir.async_get(hass).async_get_issue("ha_local_screensaver", "dashboard_retiring")
+
+
+async def test_0920_starter_folders(hass, media):
+    """0.9.20: the default library gets General, Seasonal/<season> and Screensavers once; loose photos move into
+    General; the Default moves from the top folder to General; a deleted folder isn't made again."""
+    import shutil
+    lib = media / "Screensaver"
+    lib.mkdir()
+    Image.new("RGB", (400, 300)).save(lib / "beach.jpg")                      # an existing install's loose photo
+    (lib / "Holiday").mkdir()
+    Image.new("RGB", (400, 300)).save(lib / "Holiday" / "tree.jpg")
+    entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}})
+    mgr = entry.runtime_data
+    for sub in ("General", "Seasonal/Winter", "Seasonal/Spring", "Seasonal/Summer", "Seasonal/Fall", "Screensavers"):
+        assert (lib / sub).is_dir()
+    assert (lib / "General" / "beach.jpg").is_file() and not (lib / "beach.jpg").exists()
+    assert (lib / "Holiday" / "tree.jpg").is_file()                            # subfolders stay put
+    assert mgr.get("default", "photo_folder") == "Screensaver/General" and mgr.install["starter_folders"]
+    # a folder deleted later isn't made again
+    shutil.rmtree(lib / "Seasonal" / "Fall")
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert not (lib / "Seasonal" / "Fall").exists()
+
+
+async def test_0920_folders_and_users(hass, media):
+    """0.9.20: Management › Photos lists each folder with the screensavers showing it (board photo fallback too)."""
+    entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby", "hall": "Hall", "cedar": "Cedar"}})
+    mgr = entry.runtime_data
+    mgr.set("lobby", "photo_folder", "Wallpapers")
+    mgr.set("hall", "photo_folder", "Wallpapers")
+    mgr.set("hall", "background", "Message board")                             # no message = photos
+    mgr.set("cedar", "background", "Message board")
+    mgr.set("cedar", "board_empty", "Color")                                   # never shows photos
+    await hass.async_block_till_done()
+    await _rescanned(hass, entry)
+    rows = {c["folder"]: c for c in (await api(hass, A, cmd="m_list"))["photos"]["counts"]}
+    assert rows["Wallpapers"]["used_by"] == ["Lobby", "Hall"] and rows["Wallpapers"]["photos"] == 2
+    assert rows["Screensaver/General"]["used_by"] == ["Default"]
+    assert rows["Screensaver/Seasonal/Winter"]["used_by"] == []

@@ -41,7 +41,7 @@ async def test_066_manage_catalog(hass, media, hass_client_no_auth):
     # expired / unclaimed session refused
     assert (await client.get(API + "catalog?manage=nope")).status == 404
     sess = await _open(hass, client, mgr)
-    d = await (await client.get(API + f"catalog?manage={sess}&folder=Screensaver")).json()
+    d = await (await client.get(API + f"catalog?manage={sess}&folder=Screensaver/General")).json()
     assert d["editor"] == "manage" and d["folder_users"] == ["Default", "Lobby"]
     starter = next(i for i in d["images"] if i["starter"])
     logos = {l["file"]: l["users"] for l in d["logos"]}
@@ -55,12 +55,12 @@ async def test_066_manage_catalog(hass, media, hass_client_no_auth):
     out = await (await client.post(API + f"manage_delete?manage={sess}&kind=logo", json={"names": ["used.png", "mine.png"]})).json()
     assert out["moved"] == ["mine.png"] and "used by Lobby" in out["skipped"][0]
     # photos: folder in the Default's rotation needs allow_in_use
-    r = await client.post(API + f"manage_delete?manage={sess}&kind=photo&folder=Screensaver", json={"names": ["welcome.jpg"]})
+    r = await client.post(API + f"manage_delete?manage={sess}&kind=photo&folder=Screensaver/General", json={"names": ["welcome.jpg"]})
     assert r.status == 400 and "rotation" in (await r.json())["error"]
-    r = await client.post(API + f"manage_delete?manage={sess}&kind=photo&folder=Screensaver&allow_in_use=1",
+    r = await client.post(API + f"manage_delete?manage={sess}&kind=photo&folder=Screensaver/General&allow_in_use=1",
                           json={"names": ["welcome.jpg"]})
     assert (await r.json())["moved"] == ["welcome.jpg"]
-    assert (root / "Screensaver" / ".screensaver_trash").is_dir() and not (root / "Screensaver" / "welcome.jpg").exists()
+    assert (root / "Screensaver" / "General" / ".screensaver_trash").is_dir() and not (root / "Screensaver" / "General" / "welcome.jpg").exists()
     await _rescanned(hass, entry)
     assert "welcome.jpg" not in mgr.index.get("Screensaver", {})                     # the trash folder isn't in the rotation
     assert hass.states.get(f"sensor.{M}_files").state == "3"
@@ -72,7 +72,7 @@ async def test_066_manage_catalog(hass, media, hass_client_no_auth):
     assert (await client.get(API + f"catalog_file?kind=trash&name={trash['welcome.jpg']['id']}&editor={mgr.ed_token}")).status == 404
     # restore the photo, purge the header
     out = await (await client.post(API + f"manage_trash?manage={sess}&action=restore", json={"ids": [trash["welcome.jpg"]["id"]]})).json()
-    assert out["restored"] == ["welcome.jpg"] and (root / "Screensaver" / "welcome.jpg").exists()
+    assert out["restored"] == ["welcome.jpg"] and (root / "Screensaver" / "General" / "welcome.jpg").exists()
     out = await (await client.post(API + f"manage_trash?manage={sess}&action=purge", json={"ids": [trash["own.png"]["id"]]})).json()
     assert out["deleted"] == 1 and len(mgr.trash) == 1
     # upload through the Manage catalog adds without picking

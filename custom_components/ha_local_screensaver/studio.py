@@ -330,6 +330,10 @@ class Studio:
                 if when and when[0] == "background":
                     shown = val["background"] == when[1]
                     why = f"Used when Background is {when[1]}"
+                    # 0.9.20: the message board falls back to photos when there's no message
+                    if pid == "photos" and not shown and val["background"] == MSG_BOARD and val["board_empty"] == PHOTOS:
+                        shown = True
+                        ptitle = "Photos · when there's no message"
                 elif when and when[0] == "background!":
                     shown = val["background"] != when[1]
                     why = f"Not used while Background is {when[1]} (the message fills the screen)"

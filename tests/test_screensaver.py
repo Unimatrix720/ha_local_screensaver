@@ -903,7 +903,9 @@ async def test_photo_library_and_folder_path(hass, media):
     (media / "NAS" / "Movies" / "Cars").mkdir(parents=True)
     entry = await _setup(hass, {"calendars": [], "screensavers": {"gallery": "Gallery"}})
     opts = lambda: st(hass, "select.ha_screensaver_default_photo_folder").attributes["options"]
-    assert opts() == ["Screensaver"]                         # the default library; nothing else from /media
+    assert opts() == ["Screensaver", "Screensaver/General", "Screensaver/Seasonal", "Screensaver/Seasonal/Fall",
+                      "Screensaver/Seasonal/Spring", "Screensaver/Seasonal/Summer", "Screensaver/Seasonal/Winter"]
+    # (0.9.20 starter folders; Screensavers/ itself isn't a choice) the default library; nothing else from /media
     # Configure -> Photo library: open NAS, Pictures, Screensavers, then use it
     flow = await _classic(hass, entry)
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "photo_library"})
@@ -925,7 +927,7 @@ async def test_photo_library_and_folder_path(hass, media):
     await _rescanned(hass, entry)
     assert entry.options["photo_library"] == "NAS/Pictures/Screensavers"
     assert opts() == ["NAS/Pictures/Screensavers", "NAS/Pictures/Screensavers/Breakout 1",
-                      "NAS/Pictures/Screensavers/Gallery", "Screensaver"]   # + the folder still picked, at the end
+                      "NAS/Pictures/Screensavers/Gallery", "Screensaver/General"]   # + the folder still picked, at the end
     # picking in the list fills the path box; Photo folder and Photo folder path share one setting and one reset
     await _call(hass, "select", "select_option", "select.ha_screensaver_screensaver_gallery_photo_folder",
                 option="NAS/Pictures/Screensavers/Gallery")
@@ -959,9 +961,9 @@ async def test_photo_share_sensor(hass, media):
     await hass.config.async_update(internal_url="http://homeassistant.local:8123")
     entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}})
     s = st(hass, "sensor.ha_screensaver_default_photo_share")
-    assert s.state == "\\\\homeassistant.local\\media\\Screensaver"
-    assert s.attributes["mac"] == "smb://homeassistant.local/media/Screensaver"
-    assert s.attributes["ha_path"] == "/media/Screensaver" and s.attributes["on_nas"] is False
+    assert s.state == "\\\\homeassistant.local\\media\\Screensaver\\General"      # 0.9.20: the Default uses General
+    assert s.attributes["mac"] == "smb://homeassistant.local/media/Screensaver/General"
+    assert s.attributes["ha_path"] == "/media/Screensaver/General" and s.attributes["on_nas"] is False
     # a folder on network storage: the NAS share instead
     mgr = entry.runtime_data
     mgr.mounts = [("NAS", "//192.168.1.5/Media", "cifs")]
@@ -969,7 +971,7 @@ async def test_photo_share_sensor(hass, media):
     s = st(hass, "sensor.ha_screensaver_screensaver_lobby_photo_share")
     assert s.state == "\\\\192.168.1.5\\Media\\Pictures\\Gallery"
     assert s.attributes["mac"] == "smb://192.168.1.5/Media/Pictures/Gallery" and s.attributes["on_nas"] is True
-    assert st(hass, "sensor.ha_screensaver_default_photo_share").state == "\\\\homeassistant.local\\media\\Screensaver"
+    assert st(hass, "sensor.ha_screensaver_default_photo_share").state == "\\\\homeassistant.local\\media\\Screensaver\\General"
 
 
 async def test_nightly_rescan(hass, media):
@@ -1000,7 +1002,7 @@ async def test_nightly_rescan(hass, media):
     await hass.async_block_till_done()
     assert entry.runtime_data.install == {"nightly_rescan": False, "nightly_rescan_time": "02:15",
                                           "trash_keep_days": 30, "upload_size": "4K",
-                                          "keep_originals": False}   # kept
+                                          "keep_originals": False, "starter_folders": True}   # kept
 
 
 # ---------------------------------------------------------------- 0.4.3 ----------------------------------------------------------------
@@ -1332,7 +1334,7 @@ async def test_diagnostics_have_no_secrets(hass, media, hass_client_no_auth):
     text = str(diag)
     rec = entry.runtime_data.tablets["lobby_door"]
     assert rec["hash"] not in text and rec["cookie"] not in text
-    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.9.19"
+    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.9.20"
 
 
 # ---------------------------------------------------------------- 0.4.6 ----------------------------------------------------------------

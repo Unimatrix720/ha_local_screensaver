@@ -574,7 +574,15 @@ async def photo_upkeep(mgr) -> dict:
     import shutil  # noqa: PLC0415
     from .manager import heic_ok  # noqa: PLC0415
     hass, root, lib = mgr.hass, mgr._media_root(), mgr.photo_library
-    counts = sorted(({"folder": f, "photos": len(v)} for f, v in mgr.index.items()), key=lambda x: x["folder"].lower())
+    # 0.9.20: each folder with its photo count and the screensavers showing it (also via the board's photo fallback)
+    users: dict[str, list[str]] = {}
+    for k in mgr.screen_keys():
+        bg = mgr.get(k, "background")
+        if bg == "Photos" or (bg == "Message board" and mgr.get(k, "board_empty") == "Photos"):
+            users.setdefault(mgr.get(k, "photo_folder") or "", []).append(mgr.screen_label(k))
+    names = sorted({*mgr.index, *mgr.folders, *(f for f in users if f)}, key=str.lower)
+    counts = [{"folder": f, "photos": len(mgr.index[f]) if f in mgr.index else None, "used_by": users.get(f, [])}
+              for f in names]
     mine = [f for f in mgr.index if f == lib or f.startswith(lib + "/")] if lib else []
     paths = [os.path.join(root or "", f, rel) for f in mine for rel in mgr.index[f]]
     photos_bytes = await hass.async_add_executor_job(_folder_bytes, paths) if root else 0

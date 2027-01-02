@@ -95,6 +95,8 @@ from .const import (
     UPLOAD_SIZES,
     ORIGINALS_FOLDER,
     OWN_FOLDERS,
+    STARTER_FOLDERS,
+    STARTER_GENERAL,
     RETIRED_SETTINGS,
     SCHEMA,
     SETTING_NAMES,
@@ -249,6 +251,7 @@ class ScreensaverManager:
         self.cache_bytes = 0
         self.cache_files = 0
         self.cache_dir = os.path.join(tempfile.gettempdir(), "ha_local_screensaver_cache")   # replaced in async_load
+        self._starter_done = False
         self.rescan = {"state": "Idle", "done": 0, "total": 0, "last": None}
         self._rescan_lock = asyncio.Lock()
         self._stop = threading.Event()               # set on unload so a running rescan stops
@@ -519,6 +522,11 @@ class ScreensaverManager:
         for key in self.screensavers:
             self.screens.setdefault(key, {})
         await self.hass.async_add_executor_job(self._prepare_media)
+        if self._starter_done:                              # 0.9.20: the Default moves from the top folder to General
+            self.install["starter_folders"] = True
+            if self.get(DEFAULT_KEY, "photo_folder") == DEFAULT_FOLDER:
+                self.set(DEFAULT_KEY, "photo_folder", f"{DEFAULT_FOLDER}/{STARTER_GENERAL}")
+            self._save()
         self._unsubs.append(async_track_time_interval(self.hass, self._check_showing, timedelta(seconds=5)))
         self._unsubs.append(async_track_time_interval(self.hass, self._weather_tick, timedelta(seconds=60)))
         self._unsubs.append(async_track_time_interval(self.hass, self._offline_tick, timedelta(seconds=60)))
@@ -852,13 +860,39 @@ class ScreensaverManager:
         default_dir = os.path.join(root, DEFAULT_FOLDER)
         if self.photo_library == DEFAULT_FOLDER and not os.path.isdir(default_dir):
             try:
-                os.makedirs(default_dir, exist_ok=True)
+                os.makedirs(os.path.join(default_dir, STARTER_GENERAL), exist_ok=True)
                 demo = os.path.join(os.path.dirname(__file__), "demo", "welcome.jpg")
                 if os.path.isfile(demo):
-                    shutil.copy(demo, os.path.join(default_dir, "welcome.jpg"))
+                    shutil.copy(demo, os.path.join(default_dir, STARTER_GENERAL, "welcome.jpg"))
             except OSError as err:
                 _LOGGER.warning("Could not create %s: %s", default_dir, err)
+        self._starter_done = self._make_starter_folders(root)
         self.folders = self._scan_folders(root)
+
+    def _make_starter_folders(self, root: str) -> bool:
+        """Executor, 0.9.20: the default library gets General, Seasonal/<season> and Screensavers, once (a folder
+        deleted later isn't made again). Photos loose in the library's top folder move into General, so screensavers
+        on General keep them. Only /media/Screensaver; nothing else is ever touched. True = done just now."""
+        if self.install.get("starter_folders") or self.photo_library != DEFAULT_FOLDER:
+            return False
+        base = os.path.join(root, DEFAULT_FOLDER)
+        try:
+            for sub in STARTER_FOLDERS:
+                os.makedirs(os.path.join(base, sub), exist_ok=True)
+            general = os.path.join(base, STARTER_GENERAL)
+            for name in sorted(os.listdir(base)):
+                src = os.path.join(base, name)
+                if name.startswith(".") or not os.path.isfile(src) or not name.lower().endswith(PHOTO_EXTENSIONS):
+                    continue
+                stem, ext = os.path.splitext(name)
+                dest, n = os.path.join(general, name), 2
+                while os.path.exists(dest):
+                    dest, n = os.path.join(general, f"{stem} ({n}){ext}"), n + 1
+                shutil.move(src, dest)
+        except OSError as err:
+            _LOGGER.warning("Could not make the starter photo folders: %s", err)
+            return False
+        return True
 
     def _copy_starter_images(self, root: str) -> None:
         """Executor: put the starter headers/footers ("Category - Name.svg") in the Images folder, each once. A file

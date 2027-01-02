@@ -1372,7 +1372,8 @@ class ScreensaverStudio extends HTMLElement {
         <p class="small">The screens show a copy of each photo, its long side at most this size (portrait or landscape, shape kept). Changing it remakes the copies. Your photos are never changed, and the copies aren't in Home Assistant backups.</p>
         <h3>Storage</h3>
         <div class="info">Uploaded photos (library): <b>${gb(S.photos)}</b> · free on disk: <b>${gb(S.free)}</b>${S.near_limit ? `<br><span class="warn">Close to Home Assistant Cloud's ${gb(S.cloud_limit)} backup limit when Media is in the backup.</span>` : ""}</div>
-        ${D.counts.length ? `<details><summary>Photos per folder (${D.counts.length})</summary>${D.counts.map(c => `<div class="sdl"><span class="dn">${esc(c.folder)}</span><small>${c.photos}</small></div>`).join("")}</details>` : ""}
+        ${D.counts.length ? `<h3>Folders and what uses them</h3>${D.counts.map(c => `<div class="fuse"><div><span class="dn">${esc(c.folder)}</span><small>${c.photos == null ? "" : `${c.photos} photo${c.photos === 1 ? "" : "s"}`}</small></div>
+          <small class="${c.used_by.length ? "" : "nu"}">${c.used_by.length ? esc(c.used_by.join(", ")) : "not used by any screensaver"}</small></div>`).join("")}` : ""}
         <h3>Photo library</h3><p class="small">The folder whose folders the screensavers' Photo folder list offers. Now: <b>/media/${esc(D.library)}</b></p>
         ${ro ? "" : `<div class="info">/media/${esc(D.browse)}
           <div class="btns">${D.browse ? `<button id="m_up">↑ Up</button>` : ""}${D.browse && D.browse !== D.library ? `<button class="primary" id="m_use">Use this folder</button>` : ""}</div>
@@ -1823,6 +1824,7 @@ class ScreensaverStudio extends HTMLElement {
       return;
     }
     const slot = this.slotOf(this.sel), numbered = sec.parts.length > 1 && sec.id === "message";
+    const rank = x => x.id === "board" ? 1 : x.title ? 2 : 0;   // 0.9.20: Background first, then the board, then its photos
     const open = sec.parts.find(p => p.id === this.openPart && p.shown);
     const want = (open || sec.parts.find(p => p.shown && p.title) || sec.parts[0] || {}).id;
     if (!sec.parts.some(p => p.shown && this.openParts.has(p.id)) && want) this.openParts.add(want);
@@ -1842,7 +1844,7 @@ class ScreensaverStudio extends HTMLElement {
       ${st.kind === "template" && sec.id === "card" ? `<p class="small">How cards (calendar, clock, Room Controls) look on this template's board, and a message card set to Rotate. Turn on Sample cards on the left to see them.</p>` : ""}
       ${sec.id === "alarm" ? `<p class="small">The alarm shows the panel picked in Configure, with its mode icons. Move it with Card layout or by dragging it.</p>` : ""}
       ${slot && st.can_edit && sec.id !== "clock" ? `<button class="linkbtn danger" id="takeoff">Take ${esc(sec.title)} off the screen</button>` : ""}
-      ${sec.parts.map((p, i) => this.part(p, i, numbered, sec, want)).join("")}`;
+      ${sec.parts.filter(p => p.shown || p.id === "look").sort((a, b) => rank(a) - rank(b)).map((p, i) => this.part(p, i, numbered, sec, want)).join("")}`;
     const unsel = () => { this.sel = null; this.selEl = null; this.renderLeftActive(); this.renderSide(); this.drawPick(); };
     this.$("#unsel").onclick = unsel;
     const grab = this.$("#right .grab");        // 0.9.6 phone: swipe the panel down to close it
@@ -1875,7 +1877,8 @@ class ScreensaverStudio extends HTMLElement {
     const others = st.template ? st.template.used_by.filter(n => n !== st.name) : [];
     const L = st.look || { mode: "own" };
     const tplNote = p.id === "look" && L.mode === "template" && p.shown ? `<p class="tplnote">Changes here go to the template <b>${esc(st.template.name)}</b>${others.length ? `, which ${esc(others.join(", "))} also use${others.length === 1 ? "s" : ""}` : ""} (on Save).</p>` : "";
-    const extra = p.id === "board" && p.shown ? `<p class="hint">How the board looks (template, fonts, colors, header and footer) is set in <a data-goto="message" data-part="look">Message › How it looks →</a></p>` : "";
+    const phot = p.id === "board" && p.shown && sec.parts.some(x => x.id === "photos" && x.shown);   // 0.9.20: board falls back to photos
+    const extra = p.id === "board" && p.shown ? (phot ? `<p class="hint">With no message the screen shows photos: <a data-goto="screen" data-part="photos">Photo settings ↓</a></p>` : "") + `<p class="hint">How the board looks (template, fonts, colors, header and footer) is set in <a data-goto="message" data-part="look">Message › How it looks →</a></p>` : "";
     const save = p.id === "look" && p.shown && st.can_edit && L.mode !== "locked" && L.mode !== "template" ? `<div class="tplbar"><button id="savetpl">Save this look as a new template…</button></div>` : "";
     const fol = st.follow || {};
     let fields = p.fields;
@@ -1892,9 +1895,10 @@ class ScreensaverStudio extends HTMLElement {
       if (st.folder_missing) rows = `<div class="pwarn">The folder <b>${esc(st.folder_missing)}</b> isn't there any more (moved, renamed, or the NAS is away). Its screens keep the photos they had. Pick another folder, or give it its own.</div>` + rows;
       if (st.can_edit && !st.is_default && !st.own_folder) rows += `<div class="btns"><button class="mini2" id="ownfolder">📁 Give it its own folder</button></div><p class="small">Makes Screensavers/${esc(st.name)} in the photo library and picks it (on Save). Its photos then don't show on other screensavers.</p>`;
     }
-    const body = p.shown ? `${tplNote}${rows}${extra}${save}` : `<p class="dim">${esc(p.why || "")}</p>`;
+    if (!p.shown) return "";                             // 0.9.20: parts not in use are hidden (were "not used now")
+    const body = `${tplNote}${rows}${extra}${save}`;
     if (!p.title) return `<div class="part0">${body}</div>`;
-    return `<details data-p="${p.id}" class="${p.shown ? "" : "unused"}" ${this.openParts.has(p.id) && p.shown ? "open" : ""}><summary>${head}</summary>${body}</details>`;
+    return `<details data-p="${p.id}" ${this.openParts.has(p.id) ? "open" : ""}><summary>${head}</summary>${body}</details>`;
   }
   mnote() {
     const st = this.st, L = st.look || { mode: "own" }, others = st.template ? st.template.used_by.filter(n => n !== st.name) : [];
@@ -2233,6 +2237,8 @@ h4 { font-size: 12px; color: var(--tx2); font-weight: 500; margin: 14px 0 6px; }
 .chip { border-radius: 16px; padding: 4px 12px; font-size: 13px; } .chip small { color: var(--tx2); } .chip.on small { color: #e3f2fd; }
 .lbl { font-size: 12px; color: var(--tx2); } .sep { width: 10px; } .custom input { width: 80px; padding: 4px 6px; } .custom select { padding: 3px; }
 #smenu button { white-space: nowrap; }
+.fuse { padding: 8px 2px; border-bottom: 1px solid var(--line); } .fuse > div { display: flex; justify-content: space-between; gap: 10px; }
+.fuse small { color: var(--tx2); font-size: 12px; } .fuse > small { display: block; margin-top: 2px; color: #9fc3e6; } .fuse > small.nu { color: var(--tx2); font-style: italic; }
 #device { position: relative; border-radius: 14px; box-shadow: 0 0 0 10px #000, 0 0 0 12px #2b2b2b; overflow: hidden; flex: none; background: #000; }
 #frame, #overlay { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; }
 #overlay { cursor: pointer; }

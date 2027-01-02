@@ -162,7 +162,11 @@ async def test_091_sections_undo_reset_all(hass, media):
     assert [x["id"] for x in a["sections"]][:2] == ["screen", "message"]
     assert _part(a, "screen", "photos")["shown"] and not _part(a, "screen", "color")["shown"]
     a = await api(hass, A, cmd="set", token=tok, field="background", value="Message board")
-    assert _part(a, "screen", "board")["shown"] and not _part(a, "screen", "photos")["shown"]
+    # 0.9.20: no message = photos (the default), so Photos stays editable, titled for when it shows
+    assert _part(a, "screen", "board")["shown"] and _part(a, "screen", "photos")["shown"]
+    assert _part(a, "screen", "photos")["title"] == "Photos · when there's no message"
+    a = await api(hass, A, cmd="set", token=tok, field="board_empty", value="Color")
+    assert not _part(a, "screen", "photos")["shown"]
     assert not _part(a, "message", "card")["shown"] and _part(a, "message", "look")["shown"]
     board = [f.get("field") for f in _part(a, "screen", "board")["fields"]]
     assert "board_default" not in board                                   # only with "Default message"

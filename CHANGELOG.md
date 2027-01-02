@@ -2,6 +2,12 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.9.20
+- **Starter photo folders** in the default library (/media/Screensaver): General, Seasonal (Winter, Spring, Summer, Fall) and Screensavers (own folders). The Default screensaver uses General, so seasonal photos don't mix into the everyday rotation. Made once: a folder you delete isn't made again. Existing installs on the default library get them too; photos loose in the top folder move into General (subfolders stay put). Nothing outside /media/Screensaver is touched.
+- **Photos settings with the message board:** when Background is Message board and "When there's no message" is Photos, the Photos settings (folder, order, interval…) show under the board as "Photos · when there's no message", with a Photo settings ↓ link.
+- **Settings that aren't in use are hidden** instead of showing "not used now". Change the setting that uses them and they appear.
+- **Management › Photos › Folders and what uses them:** every folder with its photo count and the screensavers showing it (including message boards that fall back to photos), or "not used by any screensaver".
+
 ## 0.9.19
 - **Back to one photo copy size** (Management › Photos › Photo size: 1080p, 1440p or **4K**, the default). Each photo's long side is brought down to that size, portrait or landscape, keeping its shape. Photos that already fit are used as they are. The per-screen copies and per-device Photo size from 0.9.17 are removed, which also fixes two bugs found before release: small photos could drop out of rotation when a 1280 px screen checked in, and Open access mode could keep remaking copies when one screensaver had screens of different sizes.
 - The copies stay out of Home Assistant backups. The first rescan after updating remakes every copy once (screens keep showing the old ones until the new ones are ready), so a big NAS library keeps the box busy for a while.

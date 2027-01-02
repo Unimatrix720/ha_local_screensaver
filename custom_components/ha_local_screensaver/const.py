@@ -1,7 +1,7 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.9.19"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.9.20"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
 PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text", "time", "datetime", "light",
              "image"]
@@ -268,9 +268,12 @@ OFFLINE_DEFAULT = 30          # minutes without a check-in before the offline re
 # Install-wide settings on the Default device (no following, no reset)
 INSTALL_SETTINGS = {"nightly_rescan": True, "nightly_rescan_time": "03:00", "trash_keep_days": 30,
                     # 0.9.17: uploads kept as 4K masters
-                    "upload_size": "4K", "keep_originals": False}
+                    "upload_size": "4K", "keep_originals": False,
+                    "starter_folders": False}    # 0.9.20: the default library's starter folders were made
 # 0.9.17: each screen gets a copy in one of these sizes (long side), made ahead; bigger screens get the photo itself
 UPLOAD_SIZES = {"4K": 3840, "8K": 7680, "Full size": 0}
+STARTER_GENERAL = "General"          # 0.9.20: the default library's starter folders
+STARTER_FOLDERS = (STARTER_GENERAL, "Seasonal/Winter", "Seasonal/Spring", "Seasonal/Summer", "Seasonal/Fall", "Screensavers")
 OWN_FOLDERS = "Screensavers"        # screensavers' own photo folders: <library>/Screensavers/<name>
 ORIGINALS_FOLDER = ".originals"      # Keep the originals: next to the masters, hidden (never a photo in the rotation)
 CLOUD_BACKUP_LIMIT = 5 * 1024 ** 3   # Home Assistant Cloud backups: warn as the photos near this
