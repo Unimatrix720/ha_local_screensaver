@@ -23,8 +23,8 @@ async def test_0913_management_sections(hass, media):
     entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}})
     mgr = entry.runtime_data
     r = await api(hass, A, cmd="m_list")
-    assert r["sections"] == ["users", "general", "calendars", "photos", "alarm", "access", "weather", "logins", "dashboard",
-                             "backup", "activity", "about"]
+    assert r["sections"] == ["users", "groups", "general", "calendars", "photos", "alarm", "access", "weather", "logins",
+                             "dashboard", "backup", "activity", "about"]          # 0.10.0: Permission groups
     assert {c["id"] for c in r["calendars"]["all"]} == {"calendar.family", "calendar.venue"}
     # calendars pool
     r = await api(hass, A, cmd="m_set", key="calendars", field="use", data={"id": "calendar.family", "on": True})
@@ -94,7 +94,6 @@ async def test_0913_management_permissions(hass, media):
         await api(hass, u, cmd="m_act", key="photos", value="folder", data={"name": "X"})
     with pytest.raises(ValueError, match="isn't available"):
         await api(hass, u, cmd="m_set", key="general", field="trash_days", value=10)
-    rows = (await api(hass, A, cmd="u_list"))["areas"]
-    assert [a["id"] for a in rows if a["group"] == "Management"] == ["users", "general", "calendars", "photos", "alarm",
-                                                                       "access", "weather", "logins", "dashboard",
-                                                                       "backup", "activity", "about"]
+    r = await api(hass, A, cmd="g_new", data={"name": "Managers"})        # 0.10.0: a group's install-wide rows
+    assert [a["area"] for a in r["group"]["install"]] == ["users", "general", "calendars", "photos", "alarm", "access",
+                                                          "weather", "logins", "dashboard", "backup", "activity", "about"]

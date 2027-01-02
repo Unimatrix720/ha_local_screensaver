@@ -2,6 +2,7 @@
 import pytest
 
 from custom_components.ha_local_screensaver import studio
+from tests.access_helpers import grant
 from tests.test_screensaver import _setup, media  # noqa: F401
 
 
@@ -16,29 +17,38 @@ async def test_0910_access_boxes_and_users_tab(hass, media, hass_admin_user, has
     assert (await api(hass, u, cmd="me"))["boxes"] == []
     with pytest.raises(ValueError, match="isn't available"):
         await api(hass, u, cmd="start")
-    # an admin gives Devices + Users
+    # an admin gives Devices + Users (0.10.0: through the user's own group)
     for b in ("devices.save", "users.save"):
-        await api(hass, hass_admin_user, cmd="u_set", key=u.id, field=b, on=True)
+        grant(mgr, u.id, b)
     assert (await api(hass, u, cmd="me"))["boxes"] == ["devices", "users", "management"]
     with pytest.raises(ValueError, match="isn't available"):
         await api(hass, u, cmd="start")                       # no Screensavers / Catalog
     with pytest.raises(ValueError, match="isn't available"):
         await api(hass, u, cmd="tstart")
     assert (await api(hass, u, cmd="d_list"))["setup"] is False
-    # with Users: can't give what they lack, can't change themselves, can't change an admin
+    # 0.10.0 Users: they can't put people in groups without Permission groups, nor themselves or an admin
     other = await hass.auth.async_create_user("Marco Chen")
-    with pytest.raises(ValueError, match="only what you have"):
-        await api(hass, u, cmd="u_set", key=other.id, field="templates.view", on=True)
+    gid = next(k for k, g in mgr.groups.items() if g.get("for") == u.id)
+    with pytest.raises(ValueError, match="available"):
+        await api(hass, u, cmd="u_group", key=other.id, field=gid, on=True)
+    grant(mgr, u.id, "groups.save")                          # (a 0.9.x grid covers All groups)
     with pytest.raises(ValueError, match="your own"):
-        await api(hass, u, cmd="u_set", key=u.id, field="devices.view", on=False)
+        await api(hass, u, cmd="u_group", key=u.id, field=gid, on=False)
     with pytest.raises(ValueError, match="Admins"):
-        await api(hass, u, cmd="u_set", key=hass_admin_user.id, field="devices.view", on=False)
-    r = await api(hass, u, cmd="u_set", key=other.id, field="devices.save", on=True)
+        await api(hass, u, cmd="u_group", key=hass_admin_user.id, field=gid, on=True)
+    crew = await api(hass, hass_admin_user, cmd="g_new", data={"name": "Crew"})
+    cid = next(g["id"] for g in crew["groups"] if g["name"] == "Crew")
+    await api(hass, hass_admin_user, cmd="g_row", key=cid, field="tablets", data={"scope": "all"})
+    await api(hass, hass_admin_user, cmd="g_row", key=cid, field="tablets", data={"level": "save", "on": True})
+    r = await api(hass, u, cmd="u_group", key=other.id, field=cid, on=True)      # their own group covers All groups
     row = next(x for x in r["users"] if x["id"] == other.id)
-    assert row["perms"] == ["devices.view", "devices.save"]
-    assert mgr.studio_access[other.id] == ["devices.view", "devices.save"]
+    assert row["perms"] == ["devices.view", "devices.save"] and row["groups"][0]["name"] == "Crew"
+    await api(hass, hass_admin_user, cmd="g_row", key=cid, field="templates", data={"scope": "all"})
+    with pytest.raises(ValueError, match="gives more than you have"):         # Crew now gives what u lacks
+        await api(hass, u, cmd="u_group", key=other.id, field=cid, on=False)
     # Catalog only: may open (look only, never the lock) but not change
-    await api(hass, hass_admin_user, cmd="u_set", key=other.id, field="catalog.view", on=True)
+    grant(mgr, other.id, "catalog.view")
+    grant(mgr, other.id, "screensavers.view")           # 0.10.0: opening a screensaver needs it covered
     a = await api(hass, other, cmd="open", key="lobby")
     assert not a["can_edit"] and "lobby" not in mgr.studio.locks
     with pytest.raises(ValueError, match="isn't available"):
@@ -61,7 +71,8 @@ async def test_0910_devices_tab(hass, media, hass_admin_user, hass_read_only_use
     assert mgr.tablets[tid]["screensaver"] == "lobby"
     # a Devices-only login: change the screensaver, Identify; not rename / unpair
     u = hass_read_only_user
-    await api(hass, hass_admin_user, cmd="u_set", key=u.id, field="devices.save", on=True)
+    grant(mgr, u.id, "devices.save")
+    grant(mgr, u.id, "screensavers.view")              # 0.10.0: a tablet's screensaver must be one they can see
     d = await api(hass, u, cmd="d_list")
     dev = d["devices"][0]
     assert "requests" not in d and "addrs" not in dev and dev["screensaver"] == "lobby"

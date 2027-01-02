@@ -62,7 +62,7 @@ class ScreensaverStudio extends HTMLElement {
         this.renderBare(); await this.setView(["devices", "schedules", "management"].find(b => this.tabset.has(b))); return;
       }
       const r = await this.ws({ cmd: "start" });
-      this.list = r.screensavers; this.version = r.version;
+      this.list = r.screensavers; this.version = r.version; this.gnew = r.groups_new || {}; this.gauto = r.groups_auto || {};
       const want = sessionStorage.getItem("hals_studio_key");
       await this.load(this.list.find(s => s.key === want) ? want : this.list[0].key);
       if (!this.tabset.has("screensavers")) await this.setView("catalog");
@@ -101,7 +101,7 @@ class ScreensaverStudio extends HTMLElement {
   }
   async refreshList() {                                // 0.9.4: screensavers added or renamed since the Studio opened
     try {
-      const r = await this.ws({ cmd: "start" }); this.list = r.screensavers;
+      const r = await this.ws({ cmd: "start" }); this.list = r.screensavers; this.gnew = r.groups_new || {}; this.gauto = r.groups_auto || {};
     } catch (e) { /* keep the old list */ }
   }
   devSize(d) { return { label: `${d.name}`, w: d.width, h: d.height, dpr: d.dpr || 1 }; }
@@ -437,6 +437,42 @@ class ScreensaverStudio extends HTMLElement {
     const qi = box.querySelector("#pkq");
     if (qi) { qi.oninput = () => { q = qi.value; draw(); }; if (!this.hasAttribute("touch")) qi.focus(); }
   }
+  /* 0.10.0: the tick-several picker (search, Tick all shown / Untick all, "N ticked") */
+  pickMany(o) {
+    const box = this.$("#pkm"), sel = new Set(o.cur || []); let q = "";
+    const close = () => { box.innerHTML = ""; };
+    box.innerHTML = `<div class="scrim" id="pks"><div class="pk pkl" role="dialog" aria-modal="true" aria-label="${esc(o.title)}">
+      <div class="pkh"><h2>${esc(o.title)}</h2><button id="pkx">Cancel</button></div>
+      <div class="pks"><input id="pkq" type="search" placeholder="🔍 Search ${o.items.length}" aria-label="Search"></div>
+      <div class="pmt"><button class="linkbtn" id="pma">Tick all shown</button><button class="linkbtn" id="pmn">Untick all</button><span id="pmc"></span></div>
+      <div class="pklist" id="pklist"></div>
+      ${o.note ? `<p class="small" style="padding:0 18px">${esc(o.note)}</p>` : ""}
+      <div class="pkf"><span class="grow"></span><button class="primary" id="pmd">${esc(o.done || "Done")}</button></div></div></div>`;
+    const shown = () => { const n = q.trim().toLowerCase(); return o.items.filter(x => !n || [x.name, x.detail].some(v => v && v.toLowerCase().includes(n))); };
+    const draw = () => {
+      box.querySelector("#pklist").innerHTML = shown().map(x => `<label class="pkr pmr ${sel.has(x.id) ? "on" : ""}"><input type="checkbox" data-id="${esc(x.id)}" ${sel.has(x.id) ? "checked" : ""}>
+        <span class="pkn">${esc(x.name)}</span>${x.detail ? `<small>${esc(x.detail)}</small>` : ""}</label>`).join("") || `<p class="small" style="padding:10px 18px">Nothing matches.</p>`;
+      box.querySelector("#pmc").textContent = `${sel.size} ticked`;
+      box.querySelectorAll("[data-id]").forEach(c => c.onchange = () => { c.checked ? sel.add(c.dataset.id) : sel.delete(c.dataset.id); draw(); });
+    };
+    draw();
+    box.querySelector("#pkx").onclick = close;
+    box.querySelector("#pks").onclick = e => { if (e.target.id === "pks") close(); };
+    box.querySelector("#pma").onclick = () => { shown().forEach(x => sel.add(x.id)); draw(); };
+    box.querySelector("#pmn").onclick = () => { sel.clear(); draw(); };
+    box.querySelector("#pmd").onclick = () => { close(); o.onDone([...sel]); };
+    const qi = box.querySelector("#pkq"); qi.oninput = () => { q = qi.value; draw(); }; if (!this.hasAttribute("touch")) qi.focus();
+  }
+  /* 0.10.0 Add to groups: the login's groups a new thing can go in (asked only when more than one fits).
+     Resolves with null (no question: the server picks), the ids ticked, or undefined (cancelled). */
+  askGroups(kind, list) {
+    list = list || (this.gnew || {})[kind] || [];
+    if (list.length < 2) return Promise.resolve(null);
+    const auto = (this.gauto || {})[kind] || [];
+    return new Promise(ok => this.pickMany({ title: "Add to groups", items: list.map(g => ({ id: g.id, name: g.name })), cur: list.map(g => g.id),
+      note: "Your groups that can make these. At least one, so you keep access." + (auto.length ? ` Groups covering all of them get it by themselves: ${auto.join(", ")}.` : ""),
+      done: "Create", onDone: ids => ok(ids) }));
+  }
   /* ---------------- 0.9.16 Screensavers › Browse: drawn tiles (no live pages), so 50 stay quick ---------------- */
   async browseScreensavers() {
     let r; try { r = await this.ws({ cmd: "browse" }); } catch (e) { this.say(e.message || String(e)); return; }
@@ -616,7 +652,8 @@ class ScreensaverStudio extends HTMLElement {
       const from = box.querySelector("[name=nsrc]:checked").value;
       if (from === "file" && !file) { this.say("Pick the file first."); return; }
       try {
-        const r = await this.dws({ cmd: "ss_new", data: { name: $("n_sn").value, from, ...(file ? { text: file.text } : {}) } });
+        const groups = await this.askGroups("screensavers"); if (groups === undefined) return;
+        const r = await this.dws({ cmd: "ss_new", data: { name: $("n_sn").value, from, ...(file ? { text: file.text } : {}), ...(groups ? { groups } : {}) } });
         box.innerHTML = "";
         await this.afterReload(r.key, `Made ${r.name}.` + (r.notes.length ? " " + r.notes.join(" ") : ""));
       } catch (e) { this.say(e.message || String(e)); }
@@ -742,7 +779,8 @@ class ScreensaverStudio extends HTMLElement {
   }
   async tSaveAs() {
     const st = this.st, name = prompt("Name for the new template:", st.is_new ? "" : `Copy of ${st.name}`); if (!name) return;
-    const r = await this.call({ cmd: "save", name, on: true });
+    const groups = await this.askGroups("templates"); if (groups === undefined) return;
+    const r = await this.call({ cmd: "save", name, on: true, ...(groups ? { groups } : {}) });
     if (r && r.saved) this.say(`Saved as ${r.saved}. Pick it for a screensaver in Message › How it looks.`);
   }
   tNew() {
@@ -886,7 +924,8 @@ class ScreensaverStudio extends HTMLElement {
     if (rq) {
       rq.querySelectorAll("[data-rn]").forEach(i => i.oninput = () => { this.rqn[i.dataset.rn] = i.value; });
       rq.querySelectorAll("[data-ra]").forEach(b => b.onclick = async () => { const id = b.dataset.ra;
-        const r = await this.dcall({ cmd: "d_act", value: "approve", key: id, name: rq.querySelector(`[data-rn="${id}"]`).value, field: rq.querySelector(`[data-rs="${id}"]`).dataset.v });
+        const groups = await this.askGroups("tablets", D.groups_new); if (groups === undefined) return;
+        const r = await this.dcall({ cmd: "d_act", value: "approve", key: id, name: rq.querySelector(`[data-rn="${id}"]`).value, field: rq.querySelector(`[data-rs="${id}"]`).dataset.v, ...(groups ? { groups } : {}) });
         if (r) { delete this.rqn[id]; if (this.rqs) delete this.rqs[id]; } });
       rq.querySelectorAll("[data-rs]").forEach(b => b.onclick = () => this.pick({ title: "Screensaver", cur: b.dataset.v,
         items: D.screensavers.map(x => ({ id: x.key, name: x.name })), onPick: k => { (this.rqs = this.rqs || {})[b.dataset.rs] = k; b.dataset.v = k; b.querySelector("span").textContent = D.screensavers.find(x => x.key === k).name; } }));
@@ -1002,22 +1041,18 @@ class ScreensaverStudio extends HTMLElement {
       <small>${esc(u.summary)}</small></span><span class="chev">›</span></button>`).join("") || `<p class="small">No users match.</p>`;
     box.querySelectorAll("[data-u]").forEach(b => b.onclick = () => { this.usel = b.dataset.u; this.udetail = true; this.renderUsers(); });
   }
-  renderUserGrid() {
+  renderUserGrid() {                                   // 0.10.0: read-only "What Jordan can do", one row per group
     const U = this.users, g = this.$("#ug"), u = U.users.find(x => x.id === this.usel); if (!g) return;
     if (!u) { g.innerHTML = `<div class="empty">No user picked.</div>`; return; }
-    const mine = new Set(U.mine), has = new Set(u.perms), fixed = u.admin || u.self || !mine.has("users.save");
-    const others = U.users.filter(x => x.id !== u.id && !x.self);
-    g.innerHTML = `<h3>Permissions${u.admin ? " · admins always have everything" : ""}</h3>
-      <div class="utw"><table class="ugrid"><tr><th>Area</th>${U.levels.map(l => `<th>${esc(l.label)}</th>`).join("")}</tr>
-      ${U.areas.map((a, n) => `${a.group !== (U.areas[n - 1] || {}).group ? `<tr class="ugg"><td colspan="${U.levels.length + 1}">${esc(a.group)}</td></tr>` : ""}<tr><td>${esc(a.label)}</td>${U.levels.map(l => {
-        if (!a.levels.includes(l.id)) return `<td class="na">—</td>`;
-        const k = `${a.id}.${l.id}`;
-        return `<td><input type="checkbox" aria-label="${esc(a.label)}: ${esc(l.label)}" data-p="${k}" ${has.has(k) || u.admin ? "checked" : ""} ${fixed || !mine.has(k) ? "disabled" : ""}></td>`;
-      }).join("")}</tr>`).join("")}</table></div>
-      <p class="small ugnote">View shows the tab · Save changes what's there · New creates · Delete removes. Ticking one ticks what it needs, and unticking View unticks the rest.
-      Setup (Devices): check-ins, page refresh, the Fully Kiosk link, addresses and controls.</p>`;
-    g.querySelectorAll("[data-p]").forEach(c => c.onchange = () => this.ucall({ cmd: "u_set", key: u.id, field: c.dataset.p, on: c.checked }));
-    void others;
+    const first = (u.name || "").split(" ")[0] || "They";
+    if (u.admin) { g.innerHTML = `<h3>What ${esc(first)} can do</h3><div class="info">Everything: admins always have every permission and aren't put in groups.</div>`; return; }
+    const K = [["screensavers", "Screensavers"], ["templates", "Templates"], ["tablets", "Devices"], ["schedules", "Schedules"], ["folders", "Catalog"]];
+    g.innerHTML = `<h3>What ${esc(first)} can do</h3>${u.what.length ? `<div class="utw"><table class="ugrid wcan"><tr><th>From</th><th>Covers</th>${K.map(k => `<th>${k[1]}</th>`).join("")}</tr>
+      ${u.what.map(w => `<tr><td>${esc(w.name)}</td><td class="cv">${esc(w.covers)}</td>${K.map(k => `<td>${w.can[k[0]] ? esc(w.can[k[0]].join(", ")) : "—"}</td>`).join("")}</tr>`).join("")}
+      <tr class="dim"><td>Everything else</td><td class="cv" colspan="${K.length + 1}">not available</td></tr></table></div>` : `<p class="small">Not in any group yet, so nothing in the Studio.</p>`}
+      ${u.what.some(w => Object.keys(w.install).length) ? `<p class="small">Install-wide: ${esc([...new Set(u.what.flatMap(w => Object.keys(w.install)))].join(", "))}.</p>` : ""}
+      <div class="note2">Studio only: <b>${u.studio_only ? "yes" : "no"}</b> · Kiosk Mode: <b>${u.kiosk ? "yes" : "no"}</b>${u.what.length > 1 ? " (only when every group has it)" : ""}.
+        Change what a group gives in Management › Permission groups.</div>`;
   }
   renderUserRight() {
     const U = this.users, r = this.$("#ur"), u = U.users.find(x => x.id === this.usel); if (!r) return;
@@ -1027,38 +1062,39 @@ class ScreensaverStudio extends HTMLElement {
         <label class="tg2"><span>Only from the home network</span><input type="checkbox" id="u_lo" ${u.local_only ? "checked" : ""}></label>
         <div class="btns"><button id="u_pw">Reset password…</button></div>`
       : `<p class="small">${u.made ? "" : "Its name, password and where it can sign in from are in Settings › People."}</p>`}
-      ${mine.has("users.delete") && u.perms.length ? `<h3>Remove</h3><button class="danger" id="u_rm">Delete from the Studio…</button>
-        <p class="small">Takes away all of ${esc(u.name)}'s Studio permissions. The Home Assistant login stays (Settings › People).</p>` : ""}`;
+      <h3>Permission groups <span class="small">${u.groups.length}</span></h3>
+      ${u.groups.map(g => `<div class="mem"><span>${esc(g.name)}</span>${g.can_change ? `<button class="x" data-ugo="${esc(g.id)}" aria-label="Take out of ${esc(g.name)}">✕</button>` : ""}</div>`).join("") || `<p class="small">None yet.</p>`}
+      ${save && U.groups.length ? `<button class="linkbtn" id="u_addg">+ Add to groups…</button>` : ""}
+      ${mine.has("users.delete") && u.groups.length ? `<h3>Remove</h3><button class="danger" id="u_rm">Delete from the Studio…</button>
+        <p class="small">Takes ${esc(u.name)} out of every group. The Home Assistant login stays (Settings › People).</p>` : ""}`;
     const $ = id => r.querySelector("#" + id);
     if ($("u_name")) $("u_name").onchange = () => this.ucall({ cmd: "u_login", key: u.id, data: { name: $("u_name").value } });
     if ($("u_lo")) $("u_lo").onchange = () => this.ucall({ cmd: "u_login", key: u.id, data: { local_only: $("u_lo").checked } });
     if ($("u_pw")) $("u_pw").onclick = () => this.uPassword(u);
-    if ($("u_rm")) $("u_rm").onclick = () => { if (confirm(`Delete ${u.name} from the Studio? They lose every Studio permission; their Home Assistant login stays.`)) this.ucall({ cmd: "u_remove", key: u.id }); };
-  }
-  uCopy(u, others) {
-    const box = this.$("#modal");
-    box.innerHTML = `<div class="scrim"><div class="dlg" role="dialog" aria-modal="true"><h2>Copy from another user</h2>
-      <p>${esc(u.name)} gets their permissions (only ones you have yourself).</p>
-      <select id="c_src">${others.map(o => `<option value="${esc(o.id)}">${esc(o.name)} · ${esc(o.summary)}</option>`).join("")}</select>
-      <div class="btns"><button id="c_no">Cancel</button><button class="primary" id="c_yes">Copy</button></div></div></div>`;
-    this.$("#c_no").onclick = () => { box.innerHTML = ""; };
-    this.$("#c_yes").onclick = () => { const v = this.$("#c_src").value; box.innerHTML = ""; this.ucall({ cmd: "u_copy", key: u.id, value: v }); };
+    if ($("u_rm")) $("u_rm").onclick = () => { if (confirm(`Delete ${u.name} from the Studio? They come out of every group; their Home Assistant login stays.`)) this.ucall({ cmd: "u_remove", key: u.id }); };
+    r.querySelectorAll("[data-ugo]").forEach(b => b.onclick = () => this.ucall({ cmd: "u_group", key: u.id, field: b.dataset.ugo, on: false }));
+    if ($("u_addg")) $("u_addg").onclick = () => {
+      const have = new Set(u.groups.map(g => g.id));
+      this.pickMany({ title: `Groups for ${u.name}`, items: U.groups.map(g => ({ id: g.id, name: g.name })), cur: [...have].filter(id => U.groups.some(g => g.id === id)),
+        onDone: async ids => { for (const id of ids.filter(i => !have.has(i))) await this.ucall({ cmd: "u_group", key: u.id, field: id, on: true });
+          for (const id of [...have].filter(i => U.groups.some(g => g.id === i) && !ids.includes(i))) await this.ucall({ cmd: "u_group", key: u.id, field: id, on: false }); } });
+    };
   }
   uNew() {
-    const U = this.users, box = this.$("#modal"), src = U.users.filter(x => !x.self && !x.admin);
+    const U = this.users, box = this.$("#modal");
     box.innerHTML = `<div class="scrim"><div class="dlg wide3" role="dialog" aria-modal="true"><h2>New user</h2>
       <label class="f2">Display name<input id="n_name" autocomplete="off"></label>
       <label class="f2">Username<input id="n_user" autocomplete="off" autocapitalize="none"></label>
       <div class="two2"><label class="f2">Password<input id="n_pw" type="password" autocomplete="new-password"></label><label class="f2">Again<input id="n_pw2" type="password" autocomplete="new-password"></label></div>
       <label class="tg2"><span>Only from the home network</span><input type="checkbox" id="n_lo" checked></label>
-      <label class="f2">Start with the permissions of<select id="n_src"><option value="">Nobody (no Studio yet)</option>${src.map(o => `<option value="${esc(o.id)}">${esc(o.name)} · ${esc(o.summary)}</option>`).join("")}</select></label>
-      <p class="small">Makes a regular (not admin) Home Assistant login. You can change the permissions after.</p>
+      <div class="f2">Permission groups${U.new_needs_group ? " <small>at least one</small>" : ""}<div class="ngl">${U.groups.map(g => `<label class="pkd"><input type="checkbox" data-ng="${esc(g.id)}" ${U.groups.length === 1 ? "checked" : ""}><span class="dn">${esc(g.name)}</span></label>`).join("") || `<p class="small">No groups you can add people to yet.</p>`}</div></div>
+      <p class="small">Makes a regular (not admin) Home Assistant login. What they can do comes from their groups.</p>
       <div class="btns"><button id="n_no">Cancel</button><button class="primary" id="n_yes">Create</button></div></div></div>`;
     const $ = id => this.$("#" + id);
     $("n_no").onclick = () => { box.innerHTML = ""; };
     $("n_yes").onclick = async () => {
       const r = await this.ucall({ cmd: "u_new", data: { name: $("n_name").value, username: $("n_user").value, password: $("n_pw").value,
-        again: $("n_pw2").value, local_only: $("n_lo").checked, copy_from: $("n_src").value || null } });
+        again: $("n_pw2").value, local_only: $("n_lo").checked, groups: [...box.querySelectorAll("[data-ng]:checked")].map(c => c.dataset.ng) } });
       if (r) { box.innerHTML = ""; this.say("Login made. They sign in on the Home Assistant login page."); }
     };
   }
@@ -1298,7 +1334,8 @@ class ScreensaverStudio extends HTMLElement {
     this.$("#n_no").onclick = () => { box.innerHTML = ""; };
     this.$("#n_yes").onclick = async () => {
       this.sdirty = false;
-      const r = await this.scall({ cmd: "s_new", data: { name: this.$("#n_sname").value, copy_of: this.$("#n_sfrom").value || null } });
+      const groups = await this.askGroups("schedules", this.sch.groups_new); if (groups === undefined) return;
+      const r = await this.scall({ cmd: "s_new", data: { name: this.$("#n_sname").value, copy_of: this.$("#n_sfrom").value || null, ...(groups ? { groups } : {}) } });
       if (r) box.innerHTML = "";
     };
   }
@@ -1324,7 +1361,7 @@ class ScreensaverStudio extends HTMLElement {
   mact(sec, value, data) { return this.mcall({ cmd: "m_act", key: sec, value, data: data || {} }); }
   renderManage() {
     const p = this.$("#mgmtpane"), G = this.mg; if (!p || !G) return;
-    const L = { users: ["Users", "who can do what, logins"], general: ["General", "install name, templates, Trash"], calendars: ["Calendars", "which ones, online, rooms"], photos: ["Photos", "size, upkeep, uploads, library"],
+    const L = { users: ["Users", "people, their groups, logins"], groups: ["Permission groups", "what each group can do"], general: ["General", "install name, templates, Trash"], calendars: ["Calendars", "which ones, online, rooms"], photos: ["Photos", "size, upkeep, uploads, library"],
       alarm: ["Alarm", "panel and icons"], access: ["Access & Pairing", "open or pairing, codes"], weather: ["Weather", "for every screensaver"],
       logins: ["Logins & Kiosk Mode", "Screensaver User and Manager"], dashboard: ["Dashboard", "what the old dashboard shows"],
       backup: ["Backup", "export and import"], activity: ["Activity", "who changed what"], about: ["About", "version and diagnostics"] };
@@ -1335,8 +1372,9 @@ class ScreensaverStudio extends HTMLElement {
     p.querySelectorAll("[data-ms]").forEach(b => b.onclick = () => { this.msec = b.dataset.ms; this.mdetail = true; this.renderManage(); });
     const m = p.querySelector("#mm"), sec = this.msec, C = G.can[sec] || {}, ro = !C.save, dis = ro ? "disabled" : "";
     const tg = (id, label, on, d) => `<label class="tg2"><span>${label}</span><input type="checkbox" id="${id}" ${on ? "checked" : ""} ${d || dis}></label>`;
-    m.classList.toggle("wide", sec === "users");
+    m.classList.toggle("wide", sec === "users" || sec === "groups");
     if (sec === "users") { this.renderManageUsers(m); return; }
+    if (sec === "groups") { this.renderManageGroups(m); return; }
     let h = `<button class="linkbtn back" id="mback">‹ Management</button><h2>${L[sec][0]}</h2>`;
     if (sec === "general") {
       const D = G.general;
@@ -1484,7 +1522,7 @@ class ScreensaverStudio extends HTMLElement {
     const fixed = u.admin || u.self || !mine.has("users.save");
     m.innerHTML = `<button class="linkbtn back" id="mback">‹ Management</button>
       <div class="cbar ubar">${this.pkBtn("u_pk", u.name || "Users", "User")}${mine.has("users.new") ? `<button id="unew">+<span class="wtxt"> New user</span></button>` : ""}
-        ${fixed || !others.length ? "" : `<button id="ucopy">Copy from another user…</button>`}<span class="grow"></span>
+<span class="grow"></span>
         <span class="small">${u.admin ? "admin" : u.self ? "you" : [u.made ? "made here" : "", u.username || "", u.local_only ? "home network only" : ""].filter(Boolean).join(" · ")}</span></div>
       <div class="ucols"><div id="ug" class="ugw"></div><aside id="ur" class="urw"></aside></div>`;
     m.querySelector("#mback").onclick = () => { this.mdetail = false; this.renderManage(); };
@@ -1492,8 +1530,102 @@ class ScreensaverStudio extends HTMLElement {
       items: U.users.map(x => ({ id: x.id, name: x.name, detail: [x.admin ? "admin" : x.made ? "made here" : "", x.summary].filter(Boolean).join(" · ") })),
       onPick: id => { this.usel = id; this.renderManage(); }, actions: mine.has("users.new") ? [{ label: "+ New user", onClick: () => this.uNew() }] : [] });
     const nb = m.querySelector("#unew"); if (nb) nb.onclick = () => this.uNew();
-    const cp = m.querySelector("#ucopy"); if (cp) cp.onclick = () => this.uCopy(u, others);
+    void fixed; void others;
     this.renderUserGrid(); this.renderUserRight();
+  }
+  /* ---------------- 0.10.0 Management › Permission groups ---------------- */
+  async gcall(m) {
+    try { const r = await this.dws(m); this.grp = r; if (r.group) this.gsel = r.group.id; if (r.note) this.say(r.note); this.users = null; this.renderManage(); return r; }
+    catch (e) { this.say(e.message || String(e)); this.renderManage(); return null; }
+  }
+  async renderManageGroups(m) {
+    if (!this.grp || (this.gsel && this.grp.group && this.grp.group.id !== this.gsel)) {
+      try { this.grp = await this.dws({ cmd: "g_list", key: this.gsel || "" }); } catch (e) { this.say(e.message || String(e)); return; }
+    }
+    const R = this.grp, g = R.group, ro = !g || !g.editable, dis = ro ? "disabled" : "";
+    this.gopen = this.gopen || {};
+    m.innerHTML = `<button class="linkbtn back" id="mback">‹ Management</button>
+      <div class="cbar ubar">${this.pkBtn("g_pk", g ? g.name : "Permission groups", "Group")}${R.can_new ? `<button id="gnew">+<span class="wtxt"> New group</span></button>` : ""}
+        ${g && (g.editable || R.can_new) ? `<span class="more"><button id="gmore" aria-label="More">⋯</button><span id="gmenu" class="menu" hidden>${g.editable ? `<button id="gren">Rename…</button>` : ""}${R.can_new ? `<button id="gcopy">Copy…</button>` : ""}${g.deletable ? `<button id="gdel" class="danger">Delete…</button>` : ""}</span></span>` : ""}
+        <span class="grow"></span><span class="small">${g ? `${g.members.length} ${g.members.length === 1 ? "person" : "people"}${ro ? " · gives more than you have" : ""}` : ""}</span></div>
+      ${g ? `<div class="ucols"><div class="ugw" id="gg"></div><aside class="urw" id="gr"></aside></div>` : `<div class="empty">No permission groups yet.${R.can_new ? " Make one with + New group." : ""}</div>`}`;
+    const $ = id => m.querySelector("#" + id);
+    $("mback").onclick = () => { this.mdetail = false; this.renderManage(); };
+    $("g_pk").onclick = () => this.pick({ title: "Permission groups", cur: g && g.id, items: R.groups.map(x => ({ id: x.id, name: x.name, detail: `${x.members} ${x.members === 1 ? "person" : "people"}` })),
+      onPick: id => { this.gsel = id; this.grp = null; this.renderManage(); }, actions: R.can_new ? [{ label: "+ New group", onClick: () => this.gNew() }] : [] });
+    if ($("gnew")) $("gnew").onclick = () => this.gNew();
+    if ($("gmore")) { const menu = $("gmenu"); $("gmore").onclick = () => { menu.hidden = !menu.hidden; }; }
+    if ($("gren")) $("gren").onclick = () => { const n = prompt("New name for the group:", g.name); if (n && n !== g.name) this.gcall({ cmd: "g_rename", key: g.id, value: n }); };
+    if ($("gcopy")) $("gcopy").onclick = () => this.gNew(g);
+    if ($("gdel")) $("gdel").onclick = () => { if (confirm(`Delete ${g.name}? Its ${g.members.length} member${g.members.length === 1 ? "" : "s"} lose what it gives them.`)) this.gcall({ cmd: "g_delete", key: g.id }); };
+    if (!g) return;
+    const LV = { view: "View", save: "Save", new: "New", delete: "Delete", setup: "Setup" }, ALLV = ["view", "save", "new", "delete", "setup"];
+    const ticks = (levels, can, attr, off) => `<span class="lvs">${ALLV.map(l => levels.includes(l) ? `<label class="${off ? "off" : ""}"><input type="checkbox" ${attr}="${l}" ${can.includes(l) ? "checked" : ""} ${off || ro ? "disabled" : ""}>${LV[l]}</label>` : `<label class="ghost">${LV[l]}</label>`).join("")}</span>`;
+    const seg = (r) => `<span class="seg3" role="group" aria-label="${esc(r.label)} scope">${[["none", "None"], ["some", "Only these"], ["all", "All"]].map(([v, t]) => `<button data-sc="${v}" class="${r.scope === v ? "on" : ""}" ${dis}>${t}</button>`).join("")}</span>`;
+    const count = r => r.scope === "all" ? `all ${r.total}, and new ones` : r.scope === "none" ? "none" : `${r.items.length} of ${r.total}`;
+    const rowHtml = r => {
+      const open = r.scope === "some" && this.gopen[r.kind] !== false, n = r.items.length, show = this.gopen[r.kind + ":all"] ? n : 8;
+      return `<div class="scope" data-kind="${r.kind}"><div class="hd"><b>${esc(r.label)}</b><small>${count(r)}${r.kind === "folders" && r.scope !== "none" ? " · + own folders of its screensavers" : ""}</small>${ticks(r.levels, r.can, "data-lv", r.scope === "none")}${seg(r)}
+        <button class="chev" data-tg aria-label="Show or hide">${r.scope === "some" ? (open ? "▾" : "▸") : ""}</button></div>
+        ${open ? `<div class="bd">${r.items.slice(0, show).map(i => `<span class="chip2">${esc(i.name)}${ro ? "" : `<button data-rm="${esc(i.id)}" aria-label="Remove ${esc(i.name)}">✕</button>`}</span>`).join("")}
+          ${n > show ? `<button class="linkbtn" data-all>Show all ${n}</button>` : ""}${ro ? "" : `<span class="grow"></span><button class="linkbtn" data-add>+ Add…</button>`}</div>` : ""}</div>`;
+    };
+    const gg = $("gg");
+    gg.innerHTML = `<h3>What this group covers and can do</h3><p class="small">For each kind: none, only the ones picked, or all (including ones added later), and what members can do with them.</p>
+      ${g.rows.map(rowHtml).join("")}
+      <h3>Install-wide</h3>${g.install.filter(a => a.area !== "users" || true).map(a => `<div class="scope inst" data-area="${a.area}"><div class="hd"><b>${esc(a.label)}</b><small></small>${ticks(a.levels, a.can, "data-il", false)}</div></div>`).join("")}
+      <p class="small">You can only give what you can do yourself. Nobody can change their own groups, and admins always have everything.</p>`;
+    gg.querySelectorAll(".scope[data-kind]").forEach(el => {
+      const kind = el.dataset.kind, r = g.rows.find(x => x.kind === kind);
+      el.querySelectorAll("[data-sc]").forEach(b => b.onclick = () => { if (b.dataset.sc !== r.scope) this.gcall({ cmd: "g_row", key: g.id, field: kind, data: { scope: b.dataset.sc } }); });
+      el.querySelectorAll("[data-lv]").forEach(c => c.onchange = () => this.gcall({ cmd: "g_row", key: g.id, field: kind, data: { level: c.dataset.lv, on: c.checked } }));
+      const tg = el.querySelector("[data-tg]"); if (tg) tg.onclick = () => { this.gopen[kind] = !(r.scope === "some" && this.gopen[kind] !== false); this.renderManage(); };
+      const all = el.querySelector("[data-all]"); if (all) all.onclick = () => { this.gopen[kind + ":all"] = true; this.renderManage(); };
+      el.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => this.gcall({ cmd: "g_row", key: g.id, field: kind, data: { items: r.items.map(i => i.id).filter(i => i !== b.dataset.rm) } }));
+      const add = el.querySelector("[data-add]"); if (add) add.onclick = () => this.pickMany({ title: `${r.label} for ${g.name}`,
+        items: (R.pick[kind] || []).filter(i => !(kind === "groups" && i.id === g.id)), cur: r.items.map(i => i.id),
+        note: "Only ones you can use yourself are listed.", onDone: ids => this.gcall({ cmd: "g_row", key: g.id, field: kind, data: { items: ids } }) });
+    });
+    gg.querySelectorAll(".scope[data-area]").forEach(el => el.querySelectorAll("[data-il]").forEach(c => c.onchange = () =>
+      this.gcall({ cmd: "g_install", key: g.id, field: el.dataset.area, data: { level: c.dataset.il, on: c.checked } })));
+    const gr = $("gr");
+    gr.innerHTML = `<label class="f2">Name<input id="g_name" value="${esc(g.name)}" ${dis}></label>
+      <h3>Members <span class="small">${g.members.length}</span></h3>
+      ${g.members.map(p => `<div class="mem"><span>${esc(p.name)}</span>${ro ? "" : `<button class="x" data-gm="${esc(p.id)}" aria-label="Take ${esc(p.name)} out">✕</button>`}</div>`).join("") || `<p class="small">Nobody yet.</p>`}
+      ${ro ? "" : `<button class="linkbtn" id="g_addp">+ Add people…</button>`}
+      <h3>Studio only</h3><label class="tg2"><span>Members only see the Studio</span><input type="checkbox" id="g_so" ${g.studio_only ? "checked" : ""} ${dis}></label>
+      <p class="small">The Studio becomes their Home Assistant home page and the rest of the sidebar is hidden (from the next beta). Someone also in a group without this gets full Home Assistant.</p>
+      <h3>Kiosk Mode</h3><label class="tg2"><span>Hide the header and sidebar for members</span><input type="checkbox" id="g_ki" ${g.kiosk ? "checked" : ""} ${dis}></label>
+      <p class="small">Needs Kiosk Mode (HACS). Only when every group they're in has it.</p>
+      ${g.deletable ? `<h3>Group</h3><button class="danger" id="g_del2">Delete group…</button><p class="small">Members lose what this group gave them.</p>` : ""}`;
+    const q = id => gr.querySelector("#" + id);
+    if (!ro) {
+      q("g_name").onchange = () => this.gcall({ cmd: "g_rename", key: g.id, value: q("g_name").value });
+      q("g_so").onchange = () => this.gcall({ cmd: "g_switch", key: g.id, field: "studio_only", data: { on: q("g_so").checked } });
+      q("g_ki").onchange = () => this.gcall({ cmd: "g_switch", key: g.id, field: "kiosk", data: { on: q("g_ki").checked } });
+      gr.querySelectorAll("[data-gm]").forEach(b => b.onclick = () => this.gcall({ cmd: "g_member", key: g.id, data: { user: b.dataset.gm, on: false } }));
+      q("g_addp").onclick = () => {
+        const have = g.members.map(p => p.id);
+        this.pickMany({ title: `Members of ${g.name}`, items: R.people.map(p => ({ id: p.id, name: p.name })), cur: have, note: "Admins aren't listed: they always have everything.",
+          onDone: async ids => { for (const id of ids.filter(i => !have.includes(i))) await this.gcall({ cmd: "g_member", key: g.id, data: { user: id, on: true } });
+            for (const id of have.filter(i => !ids.includes(i) && R.people.some(p => p.id === i))) await this.gcall({ cmd: "g_member", key: g.id, data: { user: id, on: false } }); } });
+      };
+    }
+    if (q("g_del2")) q("g_del2").onclick = () => { if (confirm(`Delete ${g.name}? Its ${g.members.length} member${g.members.length === 1 ? "" : "s"} lose what it gives them.`)) this.gcall({ cmd: "g_delete", key: g.id }); };
+  }
+  gNew(from) {
+    const box = this.$("#modal");
+    box.innerHTML = `<div class="scrim"><div class="dlg" role="dialog" aria-modal="true"><h2>${from ? `Copy of ${esc(from.name)}` : "New permission group"}</h2>
+      <label class="f2">Name<input id="gn_name" autocomplete="off" value="${from ? esc(`Copy of ${from.name}`) : ""}"></label>
+      <p class="small">${from ? "Covers and can do the same; no members." : "Starts covering nothing. Pick what it covers and can do next."}</p>
+      <div class="btns"><button id="gn_no">Cancel</button><button class="primary" id="gn_yes">Create</button></div></div></div>`;
+    this.$("#gn_no").onclick = () => { box.innerHTML = ""; };
+    this.$("#gn_yes").onclick = async () => {
+      const groups = await this.askGroups("groups"); if (groups === undefined) return;
+      const r = await this.gcall({ cmd: "g_new", data: { name: this.$("#gn_name").value, ...(from ? { copy_of: from.id } : {}), ...(groups ? { groups } : {}) } });
+      if (r) box.innerHTML = "";
+    };
+    this.$("#gn_name").focus();
   }
   wireManage2(m, sec, $, G, C) {
     const pwDlg = (title, go) => {
@@ -1548,7 +1680,10 @@ class ScreensaverStudio extends HTMLElement {
       if ($("m_oa")) $("m_oa").onclick = () => this.mact("calendars", "online_add", { name: $("m_on").value, link: $("m_ol").value });
       m.querySelectorAll("[data-orm]").forEach(b => b.onclick = () => { if (confirm("Remove this online calendar? Screensavers stop showing it.")) this.mact("calendars", "online_remove", { id: b.dataset.orm }); });
       if ($("m_rooms")) $("m_rooms").onclick = () => { const ids = [...m.querySelectorAll("[data-room]:checked")].map(c => c.dataset.room); if (ids.length) this.mact("calendars", "rooms", { ids }); else this.say("Pick calendars first."); };
-    } else if ($("m_nfb")) $("m_nfb").onclick = () => this.mact("photos", "folder", { name: $("m_nf").value, in: this.mbrowse ?? this.mg.photos.library });
+    } else if ($("m_nfb")) $("m_nfb").onclick = async () => {
+      const groups = await this.askGroups("folders"); if (groups === undefined) return;
+      this.mact("photos", "folder", { name: $("m_nf").value, in: this.mbrowse ?? this.mg.photos.library, ...(groups ? { groups } : {}) });
+    };
   }
   /* ---------------- 0.9.2 Catalog tab: the catalog page in a frame, for the open screensaver ---------------- */
   renderCatalog() {
@@ -2237,6 +2372,21 @@ h4 { font-size: 12px; color: var(--tx2); font-weight: 500; margin: 14px 0 6px; }
 .chip { border-radius: 16px; padding: 4px 12px; font-size: 13px; } .chip small { color: var(--tx2); } .chip.on small { color: #e3f2fd; }
 .lbl { font-size: 12px; color: var(--tx2); } .sep { width: 10px; } .custom input { width: 80px; padding: 4px 6px; } .custom select { padding: 3px; }
 #smenu button { white-space: nowrap; }
+.scope { border: 1px solid var(--line); border-radius: 10px; background: #161616; margin-bottom: 8px; }
+.scope .hd { display: flex; align-items: center; gap: 12px; padding: 9px 12px; flex-wrap: wrap; } .scope .hd b { font-weight: 500; min-width: 140px; }
+.scope .hd small { color: var(--tx2); flex: 1; min-width: 120px; } .scope .chev { background: none; border: 0; color: var(--tx2); width: 22px; padding: 0; }
+.scope .lvs { display: flex; gap: 12px; font-size: 12px; color: var(--tx2); } .scope .lvs label { display: flex; gap: 4px; align-items: center; } .scope .lvs .off { opacity: .35; } .scope .lvs .ghost { visibility: hidden; }
+.seg3 { display: inline-flex; background: #1f1f1f; border: 1px solid #333; border-radius: 16px; padding: 2px; } .seg3 button { border: 0; background: none; border-radius: 13px; padding: 3px 10px; font-size: 12px; color: var(--tx2); }
+.seg3 button.on { background: var(--acc); color: #fff; } .seg3 button:disabled { opacity: .6; }
+.scope .bd { border-top: 1px solid var(--line); padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chip2 { display: inline-flex; align-items: center; gap: 6px; background: #222; border-radius: 7px; padding: 4px 8px; font-size: 13px; } .chip2 button { border: 0; background: none; color: var(--tx2); padding: 0 2px; }
+.scope.inst .hd small { flex: 1; } .mem { display: flex; justify-content: space-between; align-items: center; padding: 6px 2px; border-bottom: 1px solid #222; }
+.note2 { background: #15283b; border: 1px solid #23415f; color: #a9cdee; border-radius: 8px; padding: 8px 10px; font-size: 12px; margin-top: 10px; }
+.wcan td.cv { text-align: left; color: var(--tx2); font-size: 12px; } .wcan tr.dim td { color: var(--tx2); }
+.pmt { display: flex; gap: 14px; align-items: center; padding: 0 18px 6px; font-size: 12px; } .pmt > * { flex: none; width: auto; } .pmt span { margin-left: auto; color: var(--tx2); }
+.pkr.pmr { display: flex !important; flex-direction: row !important; gap: 10px; align-items: center; justify-content: flex-start; } .pkr.pmr .pkn { flex: 1; } .pkr.pmr input { flex: none; width: auto; margin: 0; }
+.ngl { max-height: 200px; overflow: auto; }
+:host([layout=phone]) .scope .hd b { min-width: 0; width: 100%; } :host([layout=phone]) .scope .lvs { flex-wrap: wrap; gap: 8px; }
 .fuse { padding: 8px 2px; border-bottom: 1px solid var(--line); } .fuse > div { display: flex; justify-content: space-between; gap: 10px; }
 .fuse small { color: var(--tx2); font-size: 12px; } .fuse > small { display: block; margin-top: 2px; color: #9fc3e6; } .fuse > small.nu { color: var(--tx2); font-style: italic; }
 #device { position: relative; border-radius: 14px; box-shadow: 0 0 0 10px #000, 0 0 0 12px #2b2b2b; overflow: hidden; flex: none; background: #000; }

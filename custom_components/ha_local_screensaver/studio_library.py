@@ -60,8 +60,15 @@ def _parse_tpl(text: str) -> dict:
         raise ValueError(str(err)) from None
 
 
-async def api(mgr, can: set, cmd: str, msg: dict) -> dict:
+async def api(mgr, can: set, cmd: str, msg: dict, user=None) -> dict:
+    from . import access  # noqa: PLC0415
     data = msg.get("data") or {}
+
+    def mine(key, level="view"):                      # 0.10.0: only what the login's groups cover
+        key = _key(mgr, key)
+        if user is not None:
+            access.need(mgr, user, "screensavers", key, level)
+        return key
     if cmd == "ss_new":                              # {name, from: "default" | <key> | "file", text}
         _need(can, "screensavers.new")
         src = data.get("from") or "default"
@@ -74,30 +81,42 @@ async def api(mgr, can: set, cmd: str, msg: dict) -> dict:
                              "login).")
             if "templates.new" not in can and parsed.get("template"):
                 parsed["template"] = None
+            access.check_new(mgr, user, "screensavers", data.get("groups"))
             name = _free_name(mgr, (data.get("name") or "").strip() or parsed.get("name") or "Imported")
             name, slug = mgr.check_new_name(name)
             mgr.screens[slug] = {}
             notes += await mgr.async_import_screensaver(parsed, slug, into_editor=False)
+            if user is not None:                           # before the options change (it reloads right away)
+                access.add_new(mgr, user, "screensavers", slug, data.get("groups"))
             opts = dict(mgr.entry.options)
             opts[OPT_SCREENSAVERS] = {**mgr.screensavers, slug: name}
             mgr.hass.config_entries.async_update_entry(mgr.entry, options=opts)
             return {"key": slug, "name": name, "notes": notes}
         own: dict = {}
         if src != DEFAULT_KEY:
-            src = _key(mgr, src)
+            src = mine(src)
             s, base = mgr.effective(src), mgr.effective(DEFAULT_KEY)
             own = {f: s[f] for f in SETTING_NAMES if f not in NOT_FOLLOWED and s.get(f) != base.get(f)}
-        slug = _add(mgr, data.get("name") or "", own)
+        access.check_new(mgr, user, "screensavers", data.get("groups"))   # before making it (nothing left behind)
+        _n, slug = mgr.check_new_name(data.get("name") or "")
+        if user is not None:                               # before the options change (it reloads right away)
+            access.add_new(mgr, user, "screensavers", slug, data.get("groups"))
+        try:
+            slug = _add(mgr, data.get("name") or "", own)
+        except Exception:
+            access.forget(mgr, "screensavers", slug)
+            raise
         return {"key": slug, "name": mgr.screensavers.get(slug, data.get("name")), "notes": []}
     if cmd == "ss_rename":
         _need(can, "screensavers.save")
-        old, new = mgr.rename_screensaver(_key(mgr, msg.get("key")), data.get("name") or "")
+        old, new = mgr.rename_screensaver(mine(msg.get("key"), "save"), data.get("name") or "")
         return {"key": msg.get("key"), "note": f"Renamed {old} to {new}. Its devices keep it."}
     if cmd == "ss_delete":
         _need(can, "screensavers.delete")
-        key = _key(mgr, msg.get("key"))
+        key = mine(msg.get("key"), "delete")
         if key == DEFAULT_KEY:
             raise ValueError("The Default can't be deleted.")
+        access.forget(mgr, "screensavers", key)
         name = mgr.screen_label(key)
         moved = [r.get("name", t) for t, r in mgr.tablets.items() if r.get("screensaver") == key]
         opts = dict(mgr.entry.options)
@@ -108,7 +127,7 @@ async def api(mgr, can: set, cmd: str, msg: dict) -> dict:
             f" {len(moved)} device{'s' if len(moved) != 1 else ''} now show the Default." if moved else "")}
     if cmd == "ss_bump":                             # 0.9.17: ⋯ › Refresh its screens / Next photo
         _need(can, "screensavers.save")
-        key, what = _key(mgr, msg.get("key")), data.get("what")
+        key, what = mine(msg.get("key"), "save"), data.get("what")
         if what not in ("reload", "next"):
             raise ValueError("Unknown action.")
         mgr.bump(key, what)
@@ -117,20 +136,25 @@ async def api(mgr, can: set, cmd: str, msg: dict) -> dict:
                 f"Next photo on the screens showing {name}."}
     if cmd == "ss_own_folder":                       # 0.9.17: <library>/Screensavers/<name>
         _need(can, "screensavers.save")
-        key = _key(mgr, msg.get("key"))
+        key = mine(msg.get("key"), "save")
         folder = await mgr.async_own_folder(key)
         return {"key": key, "folder": folder, "folders": list(mgr.folders)[:200],
                 "note": f"Made the folder {folder}. Upload photos to it with the buttons below."}
     if cmd == "ss_export":
         _need(can, "screensavers.save")
-        out = await mgr.async_export_screensaver(_key(mgr, msg.get("key")))
+        out = await mgr.async_export_screensaver(mine(msg.get("key")))
         return {"file": transfer.screensaver_file_name(out.get("name", "")), "text": transfer.to_file(out)}
     if cmd == "t_export":                            # key = template id, or "all"
         _need(can, "templates.save")
         tid = msg.get("key")
         if tid != "all" and tid not in mgr.templates:
             raise ValueError("That template is gone.")
-        out = await mgr.async_export(mgr.export_items(None if tid == "all" else [tid]))
+        ids = list(mgr.templates) if tid == "all" else [tid]
+        if user is not None:
+            ids = access.only(mgr, user, "templates", ids)
+            if not ids:
+                raise ValueError("That template isn't available for your login.")
+        out = await mgr.async_export(mgr.export_items(None if tid == "all" and user is None else ids))
         return {"file": transfer.file_name([t["name"] for t in out["templates"]]), "text": transfer.to_file(out)}
     if cmd == "t_import":                            # data.text; data.pick = [indexes] (asked when several)
         _need(can, "templates.new")
@@ -145,5 +169,9 @@ async def api(mgr, can: set, cmd: str, msg: dict) -> dict:
             notes.append("Its pictures were left out (adding pictures to the Catalog isn't available for your login).")
         added = await mgr.async_import(parsed, [int(i) for i in pick] if pick is not None else None)
         ids = [next((k for k, t in mgr.templates.items() if t["name"] == n), None) for n in added]
+        if user is not None:
+            for i in ids:
+                if i:
+                    access.add_new(mgr, user, "templates", i, data.get("groups"))
         return {"added": added, "ids": [i for i in ids if i], "notes": notes}
     raise ValueError(f"Unknown command {cmd}")

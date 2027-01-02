@@ -523,6 +523,9 @@ class UploadView(_Base):
             body = await _read_body(request, PHOTO_UPLOAD_MAX)    # 0.9.17: past HA's 16 MB request limit (camera photos)
             if body is None:
                 return too_big
+            if not _folder_ok(mgr, q, q.get("folder"), "save"):
+                return web.json_response({"error": "That folder isn't available for your login."}, status=400,
+                                         headers=NO_STORE)
             try:
                 saved = await mgr.async_add_photo(q.get("name", ""), body, q.get("folder"))
             except ValueError as err:
@@ -563,6 +566,25 @@ def _studio_can(mgr, q, perm: str) -> bool:
     """0.9.12: a Studio session whose login has this permission."""
     s = _studio_session(mgr, q)
     return s is not None and perm in s.perms
+
+
+def _folder_ok(mgr, q, folder: str | None, level: str = "view") -> bool:
+    """0.10.0: a Studio session may only use photo folders its login's groups cover (admins: all)."""
+    s = _studio_session(mgr, q)
+    u = getattr(s, "user", None) if s else None
+    if u is None or u.is_admin:
+        return True
+    from . import access  # noqa: PLC0415
+    return access.covers(mgr, u, "folders", mgr.catalog_folder(folder), level)
+
+
+def _folders_for(mgr, q, folders: list) -> list:
+    s = _studio_session(mgr, q)
+    u = getattr(s, "user", None) if s else None
+    if u is None or u.is_admin:
+        return list(folders)
+    from . import access  # noqa: PLC0415
+    return [f for f in folders if access.covers(mgr, u, "folders", f)]
 
 
 def _manage_ok(hass, request, perm: str) -> bool:
@@ -610,9 +632,14 @@ class CatalogView(_Base):
                "look": {k: look[k] for k in ("style", "color", "color2", "header_color", "footer_color")},
                "header": shown.get("header_file"), "footer": shown.get("footer_file")}
         if key == EDITOR_KEY:
-            folder = mgr.catalog_folder(request.query.get("folder"))
-            out.update(logos=list(mgr.logo_files), logo=mgr.get(key, "logo_file"), folders=list(mgr.folders),
-                       folder=folder, photos=mgr.catalog_photos(folder), screensaver=mgr.screen_label(mgr.ed_key))
+            q = request.query
+            folder = mgr.catalog_folder(q.get("folder"))
+            folders = _folders_for(mgr, q, [*mgr.folders, *([folder] if folder not in mgr.folders else [])])
+            if not _folder_ok(mgr, q, folder):                # 0.10.0: only folders its groups cover
+                folder = folders[0] if folders else ""
+            out.update(logos=list(mgr.logo_files), logo=mgr.get(key, "logo_file"), folders=folders,
+                       folder=folder, photos=mgr.catalog_photos(folder) if folder else [],
+                       screensaver=mgr.screen_label(mgr.ed_key))
         if (s := _studio_session(mgr, request.query)) is not None:     # 0.9.12: what this login may do here
             can = {p.split(".")[1]: True for p in s.perms if p.startswith("catalog.")}
             can["use"] = "screensavers.save" in s.perms and not s.look_only
@@ -647,6 +674,8 @@ class CatalogFileView(_Base):
         if not key or (kind in ("logo", "photo") and key == TEMPLATES_KEY) or (kind == "trash" and key != MANAGE_KEY):
             return web.Response(status=404)
         folder = mgr.catalog_folder(q.get("folder")) if kind == "photo" else ""
+        if kind == "photo" and not _folder_ok(mgr, q, folder):
+            return web.Response(status=404)
         if kind == "trash":
             path = await self.hass.async_add_executor_job(files.trash_file, mgr, q.get("name", ""))
         else:
@@ -730,6 +759,9 @@ class ManageDeleteView(_Base):
         q = request.query
         if not _manage_ok(self.hass, request, "catalog.delete"):
             return web.json_response({"error": "expired"}, status=404, headers=NO_STORE)
+        if q.get("kind") == "photo" and not _folder_ok(mgr, q, q.get("folder", ""), "delete"):
+            return web.json_response({"error": "That folder isn't available for your login."}, status=400,
+                                     headers=NO_STORE)
         body = await _manage_body(request)
         try:
             out = await files.async_delete(mgr, q.get("kind", ""), list(body.get("names") or []), q.get("folder", ""),

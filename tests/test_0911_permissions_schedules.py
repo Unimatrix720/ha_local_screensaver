@@ -7,6 +7,7 @@ import pytest
 from homeassistant.util import dt as dt_util
 
 from custom_components.ha_local_screensaver import schedules, studio, studio_devices as sd
+from tests.access_helpers import grant
 from tests.test_080_devices import _fully
 from tests.test_screensaver import _setup, media  # noqa: F401
 
@@ -27,39 +28,50 @@ def test_0911_migrate_boxes():
 
 
 async def test_0911_permissions_and_users(hass, media, hass_admin_user, hass_read_only_user):
+    """0.10.0: the same rules through permission groups (levels close upward, only what you have)."""
     entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}})
     mgr = entry.runtime_data
     u, admin = hass_read_only_user, hass_admin_user
     other = await hass.auth.async_create_user("Marco Chen")
     # ticking Delete ticks Save and View; unticking View unticks the rest
-    await api(hass, admin, cmd="u_set", key=u.id, field="schedules.delete", on=True)
-    assert mgr.studio_access[u.id] == ["schedules.view", "schedules.save", "schedules.delete"]
-    await api(hass, admin, cmd="u_set", key=u.id, field="schedules.view", on=False)
-    assert u.id not in mgr.studio_access
+    r = await api(hass, admin, cmd="g_new", data={"name": "Crew"})
+    gid = r["group"]["id"]
+    await api(hass, admin, cmd="g_row", key=gid, field="schedules", data={"scope": "all"})
+    r = await api(hass, admin, cmd="g_row", key=gid, field="schedules", data={"level": "delete", "on": True})
+    row = next(x for x in r["group"]["rows"] if x["kind"] == "schedules")
+    assert row["can"] == ["view", "save", "delete"]
+    r = await api(hass, admin, cmd="g_row", key=gid, field="schedules", data={"level": "view", "on": False})
+    assert next(x for x in r["group"]["rows"] if x["kind"] == "schedules")["can"] == []
     with pytest.raises(ValueError, match="Unknown permission"):
-        await api(hass, admin, cmd="u_set", key=u.id, field="users.setup", on=True)
-    # Users: Save only gives what you have; New / Delete need their own boxes
-    for p in ("users.save", "devices.save", "templates.view"):
-        await api(hass, admin, cmd="u_set", key=u.id, field=p, on=True)
+        await api(hass, admin, cmd="g_install", key=gid, field="users", data={"level": "setup", "on": True})
+    # Users: Save only within what you have; New / Delete need their own ticks
+    for p in ("users.save", "devices.save", "templates.view", "groups.save"):
+        grant(mgr, u.id, p)
     me = await api(hass, u, cmd="me")
-    assert me["boxes"] == ["templates", "devices", "users", "management"] and "devices.setup" not in me["perms"]
-    with pytest.raises(ValueError, match="only what you have"):
-        await api(hass, u, cmd="u_set", key=other.id, field="devices.setup", on=True)
+    assert me["boxes"] == ["templates", "devices", "users", "groups", "management"] and "devices.setup" not in me["perms"]
+    await api(hass, admin, cmd="g_row", key=gid, field="tablets", data={"scope": "all"})
+    await api(hass, admin, cmd="g_row", key=gid, field="tablets", data={"level": "setup", "on": True})
+    with pytest.raises(ValueError, match="gives more than you have"):
+        await api(hass, u, cmd="u_group", key=other.id, field=gid, on=True)
     with pytest.raises(ValueError, match="isn't available"):
         await api(hass, u, cmd="u_new", data={"name": "X", "username": "x1", "password": "12345678", "again": "12345678"})
     with pytest.raises(ValueError, match="isn't available"):
         await api(hass, u, cmd="u_remove", key=other.id)
-    # Copy from: only what you have comes across
-    await api(hass, admin, cmd="u_set", key=other.id, field="schedules.delete", on=True)
+    # a group giving no more than u has: u can put people in it and take them out again
+    r = await api(hass, admin, cmd="g_new", data={"name": "Front desk"})
+    fid = r["group"]["id"]
+    await api(hass, admin, cmd="g_row", key=fid, field="tablets", data={"scope": "all"})
+    await api(hass, admin, cmd="g_row", key=fid, field="tablets", data={"level": "save", "on": True})
     third = await hass.auth.async_create_user("Priya Shah")
-    await api(hass, u, cmd="u_copy", key=third.id, value=admin.id)
-    assert mgr.studio_access[third.id] == ["templates.view", "devices.view", "devices.save", "users.view", "users.save"]
-    # Delete from the Studio: everything goes, the HA user stays; not if they have more than you
-    await api(hass, admin, cmd="u_set", key=u.id, field="users.delete", on=True)
-    with pytest.raises(ValueError, match="access you don't"):
+    await api(hass, u, cmd="u_group", key=third.id, field=fid, on=True)
+    await api(hass, u, cmd="u_group", key=other.id, field=fid, on=True)
+    await api(hass, admin, cmd="u_group", key=other.id, field=gid, on=True)         # Crew: more than u has
+    # Delete from the Studio: out of every group, the HA user stays; not if they're in a group you can't change
+    grant(mgr, u.id, "users.delete")
+    with pytest.raises(ValueError, match="which you can't change"):
         await api(hass, u, cmd="u_remove", key=other.id)
     r = await api(hass, u, cmd="u_remove", key=third.id)
-    assert third.id not in mgr.studio_access and any(x["id"] == third.id and x["summary"] == "No Studio" for x in r["users"])
+    assert any(x["id"] == third.id and x["summary"] == "No Studio" for x in r["users"])
     assert await hass.auth.async_get_user(third.id) is not None
 
 
@@ -68,7 +80,8 @@ async def test_0911_new_login(hass, media, hass_admin_user, hass_read_only_user)
     entry = await _setup(hass, {"calendars": [], "screensavers": {}})
     mgr = entry.runtime_data
     admin, u = hass_admin_user, hass_read_only_user
-    await api(hass, admin, cmd="u_set", key=u.id, field="devices.save", on=True)
+    grant(mgr, u.id, "devices.save")
+    ugid = next(k for k, g in mgr.groups.items() if g.get("for") == u.id)
     with patch.object(auth_ha, "async_get_provider") as gp:
         prov = gp.return_value
         prov.data.users = [{"username": "taken"}]
@@ -88,12 +101,12 @@ async def test_0911_new_login(hass, media, hass_admin_user, hass_read_only_user)
                                                                              create=True):
             r = await api(hass, admin, cmd="u_new", data={"name": "Venue staff 2", "username": "venue2",
                                                            "password": "12345678", "again": "12345678",
-                                                           "local_only": True, "copy_from": u.id})
+                                                           "local_only": True, "groups": [ugid]})
         new = await hass.auth.async_get_user(r["made"])
         assert new.name == "Venue staff 2" and not new.is_admin and new.local_only
-        assert mgr.studio_made == [new.id] and mgr.studio_access[new.id] == ["devices.view", "devices.save"]
+        assert mgr.studio_made == [new.id] and new.id in mgr.groups[ugid]["members"]
         row = next(x for x in r["users"] if x["id"] == new.id)
-        assert row["made"] and row["summary"] == "Devices: View · Save"
+        assert row["made"] and row["summary"] == "1 group" and row["perms"] == ["devices.view", "devices.save"]
         await api(hass, admin, cmd="u_login", key=new.id, data={"name": "Venue staff B", "local_only": False})
         new = await hass.auth.async_get_user(new.id)
         assert new.name == "Venue staff B" and not new.local_only
@@ -106,7 +119,7 @@ async def test_0911_view_only_screensavers_and_templates(hass, media, hass_admin
     mgr = entry.runtime_data
     u, admin = hass_read_only_user, hass_admin_user
     for p in ("screensavers.view", "templates.view"):
-        await api(hass, admin, cmd="u_set", key=u.id, field=p, on=True)
+        grant(mgr, u.id, p)
     a = await api(hass, u, cmd="open", key="lobby")
     assert a["look_only"] and not a["can_edit"] and "lobby" not in mgr.studio.locks
     with pytest.raises(ValueError, match="isn't available"):
@@ -120,7 +133,7 @@ async def test_0911_view_only_screensavers_and_templates(hass, media, hass_admin
         await api(hass, u, cmd="topen")                                  # a new one needs New
     await api(hass, u, cmd="sample", token=t["token"], value="Hi")       # trying a sample is fine
     # Save without New: no Save as new…, no delete
-    await api(hass, admin, cmd="u_set", key=u.id, field="templates.save", on=True)
+    grant(mgr, u.id, "templates.save")
     t = await api(hass, u, cmd="topen", key=tid, token=t["token"])
     assert t["can_edit"] and not t["look_only"]
     with pytest.raises(ValueError, match="isn't available"):
@@ -189,13 +202,14 @@ async def test_0911_schedules_tab(hass, media, hass_admin_user, hass_read_only_u
         await api(hass, admin, cmd="s_send", key=sid)
         assert [w[0] for w in wrote] == ["Lobby Fully"]                          # only this schedule's devices
         # permissions: View sees, doesn't change; Save can't make, delete or change All schedules
-        await api(hass, admin, cmd="u_set", key=u.id, field="schedules.view", on=True)
+        grant(mgr, u.id, "schedules.view")
         r = await api(hass, u, cmd="s_list", key=sid)
         assert r["can"] == {"view": True} and r["schedule"]["name"] == "Lobby hours"
         for cmd, extra in (("s_save", {"data": {"steps": steps}}), ("s_send", {}), ("s_assign", {"data": {"ids": [d2.id]}})):
             with pytest.raises(ValueError, match="isn't available"):
                 await api(hass, u, cmd=cmd, key=sid, **extra)
-        await api(hass, admin, cmd="u_set", key=u.id, field="schedules.save", on=True)
+        grant(mgr, u.id, "schedules.save")
+        grant(mgr, u.id, "devices.save")                # 0.10.0: adding devices needs their tablets covered
         await api(hass, u, cmd="s_assign", key=sid, data={"ids": [d2.id]})
         for cmd, extra in (("s_new", {"data": {"name": "X"}}), ("s_delete", {}), ("s_all", {"field": "keep", "value": False})):
             with pytest.raises(ValueError, match="isn't available"):

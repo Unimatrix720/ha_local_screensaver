@@ -67,15 +67,41 @@ def _detail(mgr, sid: str) -> dict:
             "now": now.hour * 60 + now.minute, "days": days, "devices": devs, "standard": sid == sc.STANDARD}
 
 
+USER: list = [None]          # 0.10.0: the login the current command is for (set by api)
+
+
+def _seen(mgr) -> list[str]:
+    from . import access  # noqa: PLC0415
+    u = USER[0]
+    return [k for k in mgr.schedules if u is None or access.covers(mgr, u, "schedules", k)]
+
+
+def _fully_ok(mgr) -> set[str] | None:
+    """Fully Kiosk devices of tablets this login covers (None = all)."""
+    from . import access  # noqa: PLC0415
+    from .upkeep import _fd_of_tablet  # noqa: PLC0415
+    u = USER[0]
+    if u is None or access.scope(mgr, u, "tablets", "save") is None:
+        return None
+    return {fd.id for t in access.only(mgr, u, "tablets", list(mgr.tablets), "save") if (fd := _fd_of_tablet(mgr, t))}
+
+
+def _eligible(mgr) -> list[str]:
+    from . import access  # noqa: PLC0415
+    return access.eligible(mgr, USER[0], "schedules") if USER[0] is not None else []
+
+
 def listing(mgr, can: set, sid: str | None) -> dict:
     counts: dict[str, int] = {}
     devs = sc.fully_devices(mgr.hass, mgr)
     for fd in devs:
         k = sc.schedule_of(mgr, fd.id)
         counts[k] = counts.get(k, 0) + 1
-    sid = sid if sid in mgr.schedules else next(iter(mgr.schedules))
-    return {"schedules": [{"id": k, "name": s["name"], "devices": counts.get(k, 0)} for k, s in mgr.schedules.items()],
-            "schedule": _detail(mgr, sid), "keep": mgr.sched_keep, "new_schedule": mgr.sched_new,
+    seen = _seen(mgr)
+    sid = sid if sid in seen else (seen[0] if seen else None)
+    return {"schedules": [{"id": k, "name": mgr.schedules[k]["name"], "devices": counts.get(k, 0)} for k in seen],
+            "schedule": _detail(mgr, sid) if sid else None,
+            "groups_new": [{"id": g, "name": mgr.groups[g]["name"]} for g in _eligible(mgr)], "keep": mgr.sched_keep, "new_schedule": mgr.sched_new,
             "fully": sc.FULLY_ON(mgr), "none_devices": counts.get(sc.NONE, 0),
             "can": {p.split(".")[1]: True for p in can if p.startswith("schedules.")}}
 
@@ -134,21 +160,36 @@ def _need(can: set, lv: str) -> None:
         raise ValueError("That isn't available for your login.")
 
 
-def _sid(mgr, msg) -> str:
+def _sid(mgr, msg, level: str = "view") -> str:
     sid = msg.get("key") or ""
     if sid not in mgr.schedules:
         raise ValueError("That schedule is gone.")
+    if USER[0] is not None:
+        from . import access  # noqa: PLC0415
+        access.need(mgr, USER[0], "schedules", sid, level)
     return sid
 
 
 async def api(mgr, user, can: set, cmd: str, msg: dict) -> dict:
+    USER[0] = user
+    try:
+        return await _api(mgr, user, can, cmd, msg)
+    finally:
+        USER[0] = None
+
+
+async def _api(mgr, user, can: set, cmd: str, msg: dict) -> dict:
+    from . import access  # noqa: PLC0415
     data = msg.get("data") or {}
     if cmd == "s_list":
         return listing(mgr, can, msg.get("key"))
     if cmd == "s_devices":                          # for Add devices…: every Fully Kiosk device
         sid = _sid(mgr, msg)
         out = []
+        ok = _fully_ok(mgr)
         for fd in sc.fully_devices(mgr.hass, mgr):
+            if ok is not None and fd.id not in ok:
+                continue
             cur = sc.schedule_of(mgr, fd.id)
             out.append({"id": fd.id, "name": sc.device_label(mgr, fd), "area": _area(mgr, fd),
                         "screensaver": sc.device_screensaver(mgr, fd) or "—",
@@ -157,7 +198,7 @@ async def api(mgr, user, can: set, cmd: str, msg: dict) -> dict:
         return {"devices": out}
     if cmd == "s_save":
         _need(can, "save")
-        sid = _sid(mgr, msg)
+        sid = _sid(mgr, msg, "save")
         sch = mgr.schedules[sid]
         steps = _clean_steps(data.get("steps"))
         name = _name_ok(mgr, data.get("name", sch["name"]), sid)
@@ -170,9 +211,11 @@ async def api(mgr, user, can: set, cmd: str, msg: dict) -> dict:
         return {**listing(mgr, can, sid), "note": f"{name} saved. Its devices get the step running now."}
     if cmd == "s_assign":                           # add devices (data.ids) / take one off (value "off")
         _need(can, "save")
-        sid = _sid(mgr, msg)
+        sid = _sid(mgr, msg, "save")
         ids = [str(x) for x in data.get("ids") or []]
         known = {fd.id for fd in sc.fully_devices(mgr.hass, mgr)}
+        if (ok := _fully_ok(mgr)) is not None:
+            known &= ok
         if not ids or not set(ids) <= known:
             raise ValueError("Pick devices first.")
         to = sc.NONE if msg.get("value") == "off" else sid
@@ -185,7 +228,7 @@ async def api(mgr, user, can: set, cmd: str, msg: dict) -> dict:
                 f"{mgr.schedules[sid]['name']}." if to == sid else "Taken off the schedule (hands off now).")}
     if cmd == "s_send":
         _need(can, "save")
-        sid = _sid(mgr, msg)
+        sid = _sid(mgr, msg, "save")
         await sc.async_apply(mgr, force=True, only=sid)
         return {**listing(mgr, can, sid), "note": f"Levels sent to {mgr.schedules[sid]['name']}'s devices." + (
             " Keep levels in step checks them in 2 minutes." if mgr.sched_keep else "")}
@@ -196,14 +239,18 @@ async def api(mgr, user, can: set, cmd: str, msg: dict) -> dict:
         while sid in mgr.schedules:
             sid += "_2"
         src = mgr.schedules.get(data.get("copy_of") or "")
+        if src is not None:
+            access.need(mgr, user, "schedules", data["copy_of"])
+        access.check_new(mgr, user, "schedules", data.get("groups"))
         mgr.schedules[sid] = {"name": name, "full_mode": src.get("full_mode", sc.TABLET) if src else sc.TABLET,
                               "steps": [dict(s) for s in src["steps"]] if src else
                               [{"at": "time", "offset": 0, "time": "12:00", "saver": 20, "full": 150}]}
+        access.add_new(mgr, user, "schedules", sid, data.get("groups"))
         _changed(mgr)
         return {**listing(mgr, can, sid), "note": f"{name} made."}
     if cmd == "s_delete":
         _need(can, "delete")
-        sid = _sid(mgr, msg)
+        sid = _sid(mgr, msg, "delete")
         if sid == sc.STANDARD:
             raise ValueError("Standard can't be deleted (rename it instead).")
         to = mgr.sched_new if mgr.sched_new not in (sid, sc.NONE) else sc.STANDARD
@@ -212,6 +259,7 @@ async def api(mgr, user, can: set, cmd: str, msg: dict) -> dict:
             mgr.sched_assign[d] = to
             mgr.sched_applied.pop(d, None)
         name = mgr.schedules.pop(sid)["name"]
+        access.forget(mgr, "schedules", sid)
         if mgr.sched_new == sid:
             mgr.sched_new = sc.STANDARD
         _changed(mgr)
@@ -219,6 +267,8 @@ async def api(mgr, user, can: set, cmd: str, msg: dict) -> dict:
                 f" moved to {mgr.schedules[to]['name']}."}
     if cmd == "s_all":
         _need(can, "delete")
+        if access.scope(mgr, user, "schedules", "delete") is not None:
+            raise ValueError("All schedules settings need every schedule (a group with Schedules: All).")
         f, v = msg.get("field"), msg.get("value")
         if f == "keep":
             mgr.sched_keep = bool(v)

@@ -116,6 +116,7 @@ class Session:
     seen: float = field(default_factory=time.monotonic)
     perms: set = field(default_factory=set)      # 0.9.12: the login's permissions (the Catalog frame checks them)
     samples: bool = False              # 0.9.15: the Message view's Samples switch (Show on a screen follows it)
+    user: object = None                # 0.10.0: the login (what its permission groups cover)
 
     def unsaved(self) -> int:
         return len(self.edits) + len(self.resets - set(self.edits)) + len(self.tpl_edits)
@@ -161,6 +162,7 @@ class Studio:
             s.tpl_mode = False
         s.seen = time.monotonic()
         s.look_only = look_only
+        s.user = user
         if key not in self.locks and not look_only:
             self.locks[key] = s.token
         return s
@@ -249,6 +251,15 @@ class Studio:
         if dom == "select":
             d["options"] = list(e.options)
             d["value"] = e.current_option
+            u = s.user
+            if u is not None and not u.is_admin and f in ("photo_folder", "calendar_add"):   # 0.10.0: their groups'
+                from . import access  # noqa: PLC0415
+                if f == "photo_folder":
+                    d["options"] = [o for o in d["options"] if o == d["value"] or access.covers(self.mgr, u, "folders", o)]
+                else:
+                    labels = self.mgr.calendar_labels(list(self.mgr.calendars))
+                    d["options"] = [o for i, o in enumerate(d["options"]) if i == 0
+                                    or access.covers(self.mgr, u, "calendars", labels.get(o, o))]
         elif dom == "number":
             d.update(value=e.native_value, min=e.native_min_value, max=e.native_max_value, step=e.native_step,
                      unit=e.native_unit_of_measurement)
@@ -436,6 +447,7 @@ class Studio:
         e = self.entities().get(f)
         if e is None:
             raise ValueError(f"Unknown setting {f}")
+        self._covered_value(s, f, value)             # 0.10.0: only folders / calendars / templates its groups cover
         if target is None and s.tpl_mode and f in LOOK_FIELDS:
             target = "template"                      # 0.9.2 Modify › Change the template
         await self._set(s, e, f, value, target)
@@ -443,6 +455,19 @@ class Studio:
             s.tpl_mode = False
         if f in ("header_file", "footer_file"):
             await self._own_colors(s, f, target)
+
+    def _covered_value(self, s: Session, f: str, value) -> None:
+        from . import access  # noqa: PLC0415
+        u, mgr = s.user, self.mgr
+        if u is None or u.is_admin or value in (None, "", "None"):
+            return
+        if f in ("photo_folder", "photo_folder_path"):
+            access.need(mgr, u, "folders", str(value))
+        elif f == "calendar_add":
+            cal = mgr.calendar_labels([c for c in mgr.calendars]).get(value, value)
+            access.need(mgr, u, "calendars", cal)
+        elif f == "message_template" and (tid := mgr.template_id(value)):
+            access.need(mgr, u, "templates", tid)
 
     async def _own_colors(self, s: Session, f: str, target: str | None) -> None:
         """0.9.2: a picture in its own colors ("… (color)", a photo-like file, the screensaver's logo) turns its color
@@ -641,7 +666,10 @@ class Studio:
                 tid = s.tdraft.get("id") if s.kind == "template" else mgr.get(EDITOR_KEY, "message_template")
                 items = []
                 starters = set(mgr.starter_templates)
+                from . import access  # noqa: PLC0415
                 for t_id, t in mgr.templates.items():
+                    if s.user is not None and t_id != tid and not access.covers(mgr, s.user, "templates", t_id):
+                        continue                           # 0.10.0: only templates its groups cover
                     b = mgr.page_board(mgr.template_look(t_id))
                     tl = mgr.followed(mgr.template_look(t_id))
                     name = t["name"]
@@ -840,12 +868,14 @@ class Studio:
         s.tdraft = {"id": s.tdraft.get("id"), "name": s.tdraft.get("name", ""), **look}
         s.note = ""
 
-    def tsave(self, s: Session, name: str | None = None, as_new: bool = False) -> str:
+    def tsave(self, s: Session, name: str | None = None, as_new: bool = False, groups=None) -> str:
         """Save (or Save as new…, with a name). Starter templates are protected: only Save as new."""
         self._editable(s)
         mgr = self.mgr
         tid = s.tdraft.get("id")
         new = as_new or tid not in mgr.templates
+        if new and s.user is not None and "templates.new" not in s.perms:
+            raise ValueError("Making templates isn't available for your login.")
         if not new and self.protected(tid):
             raise ValueError("Default message templates are protected (Configure › Message templates): use Save as new… to keep your changes.")
         look = {f: s.tdraft.get(f) for f in LOOK_FIELDS}
@@ -854,6 +884,9 @@ class Studio:
             nid = mgr.save_template(name if new else mgr.templates[tid]["name"], look, None if new else tid)
         finally:
             STUDIO.reset(tok)
+        if new and s.user is not None:                   # 0.10.0: a new template goes into the groups picked
+            from . import access  # noqa: PLC0415
+            access.add_new(mgr, s.user, "templates", nid, groups)
         if self.locks.get(s.key) == s.token:
             self.locks.pop(s.key, None)
         s.key = f"tpl:{nid}"
@@ -975,7 +1008,8 @@ def browse_tiles(mgr, st, user) -> list[dict]:
         k = rec.get("screensaver", DEFAULT_KEY)
         count[k] = count.get(k, 0) + 1
     out = []
-    for k in mgr.screen_keys():
+    from . import access  # noqa: PLC0415
+    for k in access.only(mgr, user, "screensavers", mgr.screen_keys()):
         ps = mgr.page_settings(k)
         look = mgr.followed(mgr.look(k))
         tid = mgr.get(k, "message_template")
@@ -1069,10 +1103,8 @@ async def _api(hass: HomeAssistant, user, msg: dict) -> dict:
         uid, data = msg.get("key") or "", msg.get("data") or {}
         if cmd == "u_list":
             return await sd.users_list(mgr, user)
-        if cmd == "u_set":
-            return await sd.users_set(mgr, user, uid, msg.get("field") or "", bool(msg.get("on")))
-        if cmd == "u_copy":
-            return await sd.users_copy(mgr, user, uid, str(msg.get("value") or ""))
+        if cmd == "u_group":                          # 0.10.0: add to / take out of a permission group
+            return await sd.users_group(mgr, user, uid, str(msg.get("field") or ""), bool(msg.get("on")))
         if cmd == "u_new":
             return await sd.users_new(mgr, user, data)
         if cmd == "u_login":
@@ -1080,12 +1112,15 @@ async def _api(hass: HomeAssistant, user, msg: dict) -> dict:
         if cmd == "u_remove":
             return await sd.users_remove(mgr, user, uid)
         raise ValueError(f"Unknown command {cmd}")
+    if cmd.startswith("g_"):                          # 0.10.0 Management › Permission groups
+        from . import access  # noqa: PLC0415
+        return await access.api(mgr, user, cmd, msg)
     if cmd.startswith("m_"):                          # 0.9.13 the Management tab
         from . import studio_manage as sm  # noqa: PLC0415
-        return await sm.api(mgr, can, cmd, msg)
+        return await sm.api(mgr, can, cmd, msg, user)
     if cmd.startswith(("ss_", "t_")):                 # 0.9.12 make / delete / export / import
         from . import studio_library as sl  # noqa: PLC0415
-        return await sl.api(mgr, can, cmd, msg)
+        return await sl.api(mgr, can, cmd, msg, user)
     if cmd.startswith("s_"):                          # 0.9.11 the Schedules tab
         sd.need(mgr, user, "schedules.view")
         from . import studio_schedules as ss  # noqa: PLC0415
@@ -1096,32 +1131,43 @@ async def _api(hass: HomeAssistant, user, msg: dict) -> dict:
             sd.need(mgr, user, "templates.new")
     elif cmd in ("start", "open") and not mine & {"screensavers", "catalog"}:
         sd.need(mgr, user, "screensavers.view")
+    from . import access  # noqa: PLC0415
     if cmd == "start":
         count = {}
         for rec in mgr.tablets.values():
             count[rec.get("screensaver", DEFAULT_KEY)] = count.get(rec.get("screensaver", DEFAULT_KEY), 0) + 1
         return {"screensavers": [{"key": k, "name": mgr.screen_label(k), "devices": count.get(k, 0),
                                   "editing": (h.user_name if (h := st.holder(k)) and h.user_id != user.id else None)}
-                                 for k in mgr.screen_keys()],
-                "templates": mgr.template_names(), "version": VERSION}
+                                 for k in access.only(mgr, user, "screensavers", mgr.screen_keys())],
+                "templates": [n for n in mgr.template_names() if access.covers(mgr, user, "templates", mgr.template_id(n))],
+                "version": VERSION, "groups_new": {k: [{"id": g, "name": mgr.groups[g]["name"]}
+                                                       for g in access.eligible(mgr, user, k)] for k in access.KINDS},
+                "groups_auto": {k: access.automatic(mgr, k) for k in access.KINDS}}
     if cmd == "browse":                                   # 0.9.16: Screensavers › Browse, drawn tiles
         sd.need(mgr, user, "screensavers.view")
         return {"tiles": browse_tiles(mgr, st, user)}
     if cmd == "tstart":
         return {"templates": sorted(({"id": k, "name": t["name"], "starter": st.protected(k), "shipped": st.starter(k)}
-                                     for k, t in mgr.templates.items()), key=lambda x: x["name"].lower())}
+                                     for k, t in mgr.templates.items() if access.covers(mgr, user, "templates", k)),
+                                    key=lambda x: x["name"].lower())}
     if cmd == "topen":
         tid = msg.get("key") or None
         if tid and tid not in mgr.templates:
             raise ValueError("That template is gone.")
-        s = st.open_template(user, tid, msg.get("token"), msg.get("value"), look_only="templates.save" not in can)
-        s.perms = set(can)
+        if tid:
+            access.need(mgr, user, "templates", tid)
+        s = st.open_template(user, tid, msg.get("token"), msg.get("value"),
+                             look_only=not (access.covers(mgr, user, "templates", tid, "save") if tid
+                                            else "templates.new" in can))
+        s.perms, s.user = set(can), user
         return st.state(s)
     if cmd == "open":
         key = msg.get("key") or DEFAULT_KEY
         if key not in mgr.screen_keys():
             raise ValueError("That screensaver is gone.")
-        s = st.open(user, key, msg.get("token"), look_only="screensavers.save" not in can)
+        if "screensavers.view" in can:
+            access.need(mgr, user, "screensavers", key)
+        s = st.open(user, key, msg.get("token"), look_only=not access.covers(mgr, user, "screensavers", key, "save"))
         s.perms = set(can)
         mgr._refresh_images()
         return st.state(s)
@@ -1140,9 +1186,12 @@ async def _api(hass: HomeAssistant, user, msg: dict) -> dict:
                                                           else None), "note": s.note or None}
     if s.kind == "template":
         sd.need(mgr, user, "templates.view")
+        from . import access  # noqa: PLC0415
+        tid = s.tdraft.get("id")
         if cmd == "delete":
             sd.need(mgr, user, "templates.delete")
-        elif cmd == "save" and (msg.get("on") or s.tdraft.get("id") not in mgr.templates):
+            access.need(mgr, user, "templates", tid, "delete")
+        elif cmd == "save" and (msg.get("on") or tid not in mgr.templates):
             sd.need(mgr, user, "templates.new")           # Save as new… / a new template's first Save
         elif cmd not in ("choices", "close", "sample", "cards", "state", "heartbeat"):
             sd.need(mgr, user, "templates.save")
@@ -1220,13 +1269,17 @@ async def _tapi(st: Studio, s: Session, cmd: str, msg: dict) -> dict:
     elif cmd == "discard":
         st.tdiscard(s)
     elif cmd == "save":
-        out["saved"] = st.tsave(s, msg.get("name"), bool(msg.get("on")))
+        out["saved"] = st.tsave(s, msg.get("name"), bool(msg.get("on")), msg.get("groups"))
     elif cmd == "reset_original":
         st.treset(s)
     elif cmd == "rename":
         out["renamed"] = list(st.trename(s, msg.get("name", "")))
     elif cmd == "delete":
+        tid = s.tdraft.get("id")
         kept = st.tdelete(s)
+        if tid:
+            from . import access  # noqa: PLC0415
+            access.forget(st.mgr, "templates", tid)
         st.close(s.token)
         return {"deleted": True, "kept": kept}
     elif cmd == "show":

@@ -38,7 +38,7 @@ from homeassistant.helpers.event import async_call_later, async_track_time_chang
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from . import accounts, layout, schedules, transfer, upkeep
+from . import access, accounts, layout, schedules, transfer, upkeep
 from .studio_ctx import STUDIO
 from .const import DASH_KEY, DASH_OFF, DASH_SWITCHES, MANAGE_KEY
 from .const import (
@@ -289,6 +289,7 @@ class ScreensaverManager:
         self.starter_base: dict[str, dict] = {}      # 0.9.8: the shipped look each starter last matched (unedited = same)
         self.studio_access: dict[str, list[str]] = {}   # 0.9.11: {HA user id: ["area.level", …]}; admins always everything
         self.studio_made: list[str] = []             # 0.9.11: HA user ids made in the Studio's Users tab
+        self.groups: dict[str, dict] = {}             # 0.10.0: permission groups (access.py)
         self.activity_log: list[dict] = []           # 0.9.14: Management › Activity (newest first)
         self.identify: dict[str, tuple[str, float]] = {}  # 0.9.10: {tablet key: (name, until)} Identify on the screen
         self.starter_image_names: set[str] = set()   # the starter images that come with the integration
@@ -474,6 +475,7 @@ class ScreensaverManager:
             from .studio_devices import migrate_boxes  # noqa: PLC0415
             self.studio_access = migrate_boxes(self.studio_access)
         self.studio_made = [str(x) for x in data.get("studio_made", [])]
+        access.load(self, data)                         # 0.10.0 permission groups
         self.activity_log = [x for x in data.get("activity_log", []) if isinstance(x, dict)][:300]
         if not data.get("perms_0912"):                  # 0.9.12: Catalog could upload before it had New: it keeps that
             for uid, p in self.studio_access.items():
@@ -519,6 +521,10 @@ class ScreensaverManager:
         self._sync_calendars()
         self._opts_seen = copy.deepcopy(dict(self.entry.options))   # what the entities were made for (0.6.2)
         await self._load_tablets()
+        if self.studio_access:                          # 0.10.0: each user's grid becomes their own group
+            names = {u.id: u.name for u in await self.hass.auth.async_get_users()}
+            access.migrate(self, names)
+            self._save()
         for key in self.screensavers:
             self.screens.setdefault(key, {})
         await self.hass.async_add_executor_job(self._prepare_media)
@@ -1221,7 +1227,8 @@ class ScreensaverManager:
                 "samples": self.samples, "preview_cards": self.preview_cards,
                 "dash": self.dash, "online": self.online, "trash": self.trash, "accounts": self.accounts,
                 "ids": 0 if self.ids_080 else 80, "pickers_085": True, "colorbg_091": True,
-                "follow_094": True, **schedules.save_data(self), **upkeep.save_data(self)}
+                "follow_094": True, **schedules.save_data(self), **upkeep.save_data(self),
+                **access.save_data(self)}
 
     def _migrate_alarm_setting(self) -> str | None:
         """0.3.0 kept an 'alarm_entity' per device. 0.3.1 has one panel in Configure plus a Show alarm switch.

@@ -2,6 +2,15 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.10.0b1 (beta)
+- **Permission groups** (Management › Permission groups) replace per-user permissions. A group covers, per kind, **None**, **Only these** (pick them) or **All** (including ones added later): Screensavers (All includes the Default), Tablets, Templates, Schedules, Calendars, Photo folders (a screensaver's own folder comes with it) and Permission groups. Each kind has its own View / Save / New / Delete (Setup for tablets) ticks. Install-wide areas (Users, General, Calendars and Photos settings, Alarm, Access & Pairing, Weather, Logins, Dashboard, Backup, Activity, About) have ticks too.
+- People get the total of their groups. Nobody can give more than they have, manage a group that gives more than they have, or change their own groups. Admins always have everything.
+- Each group has **Studio only** and **Kiosk Mode** switches. They're saved now; Studio only takes effect in the next beta. Kiosk Mode applies only when every group the person is in has it.
+- **Add to groups:** a new screensaver, template, schedule, tablet, photo folder or permission group goes into the groups it's made for. When more than one of your groups could take it, you're asked (all ticked by default, at least one). Groups set to All of that kind get it automatically.
+- **Users page:** "What Jordan can do" (one row per group), their groups with ✕ and + Add to groups…, and New user asks for groups instead of copying someone's permissions.
+- Existing per-user permissions move into a "<name>'s access" group for each person, automatically.
+- Lists, pickers and the Screensavers, Templates, Devices, Schedules and Catalog tabs only show what the person's groups cover.
+
 ## 0.9.20
 - **Starter photo folders** in the default library (/media/Screensaver): General, Seasonal (Winter, Spring, Summer, Fall) and Screensavers (own folders). The Default screensaver uses General, so seasonal photos don't mix into the everyday rotation. Made once: a folder you delete isn't made again. Existing installs on the default library get them too; photos loose in the top folder move into General (subfolders stay put). Nothing outside /media/Screensaver is touched.
 - **Photos settings with the message board:** when Background is Message board and "When there's no message" is Photos, the Photos settings (folder, order, interval…) show under the board as "Photos · when there's no message", with a Photo settings ↓ link.

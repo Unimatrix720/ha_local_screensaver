@@ -19,7 +19,7 @@ from .const import DOMAIN
 from . import schedules, upkeep
 from .upkeep import setting, tablet_key, uses_fully
 
-AREAS = ("screensavers", "templates", "catalog", "devices", "schedules", "users",
+AREAS = ("screensavers", "templates", "catalog", "devices", "schedules", "users", "groups", "calendar_use",
          "general", "calendars", "photos", "alarm", "access", "weather",       # 0.9.13: Management's sections
          "logins", "dashboard", "backup", "activity", "about")                 # 0.9.14
 MANAGEMENT = ("users", "general", "calendars", "photos", "alarm", "access", "weather", "logins", "dashboard",
@@ -28,7 +28,7 @@ LABELS = {"screensavers": "Screensavers", "templates": "Templates", "catalog": "
           "schedules": "Schedules", "users": "Users", "general": "General", "calendars": "Calendars",
           "photos": "Photos", "alarm": "Alarm", "access": "Access & Pairing", "weather": "Weather",
           "logins": "Logins & Kiosk Mode", "dashboard": "Dashboard", "backup": "Backup", "activity": "Activity",
-          "about": "About"}
+          "about": "About", "groups": "Permission groups", "calendar_use": "Calendars"}
 LEVELS = ("view", "save", "new", "delete", "setup")
 LEVEL_LABELS = {"view": "View", "save": "Save", "new": "New", "delete": "Delete", "setup": "Setup"}
 # What each area offers (0.9.12: every area has all four; Users has no Setup)
@@ -38,7 +38,8 @@ AREA_LEVELS = {"screensavers": ("view", "save", "new", "delete"), "templates": (
                "general": ("view", "save"), "calendars": ("view", "save", "new", "delete"),
                "photos": ("view", "save", "new"), "alarm": ("view", "save"), "access": ("view", "save"),
                "weather": ("view", "save"), "logins": ("view", "save", "new", "delete"), "dashboard": ("view", "save"),
-               "backup": ("view", "save", "new"), "activity": ("view",), "about": ("view",)}
+               "backup": ("view", "save", "new"), "activity": ("view",), "about": ("view",),
+               "groups": ("view", "save", "new", "delete"), "calendar_use": ("view",)}   # 0.10.0
 NEEDS = {"view": (), "save": ("view",), "new": ("view", "save"), "delete": ("view", "save"), "setup": ("view", "save")}
 ALL = tuple(f"{a}.{lv}" for a in AREAS for lv in AREA_LEVELS[a])
 BOXES = AREAS + ("device_setup", "management")   # the page's tabs (management: any Management section)
@@ -83,11 +84,9 @@ def migrate_boxes(access: dict) -> dict:
 
 
 def perms(mgr, user) -> set[str]:
-    if user is None:
-        return set()
-    if user.is_admin:
-        return set(ALL)
-    return _close(mgr.studio_access.get(user.id, []))
+    """0.10.0: what this login's permission groups give (admins: everything)."""
+    from . import access  # noqa: PLC0415
+    return _close(access.perms(mgr, user))
 
 
 def can(mgr, user, p: str) -> bool:
@@ -105,7 +104,7 @@ def boxes(mgr, user) -> set[str]:
     out = {a for a in AREAS if f"{a}.view" in mine}
     if "devices.setup" in mine:
         out.add("device_setup")
-    if any(f"{m}.view" in mine for m in MANAGEMENT):
+    if any(f"{m}.view" in mine for m in (*MANAGEMENT, "groups")):
         out.add("management")
     return out
 
@@ -127,20 +126,34 @@ def _username(u) -> str:
 
 
 async def users_list(mgr, user) -> dict:
+    """0.10.0 Users: the people this login can see (everyone with Permission groups at All; else the members of
+    the groups they can see), each with their groups and what those give."""
+    from . import access  # noqa: PLC0415
+    await access._refresh_admins(mgr)                    # noqa: SLF001
     mine = perms(mgr, user)
+    seen = access.people_scope(mgr, user)
+    manageable = [gid for gid in mgr.groups if access.covers(mgr, user, "groups", gid, "save")
+                  and access.within(mgr, user, mgr.groups[gid])]
     rows = []
     for u in await mgr.hass.auth.async_get_users():
-        if u.system_generated or not u.is_active:
+        if u.system_generated or not u.is_active or (seen is not None and u.id not in seen):
             continue
         p = perms(mgr, u)
+        gs = access.groups_of(mgr, u.id)
         rows.append({"id": u.id, "name": u.name or "(no name)", "admin": u.is_admin, "self": u.id == user.id,
                      "login": u.name in ROLE_NAMES, "made": u.id in mgr.studio_made, "local_only": u.local_only,
                      "username": _username(u), "perms": sorted(p, key=ALL.index),
-                     "summary": "Everything" if u.is_admin else _summary(p)})
+                     "groups": [{"id": g, "name": mgr.groups[g]["name"], "can_change": g in manageable
+                                 and u.id != user.id and not u.is_admin} for g in gs],
+                     "what": [] if u.is_admin else access.what_they_can(mgr, u.id),
+                     "studio_only": access.studio_only(mgr, u.id), "kiosk": access.kiosk(mgr, u.id),
+                     "summary": "Everything" if u.is_admin else (f"{len(gs)} group{'s' if len(gs) != 1 else ''}"
+                                                                 if gs else "No Studio")})
     rows.sort(key=lambda r: (not r["admin"], not r["self"], r["name"].lower()))
-    return {"users": rows, "areas": [{"id": a, "label": LABELS[a], "levels": list(AREA_LEVELS[a]),
-                                      "group": "Management" if a in MANAGEMENT else "Studio"} for a in AREAS],
-            "levels": [{"id": lv, "label": LEVEL_LABELS[lv]} for lv in LEVELS], "mine": sorted(mine, key=ALL.index)}
+    return {"users": rows, "mine": sorted(mine, key=ALL.index),
+            "groups": [{"id": g, "name": mgr.groups[g]["name"]} for g in
+                       sorted(manageable, key=lambda x: mgr.groups[x]["name"].lower())],
+            "new_needs_group": not user.is_admin}
 
 
 async def _target(mgr, user, uid: str):
@@ -154,60 +167,46 @@ async def _target(mgr, user, uid: str):
     return target
 
 
-def _put(mgr, uid: str, p: set[str]) -> None:
-    p = _close(p)
-    if p:
-        mgr.studio_access[uid] = sorted(p, key=ALL.index)
-    else:
-        mgr.studio_access.pop(uid, None)
-    mgr._save()
-
-
-async def users_set(mgr, user, uid: str, perm: str, on: bool) -> dict:
-    """One permission for one user: on ticks what it needs, off unticks what needs it. Only what you have."""
-    need(mgr, user, "users.save")
-    if perm not in ALL:
-        raise ValueError("Unknown permission.")
-    await _target(mgr, user, uid)
-    mine = perms(mgr, user)
-    change = _close([perm]) if on else _dependents(perm)
-    if not change <= mine:
-        raise ValueError("You can give only what you have.")
-    cur = _close(mgr.studio_access.get(uid, []))
-    _put(mgr, uid, cur | change if on else cur - change)
-    return await users_list(mgr, user)
-
-
-async def users_copy(mgr, user, uid: str, src: str) -> dict:
-    """Copy from another user: what you have comes from them; anything you don't have stays as it was."""
+async def users_group(mgr, user, uid: str, gid: str, on: bool) -> dict:
+    """Add a person to a group / take them out (only groups you can change; not yourself or an admin)."""
+    from . import access  # noqa: PLC0415
     need(mgr, user, "users.save")
     await _target(mgr, user, uid)
-    s = await mgr.hass.auth.async_get_user(src)
-    if s is None:
-        raise ValueError("That user is gone.")
-    mine, cur = perms(mgr, user), _close(mgr.studio_access.get(uid, []))
-    _put(mgr, uid, (cur - mine) | (perms(mgr, s) & mine))
+    await access.api(mgr, user, "g_member", {"key": gid, "data": {"user": uid, "on": on}})
     return await users_list(mgr, user)
 
 
 async def users_remove(mgr, user, uid: str) -> dict:
-    """Delete from the Studio: takes away every Studio permission. The Home Assistant login stays."""
+    """Delete from the Studio: out of every group. Only if you can change every group they're in."""
+    from . import access  # noqa: PLC0415
     need(mgr, user, "users.delete")
     await _target(mgr, user, uid)
-    cur = _close(mgr.studio_access.get(uid, []))
-    if not cur <= perms(mgr, user):
-        raise ValueError("They have access you don't, so you can't remove them. Ask an admin.")
-    _put(mgr, uid, set())
+    gs = access.groups_of(mgr, uid)
+    for gid in gs:
+        g = mgr.groups[gid]
+        if not (access.covers(mgr, user, "groups", gid, "save") and access.within(mgr, user, g)):
+            raise ValueError(f"They're also in {g['name']}, which you can't change. Ask an admin.")
+    for gid in gs:
+        mgr.groups[gid]["members"].remove(uid)
+    mgr._save()
     return await users_list(mgr, user)
 
 
 async def users_new(mgr, user, data: dict) -> dict:
-    """+ New user: a regular (not admin) Home Assistant login, with a copy of someone's permissions (only what
-    you have)."""
+    """+ New user: a regular (not admin) Home Assistant login, put into the permission groups picked."""
     from homeassistant.auth.const import GROUP_ID_USER  # noqa: PLC0415
     from . import accounts  # noqa: PLC0415
+    from . import access  # noqa: PLC0415
     need(mgr, user, "users.new")
     hass = mgr.hass
+    # 0.10.0: a new login goes into groups you can change (at least one unless you're an admin)
+    picked = [str(g) for g in dict.fromkeys(data.get("groups") or [])]
+    for gid in picked:
+        g = mgr.groups.get(gid)
+        if g is None or not access.covers(mgr, user, "groups", gid, "save") or not access.within(mgr, user, g):
+            raise ValueError("Pick groups you can change.")
+    if not picked and not user.is_admin:
+        raise ValueError("Pick at least one group for them.")
     name = re.sub(r"\s+", " ", str(data.get("name") or "")).strip()
     username = str(data.get("username") or "").strip()
     pw, again = str(data.get("password") or ""), str(data.get("again") or "")
@@ -237,8 +236,9 @@ async def users_new(mgr, user, data: dict) -> dict:
         await hass.auth.async_remove_user(new)
         raise ValueError(f"{name} couldn't be made: {err}") from None
     mgr.studio_made.append(new.id)
-    src = await hass.auth.async_get_user(data["copy_from"]) if data.get("copy_from") else None
-    _put(mgr, new.id, (perms(mgr, src) & perms(mgr, user)) if src else set())
+    for gid in picked:                                   # 0.10.0: straight into the groups picked
+        mgr.groups[gid]["members"].append(new.id)
+    mgr._save()
     return {**await users_list(mgr, user), "made": new.id}
 
 
@@ -367,13 +367,17 @@ def _device(mgr, tid: str, setup: bool, admin: bool) -> dict:
 
 
 def devices_list(mgr, user) -> dict:
+    from . import access  # noqa: PLC0415
     setup = can(mgr, user, "devices.setup")
+    all_tablets = access.scope(mgr, user, "tablets", "setup") is None    # 0.10.0: All devices needs every tablet
     fds = schedules.fully_devices(mgr.hass, mgr)
     out = {
-        "devices": [_device(mgr, t, setup, user.is_admin) for t in mgr.tablets],
-        "screensavers": [{"key": k, "name": mgr.screen_label(k)} for k in mgr.screen_keys()],
-        "schedules": [{"id": k, "name": s["name"]} for k, s in mgr.schedules.items()],
-        "setup": setup, "admin": user.is_admin, "pairing": mgr.access == "pairing",
+        "devices": [_device(mgr, t, setup and access.covers(mgr, user, "tablets", t, "setup"), user.is_admin)
+                    for t in access.only(mgr, user, "tablets", list(mgr.tablets))],
+        "screensavers": [{"key": k, "name": mgr.screen_label(k)} for k in access.only(mgr, user, "screensavers", mgr.screen_keys())],
+        "schedules": [{"id": k, "name": s["name"]} for k, s in mgr.schedules.items() if access.covers(mgr, user, "schedules", k)],
+        "setup": setup and all_tablets, "admin": user.is_admin, "pairing": mgr.access == "pairing",
+        "groups_new": [{"id": g, "name": mgr.groups[g]["name"]} for g in access.eligible(mgr, user, "tablets")],
         "can": {p.split(".")[1]: True for p in perms(mgr, user) if p.startswith("devices.")},
     }
     if can(mgr, user, "devices.new"):
@@ -381,7 +385,7 @@ def devices_list(mgr, user) -> dict:
         out["requests"] = [{"id": pid, "code": r["code"], "ip": r["ip"], "fully": mgr.fully_at(r["ip"]),
                             "ago": f"{max(0, int((now - r.get('first', r.get('created', now))) // 60))} min ago"}
                            for pid, r in mgr.pending.items() if r["secret"] is None]
-    if setup:
+    if setup and all_tablets:
         out["fully_devices"] = [{"id": fd.id, "name": fd.name, "address": fd.address} for fd in fds]
         up = mgr.upkeep
         out["all"] = {"restart": up["restart"], "non_fully": up["non_fully"], "new_refresh": up["new_on"],
@@ -394,6 +398,8 @@ def device_view(mgr, user, key: str, token: str | None) -> dict:
     """A look-only session showing a screensaver as saved (the Devices tab's preview frame)."""
     if key not in mgr.screen_keys():
         raise ValueError("That screensaver is gone.")
+    from . import access  # noqa: PLC0415
+    access.need(mgr, user, "screensavers", key)
     s = mgr.studio.open(user, key, token, look_only=True)
     return {"token": s.token}
 
@@ -408,8 +414,11 @@ def _tid(mgr, msg) -> str:
 async def device_set(mgr, user, msg: dict) -> None:
     """One device setting (right away, like the dashboard). key = device (or "all"), field, value."""
     f, v = msg.get("field"), msg.get("value")
+    from . import access  # noqa: PLC0415
     if msg.get("key") == "all":
         need(mgr, user, "devices.setup")
+        if access.scope(mgr, user, "tablets", "setup") is not None:
+            raise ValueError("All devices needs every tablet (a group with Tablets: All).")
         up = mgr.upkeep
         if f in ("restart", "non_fully"):
             up[f] = bool(v)
@@ -432,10 +441,12 @@ async def device_set(mgr, user, msg: dict) -> None:
         return
     tid = _tid(mgr, msg)
     rec, vk = mgr.tablets[tid], tablet_key(tid)
+    access.need(mgr, user, "tablets", tid, "save" if f in ("screensaver", "schedule") else "setup")
     if f == "screensaver":
         need(mgr, user, "devices.save")
         if v not in mgr.screen_keys():
             raise ValueError("That screensaver is gone.")
+        access.need(mgr, user, "screensavers", v)
         mgr.set_tablet_screensaver(tid, v)
         return
     if f == "schedule":
@@ -445,6 +456,8 @@ async def device_set(mgr, user, msg: dict) -> None:
             raise ValueError("Schedules need a Fully Kiosk device.")
         if v != "None" and v not in mgr.schedules:
             raise ValueError("That schedule is gone.")
+        if v != "None":
+            access.need(mgr, user, "schedules", v)
         mgr.sched_assign[fd.id] = v
         mgr.sched_applied.pop(fd.id, None)
         mgr._save()
@@ -544,8 +557,11 @@ async def device_act(mgr, user, msg: dict) -> str:
         if slugify(name) in mgr.tablets:
             raise ValueError(f"There is already a tablet named {mgr.tablets[slugify(name)]['name']}.")
         scr = msg.get("field") or "default"
+        from . import access  # noqa: PLC0415
+        access.need(mgr, user, "screensavers", scr)     # 0.10.0: a screensaver its groups cover
         if not mgr.approve(req["code"], name, scr):
             raise ValueError("That tablet stopped waiting. Ask it to show its code again.")
+        access.add_new(mgr, user, "tablets", slugify(name), msg.get("groups"))   # into the approver's groups
         mgr.hass.config_entries.async_schedule_reload(mgr.entry.entry_id)    # adds its device
         return f"Paired {name}. It starts its screensaver in a few seconds."
     if act == "deny":
@@ -554,6 +570,8 @@ async def device_act(mgr, user, msg: dict) -> str:
         return "Request turned down."
     tid = _tid(mgr, msg)
     name = mgr.tablets[tid].get("name", tid)
+    from . import access  # noqa: PLC0415
+    access.need(mgr, user, "tablets", tid, {"unpair": "delete", "load_start": "setup", "restart": "setup"}.get(act, "save"))
     if act == "identify":
         need(mgr, user, "devices.save")
         mgr.identify[tablet_key(tid)] = (name, time.monotonic() + IDENTIFY_SECONDS + 5)
@@ -564,6 +582,7 @@ async def device_act(mgr, user, msg: dict) -> str:
     if act == "unpair":
         need(mgr, user, "devices.delete")
         mgr.unpair(tid)
+        access.forget(mgr, "tablets", tid)
         return f"{name} unpaired."
     need(mgr, user, "devices.setup")
     if act in ("load_start", "restart"):

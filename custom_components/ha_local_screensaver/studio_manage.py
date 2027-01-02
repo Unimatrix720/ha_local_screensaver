@@ -43,7 +43,7 @@ from .const import (
     CLOUD_BACKUP_LIMIT,
 )
 
-SECTIONS = ("users", "general", "calendars", "photos", "alarm", "access", "weather", "logins", "dashboard", "backup",
+SECTIONS = ("users", "groups", "general", "calendars", "photos", "alarm", "access", "weather", "logins", "dashboard", "backup",
             "activity", "about")   # users: the page asks u_list
 ICON_LABELS = {"automatic": "Automatic", "shield_home": "Shield with house", "shield_lock": "Shield with lock",
                "shield_moon": "Shield with moon", "shield_star": "Shield with star",
@@ -128,7 +128,18 @@ async def listing(mgr, can: set, browse: str | None = None) -> dict:
     return out
 
 
-async def api(mgr, can: set, cmd: str, msg: dict) -> dict:
+USER: list = [None]          # 0.10.0: the login the current command is for
+
+
+async def api(mgr, can: set, cmd: str, msg: dict, user=None) -> dict:
+    USER[0] = user
+    try:
+        return await _api(mgr, can, cmd, msg)
+    finally:
+        USER[0] = None
+
+
+async def _api(mgr, can: set, cmd: str, msg: dict) -> dict:
     sec, f, v, data = msg.get("key") or "", msg.get("field") or "", msg.get("value"), msg.get("data") or {}
     if cmd == "m_list":
         return await listing(mgr, can, msg.get("value") if isinstance(msg.get("value"), str) else None)
@@ -290,6 +301,9 @@ async def api(mgr, can: set, cmd: str, msg: dict) -> dict:
             if await mgr.hass.async_add_executor_job(os.path.exists, path):
                 raise ValueError(f"There's already a folder called {name}.")
             await mgr.hass.async_add_executor_job(os.makedirs, path)
+            if USER[0] is not None:                         # 0.10.0: into the groups picked
+                from . import access  # noqa: PLC0415
+                access.add_new(mgr, USER[0], "folders", f"{base}/{name}", data.get("groups"))
             mgr.start_rescan()
             note = f"Made the folder {base}/{name}. Upload photos to it in the Catalog › Photos."
         elif sec == "photos" and act == "rescan":           # 0.9.17: photo upkeep
@@ -581,6 +595,9 @@ async def photo_upkeep(mgr) -> dict:
         if bg == "Photos" or (bg == "Message board" and mgr.get(k, "board_empty") == "Photos"):
             users.setdefault(mgr.get(k, "photo_folder") or "", []).append(mgr.screen_label(k))
     names = sorted({*mgr.index, *mgr.folders, *(f for f in users if f)}, key=str.lower)
+    if (u := USER[0]) is not None and not u.is_admin:        # 0.10.0: only folders its groups cover
+        from . import access  # noqa: PLC0415
+        names = [f for f in names if access.covers(mgr, u, "folders", f)]
     counts = [{"folder": f, "photos": len(mgr.index[f]) if f in mgr.index else None, "used_by": users.get(f, [])}
               for f in names]
     mine = [f for f in mgr.index if f == lib or f.startswith(lib + "/")] if lib else []
