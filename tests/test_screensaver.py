@@ -131,36 +131,37 @@ async def test_photo_cache_rescan(hass, media, hass_client_no_auth):
     st, data = await served("big.jpg")
     assert st == 200 and Image.open(io.BytesIO(data)).size == (3840, 2880)      # 4000x3000: long side down to 4K (default)
     st, data = await served("sub/small.png")
-    assert st == 200 and data == (media / "Wallpapers/sub/small.png").read_bytes()  # small: copied as is
+    assert st == 200 and data == (media / "Wallpapers/sub/small.png").read_bytes()  # small: served as it is (0.10.0b4: from its folder)
+    assert mgr.index["Wallpapers"]["sub/small.png"].get("direct")
     assert hass.states.get("sensor.ha_screensaver_screensaver_hall_photo_count").state == "2"
     assert hass.states.get("sensor.ha_screensaver_default_photo_rescan_status").state == "Idle"
     assert (cache / "index.json").exists()
 
-    # a new photo only appears after a rescan; replacing a small photo with a big one re-makes its copy
+    # a new photo only appears after a rescan; replacing a small photo with a big one gets it a copy
     Image.new("RGB", (800, 600), (0, 0, 200)).save(media / "Wallpapers" / "new.jpg")
-    old_small = mgr.index["Wallpapers"]["sub/small.png"]["file"]
     _t.sleep(0.01)
     Image.new("RGB", (5000, 3000), (9, 9, 9)).save(media / "Wallpapers" / "sub" / "small.png")
     (media / "Wallpapers" / "big.jpg").unlink()
     assert "new.jpg" not in (await (await photos()).json())["photos"]
     st, data = await served("sub/small.png")
-    assert data and Image.open(io.BytesIO(data)).size == (300, 200)          # still the old copy until a rescan
+    # 0.10.0b4: served from its folder, so the new file shows straight away, and that folder is rescanned now
+    assert data and Image.open(io.BytesIO(data)).size == (5000, 3000)
     await hass.services.async_call("button", "press", {"entity_id": "button.ha_screensaver_default_photo_rescan"}, blocking=True)
     await _rescanned(hass, entry)
     assert (await (await photos()).json())["photos"] == ["new.jpg", "sub/small.png"]
     st, data = await served("sub/small.png")
     assert Image.open(io.BytesIO(data)).size == (3840, 2304)                 # the new, bigger file, resized
-    assert not (cache / old_small).exists()                                    # old copy gone
     assert (await served("big.jpg"))[0] == 404                                 # deleted photo gone
     files = sorted(f.name for f in cache.iterdir() if f.name != "index.json" and not f.name.startswith("logo_"))
-    assert len(files) == 2, files                                              # only folders in use are kept
+    assert len(files) == 1, files                  # only folders in use are kept (new.jpg fits: served from its folder)
 
-    # NAS offline: the tablets keep getting the copies
+    # folder gone (NAS offline): the tablets keep getting the copies. 0.10.0b4: a photo served from its own folder
+    # can't be while the folder is away (real network shares always get copies, so this only happens on the box)
     (media / "Wallpapers").rename(media / "Wallpapers_away")
     await hass.services.async_call("button", "press", {"entity_id": "button.ha_screensaver_default_photo_rescan"}, blocking=True)
     await _rescanned(hass, entry)
     assert (await (await photos()).json())["photos"] == ["new.jpg", "sub/small.png"]
-    assert (await served("new.jpg"))[0] == 200
+    assert (await served("sub/small.png"))[0] == 200 and (await served("new.jpg"))[0] == 404
     (media / "Wallpapers_away").rename(media / "Wallpapers")
 
     # Configure -> Photo size 1080p: copies are rebuilt smaller, old ones removed
@@ -172,7 +173,7 @@ async def test_photo_cache_rescan(hass, media, hass_client_no_auth):
     await _rescanned(hass, entry)
     st, data = await served("sub/small.png")
     assert Image.open(io.BytesIO(data)).size == (1920, 1152)                 # 1080p = 1920 px long side
-    assert len([f for f in cache.iterdir() if f.name != "index.json" and not f.name.startswith("logo_")]) == 2
+    assert len([f for f in cache.iterdir() if f.name != "index.json" and not f.name.startswith("logo_")]) == 1   # (new.jpg fits)
 
     # Rebuild photo cache: everything deleted and made again; originals untouched
     mgr = entry.runtime_data
@@ -181,7 +182,7 @@ async def test_photo_cache_rescan(hass, media, hass_client_no_auth):
     await _rescanned(hass, entry)
     assert {f.name for f in cache.iterdir()} == before                         # same names (same files, same size)
     assert (media / "Wallpapers" / "new.jpg").exists()
-    assert hass.states.get("sensor.ha_screensaver_default_photo_cache_size").attributes["cached_photos"] == 2
+    assert hass.states.get("sensor.ha_screensaver_default_photo_cache_size").attributes["cached_photos"] == 1   # (0.10.0b4: new.jpg fits: no copy)
 
 
 async def test_rescan_retries_when_folder_missing(hass, media):
@@ -367,7 +368,7 @@ async def test_cache_size_moves_during_rescan(hass, media):
     entry = await _setup(hass, {"calendars": [], "screensavers": {}})
     mgr = entry.runtime_data
     for i in range(3):
-        Image.new("RGB", (3000, 2000), (i * 60, 90, 120)).save(media / "Wallpapers" / f"extra{i}.jpg")
+        Image.new("RGB", (5000, 2000), (i * 60, 90, 120)).save(media / "Wallpapers" / f"extra{i}.jpg")   # (bigger than 4K: copies)
     seen = []
     real = mgr._track
     def track(name, sign):
@@ -375,8 +376,9 @@ async def test_cache_size_moves_during_rescan(hass, media):
     with patch.object(mgr, "_track", track):
         await hass.services.async_call("text", "set_value", {"entity_id": "text.ha_screensaver_default_photo_folder_path", "value": "Wallpapers"}, blocking=True)
         await _rescanned(hass, entry)
-    assert seen[:5] == [2, 3, 4, 5, 6], seen         # demo photo already there, then one more per copy made
-    assert mgr.cache_files == 6                      # exact recount at the end agrees
+    # 0.10.0b4: photos that already fit are served from their folder, so only the big ones count: one more per copy
+    assert seen[:4] == [1, 2, 3, 4], seen
+    assert mgr.cache_files == 4 and mgr.direct_files >= 1   # exact recount at the end agrees
 
 
 
@@ -1334,7 +1336,7 @@ async def test_diagnostics_have_no_secrets(hass, media, hass_client_no_auth):
     text = str(diag)
     rec = entry.runtime_data.tablets["lobby_door"]
     assert rec["hash"] not in text and rec["cookie"] not in text
-    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.10.0b3"
+    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.10.0b4"
 
 
 # ---------------------------------------------------------------- 0.4.6 ----------------------------------------------------------------

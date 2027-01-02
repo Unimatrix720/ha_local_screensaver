@@ -615,7 +615,7 @@ async def photo_upkeep(mgr) -> dict:
         "nightly_time": str(mgr.install.get("nightly_rescan_time", "03:00"))[:5],
         "upload_size": mgr.install.get("upload_size", "4K"), "upload_sizes": list(UPLOAD_SIZES),
         "keep_originals": bool(mgr.install.get("keep_originals")), "heic": heic_ok(),
-        "copies": {"bytes": mgr.cache_bytes, "files": mgr.cache_files},
+        "copies": {"bytes": mgr.cache_bytes, "files": mgr.cache_files, "direct": mgr.direct_files},   # 0.10.0b4: + served as they are
         "size": mgr.photo_size, "sizes": list(PHOTO_SIZES),     # 0.9.19: one copy size again
         "counts": counts[:200],
         # in a backup with Media: the library's photos (the copies aren't backed up: they're remade)

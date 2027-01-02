@@ -2,6 +2,10 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.10.0b4 (beta)
+- **Studio only works.** Members of a group with Studio only on get the Studio as their Home Assistant home page, and every other sidebar item hidden, on every device they sign in on. It applies as soon as the group is saved (they don't need to open anything), and new dashboards are hidden for them too. Their profile and notifications stay. Someone also in a group without Studio only keeps full Home Assistant; admins are never Studio only. Turning it off, or taking someone out of the group, puts back their own home page and only the items the Studio hid. Removing the integration puts everyone back too. This tidies Home Assistant for them; Home Assistant can't stop someone opening a page by its address.
+- **Photos served straight from the library.** Photos on the Home Assistant box that already fit the Photo size (JPG, PNG, WebP or GIF, upright) are shown from their folder, with no copy in the cache. Bigger or turned photos, and photos on a NAS or network share, still get a copy. On the first rescan, existing copies that aren't needed are removed (nothing is resized again). Management › Photos shows how many are "served from the library".
+
 ## 0.10.0b3 (beta)
 - **Permission groups and Users use the Screensavers layout.** The bar (picker, + New, ⋯, All saved, Discard, Save) sits on top of the middle column only, so Save ends between the middle and right columns. The right column runs full height, from the top tabs down.
 - Users: "+ New user" is now "+ New", like the other pages.

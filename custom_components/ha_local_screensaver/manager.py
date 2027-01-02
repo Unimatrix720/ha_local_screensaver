@@ -38,7 +38,7 @@ from homeassistant.helpers.event import async_call_later, async_track_time_chang
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from . import access, accounts, layout, schedules, transfer, upkeep
+from . import access, accounts, layout, schedules, studio_only, transfer, upkeep
 from .studio_ctx import STUDIO
 from .const import DASH_KEY, DASH_OFF, DASH_SWITCHES, MANAGE_KEY
 from .const import (
@@ -250,6 +250,7 @@ class ScreensaverManager:
         self.index: dict[str, dict[str, dict]] = {}
         self.cache_bytes = 0
         self.cache_files = 0
+        self.direct_files = 0           # 0.10.0b4: photos served straight from their folder (no copy)
         self.cache_dir = os.path.join(tempfile.gettempdir(), "ha_local_screensaver_cache")   # replaced in async_load
         self._starter_done = False
         self.rescan = {"state": "Idle", "done": 0, "total": 0, "last": None}
@@ -290,6 +291,8 @@ class ScreensaverManager:
         self.studio_access: dict[str, list[str]] = {}   # 0.9.11: {HA user id: ["area.level", …]}; admins always everything
         self.studio_made: list[str] = []             # 0.9.11: HA user ids made in the Studio's Users tab
         self.groups: dict[str, dict] = {}             # 0.10.0: permission groups (access.py)
+        self.so_applied: dict[str, dict] = {}         # 0.10.0b4: Studio only changes made per person (studio_only.py)
+        self._so_started = False
         self.activity_log: list[dict] = []           # 0.9.14: Management › Activity (newest first)
         self.identify: dict[str, tuple[str, float]] = {}  # 0.9.10: {tablet key: (name, until)} Identify on the screen
         self.starter_image_names: set[str] = set()   # the starter images that come with the integration
@@ -476,6 +479,7 @@ class ScreensaverManager:
             self.studio_access = migrate_boxes(self.studio_access)
         self.studio_made = [str(x) for x in data.get("studio_made", [])]
         access.load(self, data)                         # 0.10.0 permission groups
+        studio_only.load(self, data)                    # 0.10.0b4: whose home page / sidebar the Studio changed
         self.activity_log = [x for x in data.get("activity_log", []) if isinstance(x, dict)][:300]
         if not data.get("perms_0912"):                  # 0.9.12: Catalog could upload before it had New: it keeps that
             for uid, p in self.studio_access.items():
@@ -1214,6 +1218,13 @@ class ScreensaverManager:
     @callback
     def _save(self) -> None:
         self._store.async_delay_save(self._settings_data, 1)
+        if self._so_started:                              # 0.10.0b4: groups may have changed who is Studio only
+            studio_only.schedule(self)
+
+    @callback
+    def _save_quiet(self) -> None:
+        """Save without re-checking Studio only (used by the Studio only check itself)."""
+        self._store.async_delay_save(self._settings_data, 1)
 
     def _settings_data(self) -> dict:
         return {"schema": SCHEMA, "layout": LAYOUT, "default": self.default, "screens": self.screens,
@@ -1228,7 +1239,7 @@ class ScreensaverManager:
                 "dash": self.dash, "online": self.online, "trash": self.trash, "accounts": self.accounts,
                 "ids": 0 if self.ids_080 else 80, "pickers_085": True, "colorbg_091": True,
                 "follow_094": True, **schedules.save_data(self), **upkeep.save_data(self),
-                **access.save_data(self)}
+                **access.save_data(self), **studio_only.save_data(self)}
 
     def _migrate_alarm_setting(self) -> str | None:
         """0.3.0 kept an 'alarm_entity' per device. 0.3.1 has one panel in Configure plus a Show alarm switch.
@@ -2538,7 +2549,9 @@ class ScreensaverManager:
                 return None
             if full:
                 return src
-            thumb = os.path.join(self.cache_dir, "thumb_" + os.path.splitext(os.path.basename(src))[0] + ".jpg")
+            ent = self.index.get(folder, {}).get(name) or {}
+            stem = ent["key"] if ent.get("direct") else os.path.splitext(os.path.basename(src))[0]   # 0.10.0b4
+            thumb = os.path.join(self.cache_dir, "thumb_" + stem + ".jpg")
             if not os.path.isfile(thumb):
                 from PIL import Image                     # noqa: PLC0415
                 try:
@@ -3245,8 +3258,33 @@ class ScreensaverManager:
         ent = self.index.get(folder, {}).get(rel)
         if not ent:
             return None
+        if ent.get("direct"):                            # 0.10.0b4: served from the library itself
+            if not (fp := self._folder_path(folder)):
+                return None
+            base = os.path.realpath(fp)
+            path = os.path.realpath(os.path.join(base, rel))
+            if not path.startswith(base + os.sep):
+                return None
+            try:
+                st = os.stat(path)
+            except OSError:
+                return None
+            tag = f"{max(PHOTO_SIZES[self.photo_size])}sq"
+            if hashlib.sha1(f"{folder}/{rel}|{st.st_mtime_ns}|{st.st_size}|{tag}".encode()).hexdigest() != ent["key"]:
+                self._stale(folder)                      # changed on disk since the rescan: look at it again now
+            return path
         path = os.path.join(self.cache_dir, ent["file"])
         return path if os.path.isfile(path) else None
+
+    def _stale(self, folder: str) -> None:
+        """0.10.0b4 (executor): a photo served from its folder changed since the last rescan (replaced over Samba,
+        say). Rescan that folder now, at most once a minute, so a big replacement gets its copy."""
+        now = time.monotonic()
+        seen = self.__dict__.setdefault("_stale_at", {})
+        if now - seen.get(folder, -1e9) < 60:
+            return
+        seen[folder] = now
+        self.hass.loop.call_soon_threadsafe(self.start_rescan, [folder])
 
     @property
     def photo_size(self) -> str:
@@ -3310,7 +3348,8 @@ class ScreensaverManager:
         os.makedirs(self.cache_dir, exist_ok=True)
         all_ok = True
         self._publish("Scanning folders")
-        todo: list[tuple[str, str, str, str, int]] = []
+        remote = self._remote_roots()                       # 0.10.0b4: NAS / network shares always get copies
+        todo: list[tuple[str, str, str, str, int, bool]] = []
         for folder in folders:
             rels = self._list_photos(folder)
             if rels is None:
@@ -3319,6 +3358,7 @@ class ScreensaverManager:
                 continue
             self.unreadable.discard(folder)
             base = self._folder_path(folder)
+            local = not self._on_remote(base, remote)
             old = self.index.get(folder, {})
             keep: dict[str, dict] = {}
             for rel in rels:
@@ -3329,27 +3369,37 @@ class ScreensaverManager:
                     continue
                 key = hashlib.sha1(f"{folder}/{rel}|{st.st_mtime_ns}|{st.st_size}|{tag}".encode()).hexdigest()
                 prev = old.get(rel)
-                if prev and prev["key"] == key and os.path.isfile(os.path.join(self.cache_dir, prev["file"])):
-                    keep[rel] = prev                            # unchanged: reuse the copy
+                if prev and prev["key"] == key and prev.get("direct") and local:
+                    keep[rel] = prev                            # unchanged, still served from its folder
+                elif prev and prev["key"] == key and prev.get("file") and os.path.isfile(os.path.join(self.cache_dir, prev["file"])):
+                    if local and "nd" not in prev and self._direct_ok(src, box):
+                        self._track(prev["file"], -1)       # 0.10.0b4: a copy that isn't needed: serve the photo itself
+                        self._remove(prev["file"])
+                        keep[rel] = {"key": key, "file": "", "direct": True}
+                    else:
+                        keep[rel] = {**prev, "nd": True} if local and "nd" not in prev else prev   # reuse the copy
                 else:
-                    todo.append((folder, rel, src, key, st.st_size))
+                    todo.append((folder, rel, src, key, st.st_size, local))
             # Deleted photos drop out now; changed/new ones are added as their copies are made
             replaced = {rel: old[rel] for f, rel, *_ in todo if f == folder and rel in old}
             self.index[folder] = {**keep, **replaced}           # keep showing the old copy until the new one is ready
         self.rescan.update(done=0, total=len(todo))
         last = time.monotonic()
-        for n, (folder, rel, src, key, size) in enumerate(todo, 1):
+        for n, (folder, rel, src, key, size, local) in enumerate(todo, 1):
             if self._stop.is_set():
                 return True
-            made, _asis = self._make_copy(src, key, size, box)
             entries = dict(self.index.get(folder, {}))
             prev = entries.get(rel)
-            old_files = [prev["file"], *(m["file"] for m in (prev.get("more") or {}).values())] if prev else []
-            if made:                                        # (0.9.17's extra sizes, "more", go with the old copy)
-                entries[rel] = {"key": key, "file": made}
-                self._track(made, +1)
+            old_files = [f for f in [prev.get("file"), *(m["file"] for m in (prev.get("more") or {}).values())] if f] if prev else []
+            if local and self._direct_ok(src, box):         # 0.10.0b4: fits already: no copy, served from its folder
+                made, entries[rel] = "", {"key": key, "file": "", "direct": True}
             else:
-                entries.pop(rel, None)
+                made, _asis = self._make_copy(src, key, size, box)
+                if made:                                    # (0.9.17's extra sizes, "more", go with the old copy)
+                    entries[rel] = {"key": key, "file": made, **({"nd": True} if local else {})}
+                    self._track(made, +1)
+                else:
+                    entries.pop(rel, None)
             for f in old_files:
                 if f != made:
                     self._track(f, -1)
@@ -3369,6 +3419,42 @@ class ScreensaverManager:
         self._save_index()
         self._count_cache()
         return all_ok
+
+    @staticmethod
+    def _remote_roots() -> list[str]:
+        """0.10.0b4: folders that are network shares (NAS over SMB/CIFS or NFS, and other network file systems).
+        Photos there always get a copy on the HA box, so the tablets never wait on the NAS."""
+        roots = []
+        try:
+            with open("/proc/mounts", encoding="utf-8") as f:
+                for line in f:
+                    parts = line.split()
+                    if len(parts) >= 3 and (parts[2] in ("cifs", "smb3", "smbfs", "nfs", "nfs4", "9p", "davfs")
+                                            or parts[2].startswith("fuse.")):
+                        roots.append(parts[1].replace("\\040", " "))
+        except OSError:
+            pass
+        return roots
+
+    @staticmethod
+    def _on_remote(path: str, roots: list[str]) -> bool:
+        real = os.path.realpath(path)
+        return any(real == r or real.startswith(r.rstrip("/") + "/") for r in roots)
+
+    @staticmethod
+    def _direct_ok(src: str, box: tuple[int, int]) -> bool:
+        """0.10.0b4: can the tablets show this photo as it is? A type every browser shows, no bigger than the Photo
+        size, and upright (no EXIF turn). Only reads the header."""
+        if os.path.splitext(src)[1].lower() not in (".jpg", ".jpeg", ".png", ".webp", ".gif"):
+            return False
+        try:
+            from PIL import Image  # noqa: PLC0415
+            with Image.open(src) as im:
+                w, h = im.size
+                turn = im.getexif().get(0x0112, 1)
+        except Exception:  # noqa: BLE001
+            return False
+        return turn in (0, 1) and w <= box[0] and h <= box[1]
 
     def _make_copy(self, src: str, key: str, size: int, box: tuple[int, int]) -> tuple[str | None, bool]:
         """Copy small photos as they are; shrink bigger ones to fit the box (shape kept, never cropped).
@@ -3432,10 +3518,12 @@ class ScreensaverManager:
 
     def _collect_garbage(self) -> None:
         """Delete copies no photo points to any more (deleted photos, old sizes, folders no longer used)."""
-        used = {e["file"] for f in self.index.values() for e in f.values()} | {
+        used = {e["file"] for f in self.index.values() for e in f.values() if e.get("file")} | {
             v["file"] for v in self.logos.values()}
+        stems = {os.path.splitext(u)[0] for u in used} | {
+            e["key"] for f in self.index.values() for e in f.values() if e.get("direct")}   # 0.10.0b4
         for name in os.listdir(self.cache_dir):
-            if name.startswith("thumb_") and name[6:-4] in {os.path.splitext(u)[0] for u in used}:
+            if name.startswith("thumb_") and name[6:-4] in stems:
                 continue                                  # a Catalog thumbnail of a copy still in use
             if name != CACHE_INDEX and name not in used and not name.endswith(".tmp"):
                 self._remove(name)
@@ -3450,6 +3538,7 @@ class ScreensaverManager:
                 except OSError:
                     pass
         self.cache_bytes, self.cache_files = total, files
+        self.direct_files = sum(1 for f in self.index.values() for e in f.values() if e.get("direct"))
 
     def _move_old_cache(self, old: str) -> None:
         """0.9.17: the cache moves from <media>/.screensaver_cache to /config/.cache (not in backups)."""

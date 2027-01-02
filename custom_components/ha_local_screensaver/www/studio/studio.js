@@ -1408,8 +1408,8 @@ class ScreensaverStudio extends HTMLElement {
         ${tg("m_ko", "Keep the originals of uploaded photos (hidden .originals folder, not shown on screens)", D.keep_originals)}
         <h3>Copies for the screens</h3>
         <div class="f2">Photo size${this.pkBtn("m_psz", D.size, "Photo size", ro)}</div>
-        <div class="info">${D.copies.files} cop${D.copies.files === 1 ? "y" : "ies"} · ${gb(D.copies.bytes)}</div>
-        <p class="small">The screens show a copy of each photo, its long side at most this size (portrait or landscape, shape kept). Changing it remakes the copies. Your photos are never changed, and the copies aren't in Home Assistant backups.</p>
+        <div class="info">${D.copies.files} cop${D.copies.files === 1 ? "y" : "ies"} · ${gb(D.copies.bytes)}${D.copies.direct ? ` · ${D.copies.direct} served from the library` : ""}</div>
+        <p class="small">Photos on this Home Assistant box that already fit this size are shown straight from their folder, with no copy. Bigger ones, and photos on a NAS or network share, get a copy with the long side at most this size (portrait or landscape, shape kept). Changing the size redoes the copies. Your photos are never changed, and the copies aren't in Home Assistant backups.</p>
         <h3>Storage</h3>
         <div class="info">Uploaded photos (library): <b>${gb(S.photos)}</b> · free on disk: <b>${gb(S.free)}</b>${S.near_limit ? `<br><span class="warn">Close to Home Assistant Cloud's ${gb(S.cloud_limit)} backup limit when Media is in the backup.</span>` : ""}</div>
         ${D.counts.length ? `<h3>Folders and what uses them</h3>${D.counts.map(c => `<div class="fuse"><div><span class="dn">${esc(c.folder)}</span><small>${c.photos == null ? "" : `${c.photos} photo${c.photos === 1 ? "" : "s"}`}</small></div>
@@ -1667,7 +1667,7 @@ class ScreensaverStudio extends HTMLElement {
       ${d.members.map(p => `<div class="mem"><span>${esc(p.name)}</span>${ro ? "" : `<button class="x" data-gm="${esc(p.id)}" aria-label="Take ${esc(p.name)} out">✕</button>`}</div>`).join("") || `<p class="small">Nobody yet.</p>`}
       ${ro ? "" : `<button class="linkbtn" id="g_addp">+ Add people…</button>`}
       <h3>Studio only</h3><label class="tg2"><span>Members only see the Studio</span><input type="checkbox" id="g_so" ${d.studio_only ? "checked" : ""} ${dis}></label>
-      <p class="small">The Studio becomes their Home Assistant home page and the rest of the sidebar is hidden (from the next beta). Someone also in a group without this gets full Home Assistant.</p>
+      <p class="small">The Studio becomes their Home Assistant home page and every other sidebar item is hidden, on every device they sign in on. Their profile and notifications stay. Someone also in a group without this keeps full Home Assistant. It tidies Home Assistant for them; it doesn't lock pages.</p>
       <h3>Kiosk Mode</h3><label class="tg2"><span>Hide the header and sidebar for members</span><input type="checkbox" id="g_ki" ${d.kiosk ? "checked" : ""} ${dis}></label>
       <p class="small">Needs Kiosk Mode (HACS). Only when every group they're in has it.</p>
       ${g.deletable ? `<h3>Group</h3><button class="danger" id="g_del2">Delete group…</button><p class="small">Members lose what this group gave them.</p>` : ""}`;

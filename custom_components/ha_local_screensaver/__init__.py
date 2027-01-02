@@ -115,6 +115,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     mgr.start_fully_link()                  # tablet devices exist now: link them to their Fully Kiosk devices
     dashboard.async_apply(hass, mgr)        # the built-in read-only dashboard (never stops the integration)
+    from . import studio_only  # noqa: PLC0415
+    mgr._so_started = True
+    studio_only.start(mgr)                  # 0.10.0b4: Studio only home page / sidebar for group members
     mgr._opts_seen = {k: (dict(v) if isinstance(v, dict) else v) for k, v in entry.options.items()}
     entry.async_on_unload(entry.add_update_listener(_options_updated))
     return True
@@ -316,6 +319,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     from .manager import STORE_VERSION
 
     settings = await Store(hass, STORE_VERSION, "ha_local_screensaver.settings").async_load() or {}
+    from .studio_only import restore_all                 # 0.10.0b4: Studio only home pages and sidebars go back
+    await restore_all(hass, settings.get("studio_only_applied") or {})
     trash = [r for r in settings.get("trash", []) if isinstance(r, dict)]
     if trash:                                            # Trash is your files: left alone, but say where it is
         places = sorted({os.path.dirname(r.get("trash", "")) for r in trash if r.get("trash")})
