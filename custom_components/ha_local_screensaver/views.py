@@ -210,6 +210,17 @@ class PhotosView(_Base):
         return web.json_response({"photos": photos}, headers=NO_STORE)
 
 
+async def _read_body(request: web.Request, limit: int) -> bytes | None:
+    """0.9.17: read an upload in pieces (HA caps request.read() at 16 MB; a camera photo can be 20+ MB).
+    None if it's bigger than limit."""
+    buf = bytearray()
+    async for chunk in request.content.iter_chunked(1 << 20):
+        buf += chunk
+        if len(buf) > limit:
+            return None
+    return bytes(buf)
+
+
 class PhotoView(_Base):
     url = "/api/ha_local_screensaver/photo"
     name = "api:ha_local_screensaver:photo"
@@ -220,7 +231,8 @@ class PhotoView(_Base):
             return err
         key = who[0]
         rel = request.query.get("p", "")
-        path = await hass.async_add_executor_job(mgr.photo_path, mgr.get(key, "photo_folder"), rel)
+        size = mgr.photo_bucket(who[1])                  # 0.9.17: the copy made for this screen (or the photo itself)
+        path = await hass.async_add_executor_job(mgr.photo_path, mgr.get(key, "photo_folder"), rel, size)
         if not path:
             return web.Response(status=404)
         return web.FileResponse(path, headers={"Cache-Control": "private, max-age=3600"})
@@ -504,11 +516,16 @@ class UploadView(_Base):
             return web.json_response({"error": "expired"}, status=404, headers=NO_STORE)
         if kind not in UPLOAD_KINDS or (kind in ("logo", "photo") and key == TEMPLATES_KEY):
             return web.json_response({"error": "Pick logo, header, footer or photo."}, status=400, headers=NO_STORE)
-        if kind == "photo":                              # Add photos: shrunk and saved in the photo folder
+        if kind == "photo":                              # Add photos: made into a master and saved in the photo folder
+            too_big = web.json_response({"error": f"That photo is too big (up to {PHOTO_UPLOAD_MAX // 1024 ** 2} MB)."},
+                                        status=413, headers=NO_STORE)
             if (request.content_length or 0) > PHOTO_UPLOAD_MAX:
-                return web.json_response({"error": "That photo is too big (up to 40 MB)."}, status=413, headers=NO_STORE)
+                return too_big
+            body = await _read_body(request, PHOTO_UPLOAD_MAX)    # 0.9.17: past HA's 16 MB request limit (camera photos)
+            if body is None:
+                return too_big
             try:
-                saved = await mgr.async_add_photo(q.get("name", ""), await request.read(), q.get("folder"))
+                saved = await mgr.async_add_photo(q.get("name", ""), body, q.get("folder"))
             except ValueError as err:
                 return web.json_response({"error": str(err)}, status=400, headers=NO_STORE)
             return web.json_response({"saved": saved, "kind": kind, "folder": mgr.catalog_folder(q.get("folder"))},

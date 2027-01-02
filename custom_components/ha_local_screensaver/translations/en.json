@@ -363,6 +363,10 @@
     "fully_checks": {
       "title": "Fully Kiosk needs a look",
       "description": "Device Schedules and the screensaver need these fixed:\n\n{lines}\n\nFully's settings are in its Remote Admin page (the device's Visit link) or on the tablet. A device on the None schedule that isn't showing this screensaver isn't checked."
+    },
+    "dashboard_retiring": {
+      "title": "The Screensaver dashboard goes away in 0.10",
+      "description": "Everything on the Screensaver dashboard is in the Screensaver Studio now ([open the Studio]({studio})): screensavers, templates, photos, devices, schedules and Management. The old dashboard (and its setting entities) will be removed in version 0.10.\n\nTo hide this now, turn off the sidebar dashboard in the Studio › Management › Dashboard."
     }
   },
   "services": {

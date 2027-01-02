@@ -92,6 +92,11 @@ from .const import (
     PHOTO_EXTENSIONS,
     PHOTO_ORIGINAL_MAX_BYTES,
     PHOTO_SIZES,
+    PHOTO_BUCKETS,
+    PHOTO_BUCKET_DEFAULT,
+    UPLOAD_SIZES,
+    ORIGINALS_FOLDER,
+    OWN_FOLDERS,
     RETIRED_SETTINGS,
     SCHEMA,
     SETTING_NAMES,
@@ -824,8 +829,12 @@ class ScreensaverManager:
         if os.path.isdir(old_tmp_cache):
             shutil.rmtree(old_tmp_cache, ignore_errors=True)
         root = self._media_root()
-        if root:
-            self.cache_dir = os.path.join(root, CACHE_FOLDER)
+        # 0.9.17: the copies live in /config/.cache, which Home Assistant backups leave out (they can be remade);
+        # the old cache in the media folder (backed up with Media) is moved there, so screens keep showing photos
+        # while the new copies are made
+        self.cache_dir = self.hass.config.path(".cache", "ha_local_screensaver")
+        if root and os.path.isdir(old := os.path.join(root, CACHE_FOLDER)):
+            self._move_old_cache(old)
         self._load_index()
         if not root:
             return
@@ -915,7 +924,7 @@ class ScreensaverManager:
             depth = os.path.relpath(cur, base).count(os.sep) if cur != base else -1
             dirs[:] = sorted((d for d in dirs if not d.startswith((".", "@", "#")) and d not in (CACHE_FOLDER, LOGO_FOLDER)),
                              key=str.lower)
-            if cur != base:
+            if cur != base and os.path.relpath(cur, base) != OWN_FOLDERS:   # Screensavers/ itself isn't a choice
                 found.append(os.path.relpath(cur, root).replace(os.sep, "/"))
             if depth >= 1:
                 dirs[:] = []
@@ -1513,7 +1522,10 @@ class ScreensaverManager:
         info = {"w": round(css_w * dpr), "h": round(css_h * dpr), "dpr": dpr}
         if self.screen_sizes.get(viewer) == info:
             return
+        before = self.buckets_in_use()
         self.screen_sizes[viewer] = info
+        if not self.buckets_in_use() <= before:        # 0.9.17: a new screen size: make its copies in the background
+            self.hass.loop.call_soon_threadsafe(self.start_rescan)
         if viewer.startswith(TABLET_PREFIX) and (rec := self.tablets.get(viewer[len(TABLET_PREFIX):])) is not None:
             if rec.get("screen") != [info["w"], info["h"], dpr]:
                 rec["screen"] = [info["w"], info["h"], dpr]
@@ -2513,6 +2525,18 @@ class ScreensaverManager:
         else:
             raise ValueError("That picture can't be used there.")
 
+    async def async_own_folder(self, key: str) -> str:
+        """0.9.17: a screensaver's own photo folder, <library>/Screensavers/<its name> (made if it isn't there)."""
+        root, lib = self._media_root(), self.photo_library
+        if not root or not lib:
+            raise ValueError("The photo library isn't available.")
+        name = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", self.screen_label(key)).strip(" .")[:60] or key
+        folder = f"{lib}/{OWN_FOLDERS}/{name}"
+        await self.hass.async_add_executor_job(lambda: os.makedirs(os.path.join(root, folder), exist_ok=True))
+        self.folders = await self.hass.async_add_executor_job(self._scan_folders, root)
+        self.index.setdefault(folder, {})
+        return folder
+
     def catalog_folder(self, folder: str | None) -> str:
         """A photo folder the Catalog may show: one of the library's, or the edited screensaver's."""
         own = self.get(EDITOR_KEY, "photo_folder")
@@ -2540,41 +2564,28 @@ class ScreensaverManager:
         self.start_rescan([folder])
 
     async def async_add_photo(self, filename: str, blob: bytes, folder: str | None = None) -> str:
-        """Add photos (editor preview page): turned upright, shrunk to the install's Photo size (shape kept) and saved
-        as a JPEG in the edited screensaver's photo folder. Only that copy is kept; the folder is rescanned."""
+        """Add photos (Catalog / Studio upload), 0.9.17: made into a **master** and saved in the photo folder; the
+        original isn't kept (unless Keep the originals is on). The master keeps the photo's shape, colour profile and
+        detail: a JPEG that already fits the Upload size (and is upright) is kept byte for byte with its hidden data
+        (GPS etc.) taken out; anything else is turned upright, shrunk to the Upload size if bigger, and saved once as a
+        JPEG at quality 95 with full colour detail. HEIC needs pillow-heif (used when it's installed)."""
         stem, ext = os.path.splitext(os.path.basename(filename or ""))
-        if ext.lower() not in PHOTO_UPLOAD_TYPES:
-            raise ValueError("Pick JPG, PNG or WebP photos.")
+        ext = ext.lower()
+        if ext not in PHOTO_UPLOAD_TYPES:
+            raise ValueError("Pick JPG, PNG, WebP or HEIC photos.")
+        if ext in (".heic", ".heif") and not heic_ok():
+            raise ValueError("HEIC photos (iPhone) can't be read on this Home Assistant. On the iPhone, share them "
+                             "as JPEG (or set Camera › Formats › Most Compatible), then upload again.")
         if not blob or len(blob) > PHOTO_UPLOAD_MAX:
             raise ValueError(f"That photo is too big (up to {PHOTO_UPLOAD_MAX // (1024 * 1024)} MB).")
         folder = self.catalog_folder(folder)
         path = self._folder_path(folder) if folder else None
         if not path:
             raise ValueError("The photo folder isn't available.")
-        box = PHOTO_SIZES[self.photo_size]
+        limit = UPLOAD_SIZES.get(str(self.install.get("upload_size") or "4K"), 3840)
+        keep = bool(self.install.get("keep_originals"))
         stem = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", stem).strip()[:100] or "Photo"
-
-        def save() -> str:
-            from PIL import Image, ImageOps            # noqa: PLC0415
-            try:
-                with Image.open(io.BytesIO(blob)) as im:
-                    im = ImageOps.exif_transpose(im)
-                    if im.mode not in ("RGB", "L"):
-                        im = im.convert("RGBA")
-                        bg = Image.new("RGB", im.size, (0, 0, 0))
-                        bg.paste(im, mask=im.getchannel("A"))
-                        im = bg
-                    im.thumbnail(box, Image.LANCZOS)
-                    os.makedirs(path, exist_ok=True)
-                    final, n = f"{stem}.jpg", 2
-                    while os.path.exists(os.path.join(path, final)):
-                        final = f"{stem} ({n}).jpg"
-                        n += 1
-                    im.convert("RGB").save(os.path.join(path, final), "JPEG", quality=90)
-                    return final
-            except Exception as err:  # noqa: BLE001 - unreadable, or too many pixels to open safely
-                raise ValueError("That file isn't a photo that can be read.") from err
-        final = await self.hass.async_add_executor_job(save)
+        final = await self.hass.async_add_executor_job(make_master, blob, ext, path, stem, limit, keep)
         self.start_rescan([folder])
         return final
 
@@ -3176,8 +3187,10 @@ class ScreensaverManager:
             return None
         out: list[str] = []
         try:
+            own = OWN_FOLDERS in folder.split("/")
             for cur, dirs, files in os.walk(base):
-                dirs[:] = [d for d in dirs if not d.startswith((".", "@", "#"))]
+                # 0.9.17: screensavers' own folders never show up in another folder's rotation
+                dirs[:] = [d for d in dirs if not d.startswith((".", "@", "#")) and (own or d != OWN_FOLDERS)]
                 if os.path.relpath(cur, base).count(os.sep) >= 3:
                     dirs[:] = []
                 for f in files:
@@ -3191,13 +3204,54 @@ class ScreensaverManager:
         """The photos ready to show for a folder (from memory; never touches the NAS)."""
         return sorted(self.index.get(folder, {}))
 
-    def photo_path(self, folder: str, rel: str) -> str | None:
-        """The ready-made copy for one photo, or None. Only files listed in the index are ever served."""
+    def photo_path(self, folder: str, rel: str, size: int | None = None) -> str | None:
+        """The ready-made copy for one photo, or None. Only photos listed in the index are ever served.
+        0.9.17: size = the screen's copy size (PHOTO_BUCKETS), 0 = the photo itself (Original; a copy if the
+        photo can't be read now, e.g. the NAS is away). A size without its copy yet gets the next bigger one."""
         ent = self.index.get(folder, {}).get(rel)
         if not ent:
             return None
-        path = os.path.join(self.cache_dir, ent["file"])
-        return path if os.path.isfile(path) else None
+        if size == 0:
+            base = self._folder_path(folder)
+            src = os.path.join(base, rel) if base else None
+            if src and os.path.isfile(src) and os.path.splitext(rel)[1].lower() in (".jpg", ".jpeg", ".png", ".webp", ".gif"):
+                return src
+        copies = {PHOTO_BUCKET_DEFAULT: ent["file"], **{int(b): m["file"] for b, m in (ent.get("more") or {}).items()}}
+        want = size or max(PHOTO_BUCKETS)
+        order = sorted((b for b in copies if b >= want), key=int) + sorted((b for b in copies if b < want), reverse=True)
+        for b in order:
+            path = os.path.join(self.cache_dir, copies[b])
+            if os.path.isfile(path):
+                return path
+        return None
+
+    # ---------------- 0.9.17: a copy for each screen's size ----------------
+    def photo_mode(self, viewer: str | None) -> str:
+        """match | original: the device's own choice, else the default (Devices › All devices)."""
+        if viewer and viewer.startswith(TABLET_PREFIX):
+            own = (self.tablets.get(viewer[len(TABLET_PREFIX):]) or {}).get("photo_size")
+            if own in ("match", "original"):
+                return own
+        return "original" if self.install.get("photo_mode") == "original" else "match"
+
+    def photo_bucket(self, viewer: str | None) -> int:
+        """The copy size this screen gets (long side), or 0 for the photo itself."""
+        if self.photo_mode(viewer) == "original":
+            return 0
+        w, h, _dpr = self.screen_size(viewer) if viewer else (0, 0, 1)
+        if not w or not h:
+            return PHOTO_BUCKET_DEFAULT
+        px = max(w, h)
+        return next((b for b in PHOTO_BUCKETS if b >= px), 0)   # bigger than 4K: the photo itself
+
+    def buckets_in_use(self) -> set[int]:
+        """The copy sizes to make: the default, plus each known screen's (paired devices and open-mode screens)."""
+        viewers = set(self.screen_sizes) | {tablet_key(t) for t in self.tablets}
+        out = {PHOTO_BUCKET_DEFAULT}
+        for v in viewers:
+            if (b := self.photo_bucket(v)) in PHOTO_BUCKETS:
+                out.add(b)
+        return out
 
     @property
     def photo_size(self) -> str:
@@ -3253,13 +3307,14 @@ class ScreensaverManager:
         self.hass.loop.call_soon_threadsafe(self._notify_all)
 
     def _rescan_sync(self, folders: list[str], full: bool) -> bool:
-        """Runs in the executor. Returns False if a folder couldn't be read (its old copies are kept)."""
-        box = PHOTO_SIZES[self.photo_size]
-        tag = f"{box[0]}x{box[1]}"
+        """Runs in the executor. Returns False if a folder couldn't be read (its old copies are kept).
+        0.9.17: each photo gets a copy for every screen size in use (PHOTO_BUCKETS, by long side; the default size
+        always), made ahead of time. A photo that already fits a size is copied as it is, and bigger sizes skip it."""
+        buckets = sorted(self.buckets_in_use())
         os.makedirs(self.cache_dir, exist_ok=True)
         all_ok = True
         self._publish("Scanning folders")
-        todo: list[tuple[str, str, str, str, int]] = []
+        todo: list[tuple[str, str, str, int, list[tuple[int, str]]]] = []
         for folder in folders:
             rels = self._list_photos(folder)
             if rels is None:
@@ -3276,34 +3331,76 @@ class ScreensaverManager:
                     st = os.stat(src)
                 except OSError:
                     continue
-                key = hashlib.sha1(f"{folder}/{rel}|{st.st_mtime_ns}|{st.st_size}|{tag}".encode()).hexdigest()
+                sig = f"{folder}/{rel}|{st.st_mtime_ns}|{st.st_size}"
                 prev = old.get(rel)
-                if prev and prev["key"] == key and os.path.isfile(os.path.join(self.cache_dir, prev["file"])):
-                    keep[rel] = prev                            # unchanged: reuse the copy
+                need: list[tuple[int, str]] = []
+                ok_prev = prev if prev and prev.get("key") == self._copy_key(sig, PHOTO_BUCKET_DEFAULT) and \
+                    os.path.isfile(os.path.join(self.cache_dir, prev["file"])) else None
+                if not ok_prev:
+                    need = [(b, self._copy_key(sig, b)) for b in buckets]
                 else:
-                    todo.append((folder, rel, src, key, st.st_size))
+                    more = dict(ok_prev.get("more") or {})
+                    for b in buckets:
+                        if b == PHOTO_BUCKET_DEFAULT or self._fits_smaller(ok_prev, b):
+                            continue
+                        m = more.get(str(b))
+                        if not (m and m["key"] == self._copy_key(sig, b)
+                                and os.path.isfile(os.path.join(self.cache_dir, m["file"]))):
+                            need.append((b, self._copy_key(sig, b)))
+                    for b in [x for x in more if int(x) not in buckets]:      # a size no screen uses any more
+                        self._track(more[b]["file"], -1)
+                        self._remove(more.pop(b)["file"])
+                    ok_prev = {**ok_prev, "more": more} if more else {k: v for k, v in ok_prev.items() if k != "more"}
+                    keep[rel] = ok_prev
+                if need:
+                    todo.append((folder, rel, src, st.st_size, need))
             # Deleted photos drop out now; changed/new ones are added as their copies are made
-            replaced = {rel: old[rel] for f, rel, *_ in todo if f == folder and rel in old}
-            self.index[folder] = {**keep, **replaced}           # keep showing the old copy until the new one is ready
+            replaced = {rel: old[rel] for f, rel, *_ in todo if f == folder and rel in old and rel not in keep}
+            self.index[folder] = {**replaced, **keep}           # keep showing the old copy until the new one is ready
         self.rescan.update(done=0, total=len(todo))
         last = time.monotonic()
-        for n, (folder, rel, src, key, size) in enumerate(todo, 1):
+        for n, (folder, rel, src, size, need) in enumerate(todo, 1):
             if self._stop.is_set():
                 return True
-            made = self._make_copy(src, key, size, box)
             entries = dict(self.index.get(folder, {}))
             prev = entries.get(rel)
-            # Keep Photo cache size moving during the rescan (an exact recount runs at the end)
-            if made:
-                entries[rel] = {"key": key, "file": made}
+            ent = dict(prev) if prev and not any(b == PHOTO_BUCKET_DEFAULT for b, _k in need) else None
+            more = dict((ent or {}).get("more") or {})
+            for b, key in need:
+                if ent is not None and b != PHOTO_BUCKET_DEFAULT and self._fits_smaller({**ent, "more": more}, b):
+                    break                                       # it already fits a smaller size: no bigger copies
+                made, asis = self._make_copy(src, key, size, (b, b))
+                if not made:
+                    if b == PHOTO_BUCKET_DEFAULT:
+                        break
+                    continue
                 self._track(made, +1)
-                if prev and prev["file"] != made:
-                    self._track(prev["file"], -1)
-                    self._remove(prev["file"])
-            elif prev:
-                entries.pop(rel, None)
-                self._track(prev["file"], -1)
-                self._remove(prev["file"])
+                if b == PHOTO_BUCKET_DEFAULT:
+                    if prev:                                    # the old copies go (the default and any sizes)
+                        for old_file in [prev["file"], *(m["file"] for m in (prev.get("more") or {}).values())]:
+                            if old_file != made:
+                                self._track(old_file, -1)
+                                self._remove(old_file)
+                    ent, more = {"key": key, "file": made, **({"asis": True} if asis else {})}, {}
+                else:
+                    if (old_m := more.get(str(b))) and old_m["file"] != made:
+                        self._track(old_m["file"], -1)
+                        self._remove(old_m["file"])
+                    more[str(b)] = {"key": key, "file": made, **({"asis": True} if asis else {})}
+                if asis:
+                    break
+            if ent is None:                                     # couldn't make even the default copy
+                if prev:
+                    entries.pop(rel, None)
+                    for old_file in [prev["file"], *(m["file"] for m in (prev.get("more") or {}).values())]:
+                        self._track(old_file, -1)
+                        self._remove(old_file)
+            else:
+                if more:
+                    ent["more"] = more
+                else:
+                    ent.pop("more", None)
+                entries[rel] = ent
             self.index[folder] = entries
             self.rescan["done"] = n
             if time.monotonic() - last > 2 or n == len(todo):
@@ -3320,8 +3417,20 @@ class ScreensaverManager:
         self._count_cache()
         return all_ok
 
-    def _make_copy(self, src: str, key: str, size: int, box: tuple[int, int]) -> str | None:
-        """Copy small photos as they are; shrink bigger ones to fit the box. Returns the copy's file name."""
+    @staticmethod
+    def _copy_key(sig: str, bucket: int) -> str:
+        return hashlib.sha1(f"{sig}|b{bucket}".encode()).hexdigest()
+
+    @staticmethod
+    def _fits_smaller(ent: dict, bucket: int) -> bool:
+        """The photo was copied as it is for a smaller size: it needs no bigger copy."""
+        if ent.get("asis"):
+            return bucket > PHOTO_BUCKET_DEFAULT
+        return any(m.get("asis") and int(b) < bucket for b, m in (ent.get("more") or {}).items())
+
+    def _make_copy(self, src: str, key: str, size: int, box: tuple[int, int]) -> tuple[str | None, bool]:
+        """Copy small photos as they are; shrink bigger ones to fit the box (shape kept, never cropped).
+        Returns (the copy's file name, copied as it is)."""
         ext = os.path.splitext(src)[1].lower()
         tmp = os.path.join(self.cache_dir, f"{key}.{uuid.uuid4().hex}.tmp")   # unique, then moved into place
         try:
@@ -3331,32 +3440,34 @@ class ScreensaverManager:
                 w, h = im.size
                 turned = im.getexif().get(0x0112, 1) in (5, 6, 7, 8)        # EXIF says rotate 90 degrees
                 sw, sh = (h, w) if turned else (w, h)                        # size as it will be shown
-                if sw <= box[0] and sh <= box[1]:
+                if sw <= box[0] and sh <= box[1] and ext in (".jpg", ".jpeg", ".png", ".webp", ".gif"):
                     shutil.copyfile(src, tmp)                                # already small enough
-                    name = key + ext
+                    name, asis = key + ext, True
                 else:
-                    scale = min(box[0] / sw, box[1] / sh)
+                    scale = min(box[0] / sw, box[1] / sh, 1)
                     tw, th = max(1, int(sw * scale)), max(1, int(sh * scale))
                     if im.format == "JPEG":
                         im.draft("RGB", (th, tw) if turned else (tw, th))   # decode big JPEGs at reduced size
+                    icc = im.info.get("icc_profile")
                     im = ImageOps.exif_transpose(im)
                     im.thumbnail(box, Image.Resampling.LANCZOS)
                     if im.mode != "RGB":
                         im = im.convert("RGB")
-                    im.save(tmp, "JPEG", quality=85, optimize=True)
-                    name = key + ".jpg"
+                    # 0.9.17: high quality, full colour detail, the photo's own colour profile
+                    im.save(tmp, "JPEG", quality=92, subsampling=0, optimize=True, **({"icc_profile": icc} if icc else {}))
+                    name, asis = key + ".jpg", False
             os.replace(tmp, os.path.join(self.cache_dir, name))
-            return name
+            return name, asis
         except Exception as err:  # noqa: BLE001 - a bad photo must never stop the rescan
             _LOGGER.debug("Could not copy %s: %s", src, err)
             if size <= PHOTO_ORIGINAL_MAX_BYTES:              # small originals are still fine to show as they are
                 try:
                     shutil.copyfile(src, tmp)
                     os.replace(tmp, os.path.join(self.cache_dir, key + ext))
-                    return key + ext
+                    return key + ext, True
                 except OSError:
                     pass
-            return None
+            return None, False
         finally:
             if os.path.exists(tmp):
                 self._remove(os.path.basename(tmp))
@@ -3380,6 +3491,7 @@ class ScreensaverManager:
     def _collect_garbage(self) -> None:
         """Delete copies no photo points to any more (deleted photos, old sizes, folders no longer used)."""
         used = {e["file"] for f in self.index.values() for e in f.values()} | {
+            m["file"] for f in self.index.values() for e in f.values() for m in (e.get("more") or {}).values()} | {
             v["file"] for v in self.logos.values()}
         for name in os.listdir(self.cache_dir):
             if name.startswith("thumb_") and name[6:-4] in {os.path.splitext(u)[0] for u in used}:
@@ -3397,6 +3509,18 @@ class ScreensaverManager:
                 except OSError:
                     pass
         self.cache_bytes, self.cache_files = total, files
+
+    def _move_old_cache(self, old: str) -> None:
+        """0.9.17: the cache moves from <media>/.screensaver_cache to /config/.cache (not in backups)."""
+        try:
+            os.makedirs(os.path.dirname(self.cache_dir), exist_ok=True)
+            if not os.path.exists(self.cache_dir):
+                shutil.move(old, self.cache_dir)
+            else:
+                shutil.rmtree(old, ignore_errors=True)
+        except OSError as err:
+            _LOGGER.warning("Could not move the old photo cache: %s", err)
+            shutil.rmtree(old, ignore_errors=True)
 
     def _load_index(self) -> None:
         try:
@@ -3539,3 +3663,88 @@ def _shrink_logo(src: str, dest: str) -> None:
 
 class DataUnavailable(Exception):
     """Calendar or weather couldn't be read right now; the tablets keep showing what they have."""
+
+
+def heic_ok() -> bool:
+    """HEIC (iPhone photos) can be read: pillow-heif is installed (it isn't a requirement of the integration)."""
+    try:
+        from pillow_heif import register_heif_opener  # noqa: PLC0415
+    except ImportError:
+        return False
+    register_heif_opener()
+    return True
+
+
+def strip_jpeg_metadata(data: bytes) -> bytes:
+    """A JPEG without its hidden data (EXIF incl. GPS, XMP, comments), losslessly: the picture isn't touched and the
+    colour profile (ICC, APP2) and Adobe colour info (APP14) stay. Unknown layouts come back unchanged."""
+    if data[:2] != b"\xff\xd8":
+        return data
+    out, i, n = bytearray(b"\xff\xd8"), 2, len(data)
+    while i + 4 <= n:
+        if data[i] != 0xFF:
+            return data
+        marker = data[i + 1]
+        if marker == 0xDA:                       # start of the picture data: the rest as it is
+            out += data[i:]
+            return bytes(out)
+        if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
+            out += data[i:i + 2]
+            i += 2
+            continue
+        seg_len = int.from_bytes(data[i + 2:i + 4], "big")
+        seg = data[i:i + 2 + seg_len]
+        drop = marker == 0xE1 or marker == 0xFE or (0xE3 <= marker <= 0xED) or marker == 0xEF
+        if not drop:
+            out += seg
+        i += 2 + seg_len
+    return data
+
+
+def make_master(blob: bytes, ext: str, folder_path: str, stem: str, limit: int, keep_original: bool) -> str:
+    """Executor: save an uploaded photo as its master (see async_add_photo). limit = longest side (0 = no limit).
+    Returns the file name it got (a taken name gets " (2)")."""
+    from PIL import Image, ImageOps            # noqa: PLC0415
+    if ext in (".heic", ".heif"):
+        heic_ok()
+    try:
+        with Image.open(io.BytesIO(blob)) as im:
+            im.load()
+            fmt, w, h = im.format, *im.size
+            orient = im.getexif().get(0x0112, 1)
+            icc = im.info.get("icc_profile")
+            fits = not limit or max(w, h) <= limit
+            os.makedirs(folder_path, exist_ok=True)
+            final, n = f"{stem}.jpg", 2
+            while os.path.exists(os.path.join(folder_path, final)):
+                final = f"{stem} ({n}).jpg"
+                n += 1
+            dest = os.path.join(folder_path, final)
+            if fmt == "JPEG" and fits and orient in (1, None):
+                data = strip_jpeg_metadata(blob)                 # kept byte for byte: no quality change at all
+                with open(dest + ".tmp", "wb") as f:
+                    f.write(data)
+            else:
+                im = ImageOps.exif_transpose(im)
+                if im.mode not in ("RGB", "L"):
+                    im = im.convert("RGBA")
+                    bg = Image.new("RGB", im.size, (0, 0, 0))
+                    bg.paste(im, mask=im.getchannel("A"))
+                    im = bg
+                if limit and max(im.size) > limit:
+                    im.thumbnail((limit, limit), Image.Resampling.LANCZOS)   # shape kept, never cropped
+                im.convert("RGB").save(dest + ".tmp", "JPEG", quality=95, subsampling=0, optimize=True,
+                                       **({"icc_profile": icc} if icc else {}))
+            os.replace(dest + ".tmp", dest)
+    except Exception as err:  # noqa: BLE001 - unreadable, or too many pixels to open safely
+        raise ValueError("That file isn't a photo that can be read.") from err
+    if keep_original:                                             # Keep the originals: hidden, next to the masters
+        odir = os.path.join(folder_path, ORIGINALS_FOLDER)
+        os.makedirs(odir, exist_ok=True)
+        oname, n = f"{stem}{ext}", 2
+        while os.path.exists(os.path.join(odir, oname)):
+            oname = f"{stem} ({n}){ext}"
+            n += 1
+        with open(os.path.join(odir, oname), "wb") as f:
+            f.write(blob)
+    return final

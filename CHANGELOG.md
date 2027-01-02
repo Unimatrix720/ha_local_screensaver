@@ -2,6 +2,19 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.9.17
+- **Fixed: the Schedules tab drew one step full-screen over everything** (broken since 0.9.16; a Browse style clashed with the step list).
+- **A photo copy for each screen's size.** Each photo is kept ready at the sizes your screens use (1920, 2560 or 3840 px on the long side), so tablets get sharp photos without downloading 4K files. Photos are never cropped or stretched; ones that already fit are used as they are. Screens bigger than 4K get the photo itself.
+- **Photo size per device** (Devices › a device): Default, Match the screen, or Original (the photo file itself). **All devices › Photo size** sets the default.
+- **Uploads are kept as a master** at the Upload size (Management › Photos: **4K**, 8K or Full size). A JPEG that already fits is kept exactly as it came (no quality loss), with location and camera data taken out. Bigger photos are shrunk once at high quality, keeping their colour profile. iPhone HEIC photos work when Home Assistant can read them. **Keep the originals** saves the untouched file in a hidden .originals folder.
+- **Management › Photos:** Rescan now (with progress), Rebuild copies, nightly rescan on/off and time, photo count per folder, the size of the copies, and storage (uploaded photos and free disk, with a warning near Home Assistant Cloud's 5 GB backup limit). The old 1080p / 1440p / 4K buttons are gone.
+- **The copies moved out of backups** (to /config/.cache, which Home Assistant backups leave out). They're remade when needed, so a backup with Media holds your photos once.
+- **Screensaver ⋯ menu:** Refresh its screens, and Next photo.
+- **Give it its own folder** (Screen › Photos): makes Screensavers/<name> in the photo library and picks it. Those folders don't show up in the library's own rotation.
+- **Catalog › Photos › Upload a folder:** every photo in a folder (and its folders) at once.
+- **Screen › Photos warns when its folder is gone** (moved, renamed or the NAS is away).
+- **A Repairs notice says the old Screensaver dashboard goes away in 0.10.** Everything on it is in the Studio.
+
 ## 0.9.16
 - **Screensavers › ▦ Browse:** every screensaver as a picture, next to the picker (like Templates). Each tile shows what its tablets show: a photo from its own folder where the photo goes (landscape or portrait, with the blurred fill), the clock, and the cards in their places and card look with sample content (three calendar events, 72° Sunny, and its own message). Message board screensavers show the board in their template's look with their own message. Under each: 📷 Photos · folder or 💬 Message board · template, the tablet count, and Default / open now / editing tags. Search, and All / Photos / Message board / On tablets. Tiles are drawn, not live pages, and load as you scroll, so 50 screensavers stay quick.
 - **Random photos go through every photo before any repeats.** Each tablet remembers its place in the shuffled round (per folder) across screensaver starts and page refreshes, so short screensaver sessions no longer keep showing the same few photos. New photos join the rest of the round, deleted ones drop out, and a new round never starts with the photo that just showed (with photo sync too).

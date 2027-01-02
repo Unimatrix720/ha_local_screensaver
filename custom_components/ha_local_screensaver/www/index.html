@@ -337,7 +337,7 @@
 
 <script>
 "use strict";
-const PAGE_VERSION = "0.9.16";   // keep in step with the integration's VERSION
+const PAGE_VERSION = "0.9.17";   // keep in step with the integration's VERSION
 const P = new URLSearchParams(location.search);
 const SCREEN = (P.get("screensaver") || P.get("tablet") || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
 const DEMO = P.get("demo") === "1";
@@ -1755,7 +1755,7 @@ const Catalog = {
     const locked = this.canDel && users.length && !this.allowUse;
     this.toolbar(`<select id="catfolder">${d.folders.concat(d.folders.includes(d.folder) ? [] : [d.folder]).map(f =>
         `<option ${f === d.folder ? "selected" : ""}>${esc(f)}</option>`).join("")}</select>
-      <span>${d.photos.length} photo${d.photos.length === 1 ? "" : "s"}</span>${this.canUp ? `<button id="catup">Upload photos</button>` : ""}
+      <span>${d.photos.length} photo${d.photos.length === 1 ? "" : "s"}</span>${this.canUp ? `<button id="catup">Upload photos</button><button id="catupd" title="Every photo in a folder (and its folders), into ${esc(d.folder)}">Upload a folder</button>` : ""}
       ${this.canDel && users.length ? `<span class="grow"></span><label><input type="checkbox" id="catallow" ${this.allowUse ? "checked" : ""}>
         Allow deleting photos from folders a screensaver uses</label>` : ""}`);
     const list = this.el.querySelector("#catlist");
@@ -1770,6 +1770,7 @@ const Catalog = {
     list.querySelectorAll("[data-view]").forEach(el => el.onclick = () => this.viewOpen(pvl, +el.dataset.view));
     this.el.querySelector("#catfolder").onchange = async e => { this.folder = e.target.value; this.allowUse = false; await this.load(); this.render(); };
     const up = this.el.querySelector("#catup"); if (up) up.onclick = () => this.upload("photo", true);
+    const upd = this.el.querySelector("#catupd"); if (upd) upd.onclick = () => this.upload("photo", true, true);   // 0.9.17
     const allow = this.el.querySelector("#catallow");
     if (allow) allow.onchange = e => { this.allowUse = e.target.checked; this.render(); };
     this.selectBar("photo", "photos");
@@ -1854,11 +1855,14 @@ const Catalog = {
     if (!r.ok) { this.say(d.error || "Couldn't use that."); return; }
     await this.load(); this.render(); this.say(`Using it as the ${kind}. Press Save on the dashboard to keep it.`);
   },
-  upload(kind, many) {
+  upload(kind, many, folder) {
     const input = document.createElement("input"); input.type = "file"; input.multiple = many;
-    input.accept = kind === "photo" ? ".jpg,.jpeg,.png,.webp" : ".png,.svg,.jpg,.jpeg,.webp,.gif,.zip";
+    if (folder) input.webkitdirectory = true;            // 0.9.17: a whole folder, its photos put flat into this one
+    input.accept = kind === "photo" ? ".jpg,.jpeg,.png,.webp,.heic,.heif" : ".png,.svg,.jpg,.jpeg,.webp,.gif,.zip";
     input.onchange = async () => {
-      const files = [...input.files]; let ok = 0, last = "", extraN = 0;
+      const files = [...input.files].filter(f => !folder || (/\.(jpe?g|png|webp|heic|heif)$/i.test(f.name) && !f.name.startsWith(".")));
+      if (folder && !files.length) { this.say("No photos in that folder (JPG, PNG, WebP or HEIC)."); return; }
+      let ok = 0, last = "", extraN = 0;
       for (const [i, f] of files.entries()) {
         this.say(files.length > 1 ? `Uploading ${i + 1} of ${files.length}: ${f.name}…` : `Uploading ${f.name}…`);
         const extra = { kind, name: f.name, pick: "0" }; if (kind === "photo") extra.folder = this.data.folder;

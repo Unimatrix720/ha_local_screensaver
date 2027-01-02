@@ -106,6 +106,21 @@ async def api(mgr, can: set, cmd: str, msg: dict) -> dict:
         mgr.hass.config_entries.async_update_entry(mgr.entry, options=opts)
         return {"key": DEFAULT_KEY, "note": f"Deleted {name}." + (
             f" {len(moved)} device{'s' if len(moved) != 1 else ''} now show the Default." if moved else "")}
+    if cmd == "ss_bump":                             # 0.9.17: ⋯ › Refresh its screens / Next photo
+        _need(can, "screensavers.save")
+        key, what = _key(mgr, msg.get("key")), data.get("what")
+        if what not in ("reload", "next"):
+            raise ValueError("Unknown action.")
+        mgr.bump(key, what)
+        name = mgr.screen_label(key)
+        return {"key": key, "note": f"Refreshing the screens showing {name}." if what == "reload" else
+                f"Next photo on the screens showing {name}."}
+    if cmd == "ss_own_folder":                       # 0.9.17: <library>/Screensavers/<name>
+        _need(can, "screensavers.save")
+        key = _key(mgr, msg.get("key"))
+        folder = await mgr.async_own_folder(key)
+        return {"key": key, "folder": folder, "folders": list(mgr.folders)[:200],
+                "note": f"Made the folder {folder}. Upload photos to it with the buttons below."}
     if cmd == "ss_export":
         _need(can, "screensavers.save")
         out = await mgr.async_export_screensaver(_key(mgr, msg.get("key")))

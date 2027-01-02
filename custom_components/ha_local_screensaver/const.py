@@ -1,7 +1,7 @@
 """Constants for HA Local Screensaver."""
 
 DOMAIN = "ha_local_screensaver"
-VERSION = "0.9.16"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
+VERSION = "0.9.17"            # keep in step with manifest.json and PAGE_VERSION in www/index.html
 
 PLATFORMS = ["select", "switch", "number", "sensor", "binary_sensor", "button", "text", "time", "datetime", "light",
              "image"]
@@ -266,7 +266,16 @@ SETTING_NAMES = {
 OFFLINE_DEFAULT = 30          # minutes without a check-in before the offline repair (0 = never)
 
 # Install-wide settings on the Default device (no following, no reset)
-INSTALL_SETTINGS = {"nightly_rescan": True, "nightly_rescan_time": "03:00", "trash_keep_days": 30}
+INSTALL_SETTINGS = {"nightly_rescan": True, "nightly_rescan_time": "03:00", "trash_keep_days": 30,
+                    # 0.9.17: photo copies per screen, and uploads kept as 4K masters
+                    "photo_mode": "match", "upload_size": "4K", "keep_originals": False}
+# 0.9.17: each screen gets a copy in one of these sizes (long side), made ahead; bigger screens get the photo itself
+PHOTO_BUCKETS = (1280, 1920, 2560, 3840)
+PHOTO_BUCKET_DEFAULT = 1920          # a screen whose size isn't known yet (and the Studio's preview)
+UPLOAD_SIZES = {"4K": 3840, "8K": 7680, "Full size": 0}
+OWN_FOLDERS = "Screensavers"        # screensavers' own photo folders: <library>/Screensavers/<name>
+ORIGINALS_FOLDER = ".originals"      # Keep the originals: next to the masters, hidden (never a photo in the rotation)
+CLOUD_BACKUP_LIMIT = 5 * 1024 ** 3   # Home Assistant Cloud backups: warn as the photos near this
 
 PHOTO_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp")
 PHOTO_ORIGINAL_MAX_BYTES = 5 * 1024 * 1024   # if a photo can't be resized, copy the original only below this size
@@ -338,5 +347,5 @@ PAIR_FAIL_PAUSE = 300          # seconds it pauses
 CALENDAR_ADD_PICK = "Pick to add"
 CALENDAR_REMOVE_PICK = "Pick to remove"
 NEW_START = ["Start fresh", "Copy"]   # New screensaver start: follows the Default, or a copy of the one being edited
-PHOTO_UPLOAD_MAX = 40 * 1024 * 1024    # one photo from Add photos (before it's shrunk)
-PHOTO_UPLOAD_TYPES = (".jpg", ".jpeg", ".png", ".webp")
+PHOTO_UPLOAD_MAX = 80 * 1024 * 1024    # one photo from Add photos (before it's shrunk)
+PHOTO_UPLOAD_TYPES = (".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif")   # HEIC: when pillow-heif is available

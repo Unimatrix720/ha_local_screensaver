@@ -39,6 +39,8 @@ from .const import (
     OPT_PHOTO_SIZE,
     OPT_SCREENSAVERS,
     PHOTO_SIZES,
+    UPLOAD_SIZES,
+    CLOUD_BACKUP_LIMIT,
 )
 
 SECTIONS = ("users", "general", "calendars", "photos", "alarm", "access", "weather", "logins", "dashboard", "backup",
@@ -101,9 +103,9 @@ async def listing(mgr, can: set, browse: str | None = None) -> dict:
         here = browse if browse is not None else lib
         exists = bool(root) and await hass.async_add_executor_job(os.path.isdir, os.path.join(root or "", here))
         here = here if exists else ""
-        out["photos"] = {"size": mgr.photo_size, "sizes": list(PHOTO_SIZES), "library": lib, "browse": here,
+        out["photos"] = {"library": lib, "browse": here,
                          "subfolders": await hass.async_add_executor_job(_subfolders, root, here) if root else [],
-                         "folders": list(mgr.folders)[:200]}
+                         "folders": list(mgr.folders)[:200], **await photo_upkeep(mgr)}
     if lv["alarm"].get("view"):
         panel = mgr.alarm_panel
         icons = (o.get(OPT_ALARM_ICONS) or {}).get(panel, {})
@@ -164,11 +166,22 @@ async def api(mgr, can: set, cmd: str, msg: dict) -> dict:
             pool = [c for c in mgr.calendars if c != cal] + ([cal] if on else [])
             _opts(mgr, **{OPT_CALENDARS: pool})
         elif sec == "photos":
-            if f == "size":
-                if v not in PHOTO_SIZES:
-                    raise ValueError("Pick 1080p, 1440p or 4K.")
-                _opts(mgr, **{OPT_PHOTO_SIZE: v})
-                note = f"Photo size is {v}. The copies are being remade (the originals are never touched)."
+            if f == "nightly":                              # 0.9.17: photo upkeep
+                mgr.set_install("nightly_rescan", bool(v))
+            elif f == "nightly_time":
+                if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(v or "")):
+                    raise ValueError("Pick a time like 03:00.")
+                mgr.set_install("nightly_rescan_time", str(v))
+            elif f == "upload_size":
+                if v not in UPLOAD_SIZES:
+                    raise ValueError("Pick 4K, 8K or Full size.")
+                mgr.set_install("upload_size", v)
+                note = f"New uploads are kept at {v}" + (" (as they are)." if v == "Full size" else ".") + \
+                    " Photos already uploaded stay as they are."
+            elif f == "keep_originals":
+                mgr.set_install("keep_originals", bool(v))
+                note = ("Uploaded originals are kept too, in a hidden .originals folder next to the photos (not shown "
+                        "on screens). They take a lot more room.") if v else "Uploaded originals aren't kept."
             elif f == "library":
                 from .manager import clean_folder  # noqa: PLC0415
                 folder = clean_folder(str(v or ""))
@@ -273,6 +286,14 @@ async def api(mgr, can: set, cmd: str, msg: dict) -> dict:
             await mgr.hass.async_add_executor_job(os.makedirs, path)
             mgr.start_rescan()
             note = f"Made the folder {base}/{name}. Upload photos to it in the Catalog › Photos."
+        elif sec == "photos" and act == "rescan":           # 0.9.17: photo upkeep
+            _need(can, "photos.save")
+            mgr.start_rescan()
+            note = "Rescanning the photo folders. New photos show up as their copies are made."
+        elif sec == "photos" and act == "rebuild":
+            _need(can, "photos.save")
+            await mgr.async_rebuild_cache()
+            note = "Rebuilding the copies. Screens may show fewer photos until it's done (your photos aren't touched)."
         elif sec == "access" and act == "password_link":
             _need(can, "access.save")
             if not await accounts.async_user(mgr, "user"):
@@ -422,7 +443,9 @@ async def _backup_file(mgr, pick: dict) -> dict:
            "schedules": {s: mgr.schedules[s] for s in sids}}
     if pick.get("settings"):
         o = mgr.entry.options
-        out["settings"] = {"photo_size": mgr.photo_size, "edit_starters": bool(o.get(OPT_EDIT_STARTERS, True)),
+        out["settings"] = {"photo_size": mgr.photo_size, "upload_size": mgr.install.get("upload_size", "4K"),
+                           "keep_originals": bool(mgr.install.get("keep_originals")),
+                           "photo_mode": mgr.install.get("photo_mode", "match"), "edit_starters": bool(o.get(OPT_EDIT_STARTERS, True)),
                            "trash_days": int(mgr.install.get("trash_keep_days", 30)),
                            "weather": mgr.get(DEFAULT_KEY, "weather_entity") or "",
                            "dash": {k: bool(mgr.dash.get(k)) for k in DASH_SHOWN}}
@@ -508,6 +531,13 @@ async def _backup_import(mgr, can: set, data: dict, do: bool) -> dict:
             changes[OPT_EDIT_STARTERS] = bool(st.get("edit_starters", True))
         if "photos.save" in can and st.get("photo_size") in PHOTO_SIZES:
             changes[OPT_PHOTO_SIZE] = st["photo_size"]
+        if "photos.save" in can:                              # 0.9.17
+            if st.get("upload_size") in UPLOAD_SIZES:
+                mgr.install["upload_size"] = st["upload_size"]
+            if "keep_originals" in st:
+                mgr.install["keep_originals"] = bool(st["keep_originals"])
+        if "devices.setup" in can and st.get("photo_mode") in ("match", "original"):
+            mgr.install["photo_mode"] = st["photo_mode"]
         if "weather.save" in can and st.get("weather") and st["weather"] in mgr.weather_choices():
             mgr.set(DEFAULT_KEY, "weather_entity", st["weather"])
         if "dashboard.save" in can:
@@ -522,3 +552,45 @@ async def _backup_import(mgr, can: set, data: dict, do: bool) -> dict:
         _opts(mgr, **{OPT_SCREENSAVERS: {**mgr.screensavers, **new_screens}})
         reload_needed = True
     return {"note": "Imported. " + " · ".join(notes) if notes else "Nothing was imported.", "reload": reload_needed}
+
+
+
+# ---------------- 0.9.17: photo upkeep (Management › Photos) ----------------
+def _folder_bytes(paths: list[str]) -> int:
+    total = 0
+    for p in paths:
+        try:
+            total += os.path.getsize(p)
+        except OSError:
+            pass
+    return total
+
+
+async def photo_upkeep(mgr) -> dict:
+    """Rescan, nightly rescan, copies, photo counts, upload settings and the storage line."""
+    import shutil  # noqa: PLC0415
+    from .manager import heic_ok  # noqa: PLC0415
+    hass, root, lib = mgr.hass, mgr._media_root(), mgr.photo_library
+    counts = sorted(({"folder": f, "photos": len(v)} for f, v in mgr.index.items()), key=lambda x: x["folder"].lower())
+    mine = [f for f in mgr.index if f == lib or f.startswith(lib + "/")] if lib else []
+    paths = [os.path.join(root or "", f, rel) for f in mine for rel in mgr.index[f]]
+    photos_bytes = await hass.async_add_executor_job(_folder_bytes, paths) if root else 0
+    try:
+        free = (await hass.async_add_executor_job(shutil.disk_usage, root or mgr.cache_dir)).free
+    except OSError:
+        free = None
+    r = mgr.rescan
+    return {
+        "rescan": {"state": r.get("state", "Idle"), "done": r.get("done", 0), "total": r.get("total", 0),
+                   "last": r["last"].isoformat() if r.get("last") else None},
+        "nightly": bool(mgr.install.get("nightly_rescan", True)),
+        "nightly_time": str(mgr.install.get("nightly_rescan_time", "03:00"))[:5],
+        "upload_size": mgr.install.get("upload_size", "4K"), "upload_sizes": list(UPLOAD_SIZES),
+        "keep_originals": bool(mgr.install.get("keep_originals")), "heic": heic_ok(),
+        "copies": {"bytes": mgr.cache_bytes, "files": mgr.cache_files,
+                   "sizes": sorted(mgr.buckets_in_use())},
+        "counts": counts[:200],
+        # in a backup with Media: the library's photos (the copies aren't backed up: they're remade)
+        "storage": {"photos": photos_bytes, "free": free, "cloud_limit": CLOUD_BACKUP_LIMIT,
+                    "near_limit": photos_bytes > CLOUD_BACKUP_LIMIT * 0.8},
+    }

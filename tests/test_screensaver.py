@@ -19,6 +19,8 @@ def media(tmp_path, hass):
     Image.new("RGB", (300, 200), (10, 100, 50)).save(root / "Wallpapers" / "sub" / "small.png")
     (root / "Wallpapers" / "notes.txt").write_text("x")
     hass.config.media_dirs = {"local": str(root)}
+    (tmp_path / "config").mkdir()
+    hass.config.config_dir = str(tmp_path / "config")     # 0.9.17: the copies live in <config>/.cache, one per test
     return root
 
 async def _classic(hass, entry):
@@ -115,7 +117,7 @@ async def test_photo_cache_rescan(hass, media, hass_client_no_auth):
     import io, time as _t
     entry = await _setup(hass, {"calendars": [], "screensavers": {"hall": "Hall"}})
     mgr = entry.runtime_data
-    cache = media / ".screensaver_cache"
+    cache = __import__("pathlib").Path(hass.config.path(".cache", "ha_local_screensaver"))   # 0.9.17: not in backups
     assert mgr.cache_dir == str(cache)
     await hass.services.async_call("text", "set_value", {"entity_id": "text.ha_screensaver_default_photo_folder_path", "value": "Wallpapers"}, blocking=True)
     await _rescanned(hass, entry)
@@ -127,7 +129,7 @@ async def test_photo_cache_rescan(hass, media, hass_client_no_auth):
         return r.status, (await r.read() if r.status == 200 else b"")
     assert (await (await photos()).json())["photos"] == ["big.jpg", "sub/small.png"]
     st, data = await served("big.jpg")
-    assert st == 200 and Image.open(io.BytesIO(data)).size == (2880, 2160)      # 4000x3000 into the 4K box (default)
+    assert st == 200 and Image.open(io.BytesIO(data)).size == (1920, 1440)      # 4000x3000: the default copy (1920 long side)
     st, data = await served("sub/small.png")
     assert st == 200 and data == (media / "Wallpapers/sub/small.png").read_bytes()  # small: copied as is
     assert hass.states.get("sensor.ha_screensaver_screensaver_hall_photo_count").state == "2"
@@ -147,7 +149,7 @@ async def test_photo_cache_rescan(hass, media, hass_client_no_auth):
     await _rescanned(hass, entry)
     assert (await (await photos()).json())["photos"] == ["new.jpg", "sub/small.png"]
     st, data = await served("sub/small.png")
-    assert Image.open(io.BytesIO(data)).size == (3600, 2160)                 # the new, bigger file, resized
+    assert Image.open(io.BytesIO(data)).size == (1920, 1152)                 # the new, bigger file, resized
     assert not (cache / old_small).exists()                                    # old copy gone
     assert (await served("big.jpg"))[0] == 404                                 # deleted photo gone
     files = sorted(f.name for f in cache.iterdir() if f.name != "index.json" and not f.name.startswith("logo_"))
@@ -161,15 +163,17 @@ async def test_photo_cache_rescan(hass, media, hass_client_no_auth):
     assert (await served("new.jpg"))[0] == 200
     (media / "Wallpapers_away").rename(media / "Wallpapers")
 
-    # Configure -> Photo size 1080p: copies are rebuilt smaller, old ones removed
-    flow = await _classic(hass, entry)
-    assert "photos" in flow["menu_options"]
-    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "photos"})
-    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"photo_size": "1080p"})
+    # 0.9.17: a bigger screen checks in -> a copy its size is made (photos that fit the default get none)
+    mgr.note_screen("open:big", 1280, 800, 2)
     await hass.async_block_till_done()
     await _rescanned(hass, entry)
-    st, data = await served("sub/small.png")
-    assert Image.open(io.BytesIO(data)).size == (1800, 1080)
+    from PIL import Image as _I
+    assert _I.open(mgr.photo_path("Wallpapers", "sub/small.png", 2560)).size == (2560, 1536)
+    assert mgr.photo_path("Wallpapers", "new.jpg", 2560) == mgr.photo_path("Wallpapers", "new.jpg")   # small: one copy
+    assert len([f for f in cache.iterdir() if f.name != "index.json" and not f.name.startswith("logo_")]) == 3
+    mgr.screen_sizes.pop("open:big")                                             # no screen that size any more
+    await hass.services.async_call("button", "press", {"entity_id": "button.ha_screensaver_default_photo_rescan"}, blocking=True)
+    await _rescanned(hass, entry)
     assert len([f for f in cache.iterdir() if f.name != "index.json" and not f.name.startswith("logo_")]) == 2
 
     # Rebuild photo cache: everything deleted and made again; originals untouched
@@ -595,7 +599,7 @@ async def test_add_rooms_from_calendars(hass, media):
 
 async def test_weather_picked_and_repair(hass, media):
     issues = lambda: {i.issue_id: i.translation_key for i in ir.async_get(hass).issues.values() if i.domain == DOMAIN
-                      and i.issue_id != "dashboard_failed"}   # (no dashboards loaded in tests)
+                      and i.issue_id not in ("dashboard_failed", "dashboard_retiring")}   # (no dashboards loaded in tests)
     entry = await _setup(hass, {"calendars": [], "screensavers": {"lobby": "Lobby"}})
     mgr = entry.runtime_data
     await mgr.async_check_weather()
@@ -997,7 +1001,8 @@ async def test_nightly_rescan(hass, media):
     await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     assert entry.runtime_data.install == {"nightly_rescan": False, "nightly_rescan_time": "02:15",
-                                          "trash_keep_days": 30}   # kept
+                                          "trash_keep_days": 30, "photo_mode": "match", "upload_size": "4K",
+                                          "keep_originals": False}   # kept
 
 
 # ---------------------------------------------------------------- 0.4.3 ----------------------------------------------------------------
@@ -1329,7 +1334,7 @@ async def test_diagnostics_have_no_secrets(hass, media, hass_client_no_auth):
     text = str(diag)
     rec = entry.runtime_data.tablets["lobby_door"]
     assert rec["hash"] not in text and rec["cookie"] not in text
-    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.9.16"
+    assert diag["tablets"]["lobby_door"]["address"] == "127.0.0.1" and diag["version"] == "0.9.17"
 
 
 # ---------------------------------------------------------------- 0.4.6 ----------------------------------------------------------------
@@ -2351,7 +2356,7 @@ async def test_058_create_flow_and_add_photos(hass, media, hass_client_no_auth):
     assert mgr.ed_key == "patio" and mgr.get("patio", "card_side") == "Left"
     assert hass.states.get(f"sensor.{E}_status").attributes["created"] == "Patio"
     assert hass.states.get(f"select.{E}_screensaver").state == "Patio"
-    # Add photos: into Patio's folder, shrunk to 1080p, JPEG
+    # Add photos: into Patio's folder, as a master (0.9.17: shrunk to the Upload size, 4K), JPEG
     await _call(hass, "text", "set_value", f"text.{E}_photo_folder_path", value="Wallpapers")
     big = io.BytesIO()
     Image.new("RGB", (4000, 3000), (10, 200, 30)).save(big, "PNG")
@@ -2360,7 +2365,7 @@ async def test_058_create_flow_and_add_photos(hass, media, hass_client_no_auth):
     d = await r.json()
     assert r.status == 200 and d["saved"] == "Beach.jpg" and d["folder"] == "Wallpapers"
     with Image.open(media / "Wallpapers" / "Beach.jpg") as im:
-        assert im.size == (1440, 1080) and im.format == "JPEG"
+        assert im.size == (3840, 2880) and im.format == "JPEG"
     assert not (media / "Wallpapers" / "Beach.png").exists()
     await _rescanned(hass, entry)
     assert "Beach.jpg" in mgr.index.get("Wallpapers", {})

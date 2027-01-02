@@ -28,7 +28,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import async_get_platforms
 from homeassistant.util import dt as dt_util
 
-from .const import (DEFAULT_KEY, DOMAIN, EDITOR_KEY, LIVE_FIELDS, LOGO_HEADER, LOOK_FIELDS, NO_TEMPLATE, TABLET_PREFIX,
+from .const import (OWN_FOLDERS, DEFAULT_KEY, DOMAIN, EDITOR_KEY, LIVE_FIELDS, LOGO_HEADER, LOOK_FIELDS, NO_TEMPLATE, TABLET_PREFIX,
                     TEMPLATES_KEY, VERSION)
 from .studio_ctx import STUDIO
 
@@ -301,6 +301,11 @@ class Studio:
             msections = self._msections(ents, s, own, tpl)
             self._from = None
             layout = self._layout(ents)
+            pf = mgr.get(EDITOR_KEY, "photo_folder") or ""
+            # 0.9.17: the picked folder is gone (moved, renamed, NAS away): say so in Screen › Photos
+            folder_missing = pf if pf and mgr.get(EDITOR_KEY, "background") == PHOTOS and pf not in mgr.folders \
+                and not mgr.index.get(pf) else None
+            own_folder = pf.split("/")[-2:-1] == [OWN_FOLDERS]
             follow = {"footer_file": mgr.get(EDITOR_KEY, "footer_file_follow"),
                       "footer_color": mgr.get(EDITOR_KEY, "footer_color_follow"),
                       "partner": mgr.footer_partner(mgr.look(EDITOR_KEY).get("header_file"))}
@@ -311,7 +316,8 @@ class Studio:
                 "unsaved": s.unsaved() - len(same) - (1 if "message_template_base" in s.edits else 0), "note": s.note or None, "sections": sections, "layout": layout,
                 "msections": msections,
                 "template": tpl, "look": look, "follow": follow, "fonts": _fonts(),
-                "showing": bool(self.showing(s.key) is s), "sizes": self.sizes(s.key), "version": VERSION}
+                "showing": bool(self.showing(s.key) is s), "sizes": self.sizes(s.key), "version": VERSION,
+                "folder_missing": folder_missing, "own_folder": own_folder}
 
     def _sections(self, ents: dict, s: Session, own: set, tpl: dict | None) -> list[dict]:
         mgr = self.mgr

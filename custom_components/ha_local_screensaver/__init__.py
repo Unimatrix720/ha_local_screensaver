@@ -340,10 +340,12 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     root = media.get("local") or next(iter(media.values()), None)
     if root:
         dirs.append(os.path.join(root, CACHE_FOLDER))
+    dirs.append(hass.config.path(".cache", "ha_local_screensaver"))     # 0.9.17: where the copies live now
 
     def wipe() -> None:
         for d in dirs:
-            if os.path.basename(d.rstrip(os.sep)) in (CACHE_FOLDER, "ha_local_screensaver_cache") and os.path.isdir(d):
+            if os.path.basename(d.rstrip(os.sep)) in (CACHE_FOLDER, "ha_local_screensaver", "ha_local_screensaver_cache") \
+                    and os.path.isdir(d):
                 shutil.rmtree(d, ignore_errors=True)
     await hass.async_add_executor_job(wipe)
     reg = ir.async_get(hass)

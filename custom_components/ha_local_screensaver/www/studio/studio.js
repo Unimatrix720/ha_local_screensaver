@@ -17,6 +17,7 @@ const PAGE_IDS = [["clock", "clock"], ["weather", "weather"], ["agenda", "calend
 // 0.9.5 Templates tab: the parts of the board (CSS selectors in the frame) and the setting each opens
 const TPL_IDS = [["#bhdr", "header"], ["#bmsg .bt", "title"], ["#bmsg .bs", "content"], ["#bftr", "footer"],
   ["#agenda", "card"], ["#ctl", "card"]];
+const PSZ = { match: "Match each screen", original: "Original" };   // 0.9.17 photo copies
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 class ScreensaverStudio extends HTMLElement {
@@ -329,7 +330,7 @@ class ScreensaverStudio extends HTMLElement {
         <button id="show">Show<span class="wtxt"> on a screen</span></button><button id="discard">Discard</button><button id="saveas">Save as<span class="wtxt"> new</span>…</button><button id="save" class="primary">Save</button>
         <span class="more"><button id="tmore" aria-label="More">⋯</button><span id="tmenu" hidden><button id="treset">Reset to original</button><button id="trename">Rename…</button><button id="texp">Export</button><button id="texpall">Export all</button><button id="tdelete" class="danger">Delete…</button></span></span></span>`
         : `<span class="pickrow2">${this.pkBtn("pick", st.name, "Screensaver")}<button id="sbrowse" title="Browse screensavers">▦<span class="wtxt"> Browse</span></button>${this.can("screensavers.new") ? `<button id="snew" title="New screensaver">+<span class="wtxt"> New</span></button>` : ""}
-          <span class="more"><button id="smore" aria-label="More">⋯</button><span id="smenu" class="menu" hidden><button id="sren">Rename…</button><button id="sexp">Export</button><button id="sdel" class="danger">Delete…</button></span></span></span>
+          <span class="more"><button id="smore" aria-label="More">⋯</button><span id="smenu" class="menu" hidden><button id="sbump">Refresh its screens</button><button id="snext">Next photo</button><button id="sren">Rename…</button><button id="sexp">Export</button><button id="sdel" class="danger">Delete…</button></span></span></span>
         <span class="grow"></span><span class="acts"><span id="unsaved"></span>
         <button id="show">Show<span class="wtxt"> on a screen</span></button><button id="discard">Discard</button><button id="save" class="primary">Save</button></span>`}
 </div>
@@ -531,7 +532,7 @@ class ScreensaverStudio extends HTMLElement {
     const url = t.photo ? `/api/ha_local_screensaver/catalog_file?` + new URLSearchParams({ editor: this.st.token, kind: "photo", name: t.photo, folder: t.folder }) : "";
     const solid = t.background === "solid";
     const corner = (on, side, body) => on && side ? `<div class="scn ${side === "left" ? "l" : "r"}">${body}</div>` : "";
-    el.innerHTML = `<div class="stp" style="${solid ? `background:${this.bgOf(t.board)}` : ""}">
+    el.innerHTML = `<div class="stile" style="${solid ? `background:${this.bgOf(t.board)}` : ""}">
       ${url && !solid ? `<div class="sbg" style="background-image:url('${esc(url)}')"></div>` : ""}
       <div class="sz" style="${zone}">${url && !solid ? `<img alt="" src="${esc(url)}">` : solid ? "" : `<div class="snp">No photos yet</div>`}
         ${t.show_clock && (overPhoto || none) ? clk("sclk over") : ""}</div>
@@ -575,6 +576,9 @@ class ScreensaverStudio extends HTMLElement {
     const menu = this.$("#smenu"), hide = () => { menu.hidden = true; };
     mm.onclick = () => { menu.hidden = !menu.hidden; };
     this.$("#sexp").onclick = () => { hide(); this.exportCmd({ cmd: "ss_export", key: this.st.key }); };
+    const bump = async what => { hide(); try { const r = await this.dws({ cmd: "ss_bump", key: this.st.key, data: { what } }); this.say(r.note); } catch (e) { this.say(e.message || String(e)); } };
+    this.$("#sbump").onclick = () => bump("reload");      // 0.9.17
+    this.$("#snext").onclick = () => bump("next");
     this.$("#sren").onclick = async () => {
       hide(); const name = prompt("New name for the screensaver:", this.st.name); if (!name || name === this.st.name) return;
       try { const r = await this.dws({ cmd: "ss_rename", key: this.st.key, data: { name } }); this.say(r.note); await this.refreshList(); await this.call({ cmd: "state" }); }
@@ -919,9 +923,12 @@ class ScreensaverStudio extends HTMLElement {
       r.innerHTML = `<h2>All devices</h2><h3>Device upkeep</h3>${tg("a_restart", "Refresh after HA restart", A.restart)}${tg("a_non", "Include non-Fully devices", A.non_fully)}
         <h3>New devices</h3>${tg("a_ck", "Check-in alerts", A.new_checkin)}<label class="f2">Alert after (minutes)<input type="number" id="a_min" min="5" step="5" value="${A.new_minutes}"></label>
         ${tg("a_rf", "Page refresh", A.new_refresh)}<label class="f2">Refresh every (hours of screensaver)<input type="number" id="a_hr" min="1" value="${A.new_hours}"></label>
-        <div class="f2">Schedule${this.pkBtn("a_sch", (D.schedules.find(x => x.id === A.new_schedule) || { name: "None" }).name, "Schedule for new devices")}</div>`;
+        <div class="f2">Schedule${this.pkBtn("a_sch", (D.schedules.find(x => x.id === A.new_schedule) || { name: "None" }).name, "Schedule for new devices")}</div>
+        <h3>Photos</h3><div class="f2">Photo size${this.pkBtn("a_psz", PSZ[A.photo_mode] || "Match each screen", "Photo size for every device")}</div>
+        <p class="small">The default for every device (each can pick its own). Match each screen: a copy made for the screen's size, sharp and quick. Original: the photo file itself (bigger downloads, slower on tablets).</p>`;
       const on = (id, f) => { const e = r.querySelector("#" + id); e.onchange = () => this.dsetv(f, e.type === "checkbox" ? e.checked : e.value, "all"); };
       on("a_restart", "restart"); on("a_non", "non_fully"); on("a_ck", "new_checkin"); on("a_min", "new_minutes"); on("a_rf", "new_refresh"); on("a_hr", "new_hours");
+      r.querySelector("#a_psz").onclick = () => this.pick({ title: "Photo size for every device", cur: A.photo_mode, items: [{ id: "match", name: "Match each screen", detail: "recommended" }, { id: "original", name: "Original", detail: "the photo file itself" }], onPick: v => this.dsetv("photo_mode", v, "all") });
       r.querySelector("#a_sch").onclick = () => this.pick({ title: "Schedule for new devices", cur: A.new_schedule, items: D.schedules.map(x => ({ id: x.id, name: x.name })), onPick: v => this.dsetv("new_schedule", v, "all") });
       return;
     }
@@ -937,6 +944,7 @@ class ScreensaverStudio extends HTMLElement {
       ${sched}
       ${S ? `${tg("d_ck", "Check-in alerts", d.checkin.on)}<label class="f2">Alert after (minutes)<input type="number" id="d_min" min="5" step="5" value="${d.checkin.minutes}"></label>
         ${tg("d_rf", "Page refresh", d.refresh.on)}<label class="f2">Refresh every (hours of screensaver)<input type="number" id="d_hr" min="1" value="${d.refresh.hours}"></label>
+        <div class="f2">Photo size <small>gets ${esc(d.photo_copy)}</small>${this.pkBtn("d_psz", d.photo_size === "default" ? `Default (${PSZ[D.all ? D.all.photo_mode : "match"]})` : PSZ[d.photo_size], "Photo size")}</div>
         <label class="f2">Screen size <small>${d.size.w ? `reported ${d.size.w}×${d.size.h} @ ${d.size.dpr}×` : ""}</small><input id="d_size" placeholder="As reported (or type 1920x1200)" value="${d.size.override ? d.size.override.join("x") : ""}"></label>`
         : `<p class="small">Last check-in ${esc(d.last_seen)}</p>`}
       <div class="btns">${D.can.save ? `<button id="d_refresh">⟳ Refresh now</button><button id="d_ident">◎ Identify</button>` : ""}${D.can.delete ? `<button id="d_unpair" class="danger">Unpair…</button>` : ""}</div>
@@ -956,6 +964,7 @@ class ScreensaverStudio extends HTMLElement {
     bind("d_name", "name"); bind("d_uf", "uses_fully"); bind("d_ck", "checkin");
     if ($("d_scr")) $("d_scr").onclick = () => this.pick({ title: `Screensaver for ${d.name}`, cur: d.screensaver, items: D.screensavers.map(x => ({ id: x.key, name: x.name })), onPick: v => this.dsetv("screensaver", v) });
     if ($("d_sch")) $("d_sch").onclick = () => this.pick({ title: `Schedule for ${d.name}`, cur: d.schedule.id, items: [...D.schedules.map(x => ({ id: x.id, name: x.name })), { id: "None", name: "None", detail: "hands off" }], onPick: v => this.dsetv("schedule", v) });
+    if ($("d_psz")) $("d_psz").onclick = () => this.pick({ title: `Photo size for ${d.name}`, cur: d.photo_size, items: [{ id: "default", name: "Default", detail: "as All devices" }, { id: "match", name: "Match the screen", detail: "a copy its size" }, { id: "original", name: "Original", detail: "the photo file itself" }], onPick: v => this.dsetv("photo_size", v) });
     bind("d_min", "checkin_minutes"); bind("d_rf", "refresh"); bind("d_hr", "refresh_hours"); bind("d_size", "size"); bind("d_pin", "fully_pin");
     bind("d_fss", "fully_screensaver"); bind("d_ftm", "fully_timer"); bind("d_fmo", "fully_motion"); bind("d_fki", "fully_kiosk");
     const act = (id, v, ask) => { const e = $(id); if (e) e.onclick = () => { if (ask && !confirm(ask)) return; this.dcall({ cmd: "d_act", key: d.id, value: v }); }; };
@@ -1320,7 +1329,7 @@ class ScreensaverStudio extends HTMLElement {
   mact(sec, value, data) { return this.mcall({ cmd: "m_act", key: sec, value, data: data || {} }); }
   renderManage() {
     const p = this.$("#mgmtpane"), G = this.mg; if (!p || !G) return;
-    const L = { users: ["Users", "who can do what, logins"], general: ["General", "install name, templates, Trash"], calendars: ["Calendars", "which ones, online, rooms"], photos: ["Photos", "size, library, folders"],
+    const L = { users: ["Users", "who can do what, logins"], general: ["General", "install name, templates, Trash"], calendars: ["Calendars", "which ones, online, rooms"], photos: ["Photos", "upkeep, uploads, library"],
       alarm: ["Alarm", "panel and icons"], access: ["Access & Pairing", "open or pairing, codes"], weather: ["Weather", "for every screensaver"],
       logins: ["Logins & Kiosk Mode", "Screensaver User and Manager"], dashboard: ["Dashboard", "what the old dashboard shows"],
       backup: ["Backup", "export and import"], activity: ["Activity", "who changed what"], about: ["About", "version and diagnostics"] };
@@ -1350,8 +1359,24 @@ class ScreensaverStudio extends HTMLElement {
           <div class="rooms">${D.all.map(c => `<label class="pkd"><input type="checkbox" data-room="${esc(c.id)}"><span class="dn">${esc(c.name)}</span></label>`).join("")}</div><button id="m_rooms" class="wide">Add rooms</button>` : ""}`;
     } else if (sec === "photos") {
       const D = G.photos;
-      h += `<h3>Photo size</h3><div class="seg">${D.sizes.map(s => `<button data-psz="${s}" class="${s === D.size ? "on" : ""}" ${dis}>${s}</button>`).join("")}</div>
-        <p class="small">The screensavers show copies made at this size; changing it remakes them (the originals are never touched).</p>
+      const gb = n => n == null ? "?" : n >= 1024 ** 3 ? (n / 1024 ** 3).toFixed(1) + " GB" : Math.max(1, Math.round(n / 1024 ** 2)) + " MB";
+      const R = D.rescan, busy = R.state !== "Idle", S = D.storage;
+      h += `<h3>Photo upkeep</h3>
+        <div class="info">${busy ? `<b>${esc(R.state)}</b>${R.total ? ` · ${R.done} of ${R.total}` : ""}` : `Last rescan: ${R.last ? esc(new Date(R.last).toLocaleString()) : "not yet"}`}
+          <div class="btns"><button id="m_rs" ${busy ? "disabled" : dis}>Rescan now</button><button id="m_rb" ${busy ? "disabled" : dis}>Rebuild copies…</button></div></div>
+        ${tg("m_nr", "Rescan every night", D.nightly)}
+        <label class="f2">Nightly rescan time<input type="time" id="m_nt" value="${esc(D.nightly_time)}" ${D.nightly ? dis : "disabled"}></label>
+        <p class="small">A rescan finds photos added or removed outside the Studio (a NAS folder, a file share). Photos uploaded here show up on their own.</p>
+        <h3>Uploads</h3>
+        <div class="f2">Upload size${this.pkBtn("m_us", D.upload_size, "Upload size", ro)}</div>
+        <p class="small">Uploaded photos are kept at this size, shape untouched (never cropped). ${D.upload_size === "Full size" ? "Full size keeps them as big as they came." : `Bigger ones are shrunk to ${esc(D.upload_size)} once, at high quality.`} Location and camera data are taken out.${D.heic ? " iPhone HEIC photos are turned into JPEG." : ""}</p>
+        ${tg("m_ko", "Keep the originals too (hidden .originals folder, not shown on screens)", D.keep_originals)}
+        <h3>Copies for the screens</h3>
+        <div class="info">${D.copies.files} cop${D.copies.files === 1 ? "y" : "ies"} · ${gb(D.copies.bytes)} · sizes ${D.copies.sizes.map(x => x + " px").join(", ")}</div>
+        <p class="small">Each screen gets a copy made for its size (set per device in Devices). The copies aren't in Home Assistant backups: they're made again.</p>
+        <h3>Storage</h3>
+        <div class="info">Uploaded photos (library): <b>${gb(S.photos)}</b> · free on disk: <b>${gb(S.free)}</b>${S.near_limit ? `<br><span class="warn">Close to Home Assistant Cloud's ${gb(S.cloud_limit)} backup limit when Media is in the backup.</span>` : ""}</div>
+        ${D.counts.length ? `<details><summary>Photos per folder (${D.counts.length})</summary>${D.counts.map(c => `<div class="sdl"><span class="dn">${esc(c.folder)}</span><small>${c.photos}</small></div>`).join("")}</details>` : ""}
         <h3>Photo library</h3><p class="small">The folder whose folders the screensavers' Photo folder list offers. Now: <b>/media/${esc(D.library)}</b></p>
         ${ro ? "" : `<div class="info">/media/${esc(D.browse)}
           <div class="btns">${D.browse ? `<button id="m_up">↑ Up</button>` : ""}${D.browse && D.browse !== D.library ? `<button class="primary" id="m_use">Use this folder</button>` : ""}</div>
@@ -1386,7 +1411,7 @@ class ScreensaverStudio extends HTMLElement {
         <details open><summary>Screensavers (${D.screensavers.length})</summary>${D.screensavers.map(x => ck("screensavers", x)).join("")}</details>
         <details><summary>Templates (${D.templates.length})</summary>${D.templates.map(x => ck("templates", x)).join("")}</details>
         <details><summary>Schedules (${D.schedules.length})</summary>${D.schedules.map(x => ck("schedules", x)).join("")}</details>
-        <label class="pkd"><input type="checkbox" id="m_bset" checked><span class="dn">Management settings</span><small>photo size, weather, Trash, dashboard</small></label>
+        <label class="pkd"><input type="checkbox" id="m_bset" checked><span class="dn">Management settings</span><small>upload size, weather, Trash, dashboard</small></label>
         <button class="primary wide" id="m_bexp">Export</button>` : ""}
         ${C.new ? `<h3>Import</h3><p class="small">Open a backup file, untick what you don't want, then Import. Nothing here is replaced: names that are taken get “(2)”.</p>
         <button class="wide" id="m_bopen">Open a backup file…</button><div id="m_bpeek"></div>` : ""}`;
@@ -1413,7 +1438,14 @@ class ScreensaverStudio extends HTMLElement {
     } else if (sec === "calendars") {
       m.querySelectorAll("[data-cal]").forEach(c => c.onchange = () => this.mset("calendars", "use", null, { id: c.dataset.cal, on: c.checked }));
     } else if (sec === "photos") {
-      m.querySelectorAll("[data-psz]").forEach(b => b.onclick = () => { if (b.dataset.psz !== G.photos.size && confirm(`Remake every photo copy at ${b.dataset.psz}? This can take a while on a big library.`)) this.mset("photos", "size", b.dataset.psz); });
+      const D = G.photos;
+      $("m_rs").onclick = () => this.mact("photos", "rescan");
+      $("m_rb").onclick = () => { if (confirm("Delete every copy and make them again? Your photos aren't touched, but screens may show fewer photos until it's done.")) this.mact("photos", "rebuild"); };
+      $("m_nr").onchange = () => this.mset("photos", "nightly", $("m_nr").checked);
+      $("m_nt").onchange = () => this.mset("photos", "nightly_time", $("m_nt").value);
+      $("m_ko").onchange = () => this.mset("photos", "keep_originals", $("m_ko").checked);
+      $("m_us").onclick = () => this.pick({ title: "Upload size", cur: D.upload_size, items: D.upload_sizes.map(x => ({ id: x, name: x,
+        detail: x === "4K" ? "3840 px long side (recommended)" : x === "8K" ? "7680 px long side" : "as big as they come" })), onPick: v => this.mset("photos", "upload_size", v) });
       const go = async f => { this.mbrowse = f; this.mg = await this.dws({ cmd: "m_list", value: f }); this.renderManage(); };
       m.querySelectorAll("[data-open]").forEach(b => b.onclick = () => go([G.photos.browse, b.dataset.open].filter(Boolean).join("/")));
       if ($("m_up")) $("m_up").onclick = () => go(G.photos.browse.split("/").slice(0, -1).join("/"));
@@ -1432,6 +1464,16 @@ class ScreensaverStudio extends HTMLElement {
     }
     if (sec === "calendars" || sec === "photos") this.wireManageNew(m, sec, $);
     this.wireManage2(m, sec, $, G, C);
+    this.mPoll(sec);
+  }
+  /* 0.9.17: while a rescan runs, Management › Photos shows its progress */
+  mPoll(sec) {
+    clearTimeout(this._mpoll);
+    if (sec !== "photos" || !this.mg.photos || this.mg.photos.rescan.state === "Idle") return;
+    this._mpoll = setTimeout(async () => {
+      if (this.msec !== "photos" || !this.$("#mgmtpane") || !this.$("#mgmtpane").offsetParent) return;
+      try { this.mg = await this.dws({ cmd: "m_list", value: this.mbrowse }); this.renderManage(); } catch (e) {}
+    }, 2000);
   }
   /* 0.9.14 Users in Management, laid out like every other tab: picker bar, the grid, the login on the right */
   async renderManageUsers(m) {
@@ -1808,6 +1850,10 @@ class ScreensaverStudio extends HTMLElement {
     this.$$("#right details").forEach(d => d.ontoggle = () => { if (d.open) { this.openPart = d.dataset.p; this.openParts.add(d.dataset.p); } else this.openParts.delete(d.dataset.p); });
     const mo = this.$("#modify"); if (mo) mo.onclick = () => this.modifyDialog();
     const el = this.$("#editlook"); if (el) el.onclick = () => this.setMview(true);
+    const of = this.$("#ownfolder"); if (of) of.onclick = async () => {      // 0.9.17
+      try { const r = await this.dws({ cmd: "ss_own_folder", key: st.key }); await this.call({ cmd: "set", field: "photo_folder", value: r.folder }); this.say(r.note + " Save to keep it."); }
+      catch (e) { this.say(e.message || String(e)); }
+    };
     const bt = this.$("#backtpl"); if (bt) bt.onclick = () => { if (confirm(`Go back to the template ${st.look.base.name}? ${st.name}'s own look changes go (on Save).`)) this.call({ cmd: "back_to_template" }); };
     this.$$("#right [data-goto]").forEach(a => a.onclick = () => this.select(a.dataset.goto, null, a.dataset.part));
     this.wireFields();
@@ -1832,6 +1878,10 @@ class ScreensaverStudio extends HTMLElement {
         `<p class="small">Opens the Message view: the message board full size. Click its header, title, content, footer or background to change them, like on the Templates tab.</p>` +
         (p.shown ? "" : `<p class="dim">${esc(p.why || "")}</p>`);
       p = { ...p, shown: true };                          // always here: the way into the Message view
+    }
+    if (p.id === "photos" && p.shown) {                  // 0.9.17: a folder that's gone; its own folder
+      if (st.folder_missing) rows = `<div class="pwarn">The folder <b>${esc(st.folder_missing)}</b> isn't there any more (moved, renamed, or the NAS is away). Its screens keep the photos they had. Pick another folder, or give it its own.</div>` + rows;
+      if (st.can_edit && !st.is_default && !st.own_folder) rows += `<div class="btns"><button class="mini2" id="ownfolder">📁 Give it its own folder</button></div><p class="small">Makes Screensavers/${esc(st.name)} in the photo library and picks it (on Save). Its photos then don't show on other screensavers.</p>`;
     }
     const body = p.shown ? `${tplNote}${rows}${extra}${save}` : `<p class="dim">${esc(p.why || "")}</p>`;
     if (!p.title) return `<div class="part0">${body}</div>`;
@@ -2169,6 +2219,7 @@ h4 { font-size: 12px; color: var(--tx2); font-weight: 500; margin: 14px 0 6px; }
 #sizes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; margin-bottom: 12px; }   /* 0.9.10: clear of the frame */
 .chip { border-radius: 16px; padding: 4px 12px; font-size: 13px; } .chip small { color: var(--tx2); } .chip.on small { color: #e3f2fd; }
 .lbl { font-size: 12px; color: var(--tx2); } .sep { width: 10px; } .custom input { width: 80px; padding: 4px 6px; } .custom select { padding: 3px; }
+#smenu button { white-space: nowrap; }
 #device { position: relative; border-radius: 14px; box-shadow: 0 0 0 10px #000, 0 0 0 12px #2b2b2b; overflow: hidden; flex: none; background: #000; }
 #frame, #overlay { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; }
 #overlay { cursor: pointer; }
@@ -2185,6 +2236,7 @@ h4 { font-size: 12px; color: var(--tx2); font-weight: 500; margin: 14px 0 6px; }
 .intro h2, .ihead h2 { font-size: 18px; font-weight: 500; margin: 4px 0; } .intro p { font-size: 14px; color: var(--tx2); }
 .ihead { display: flex; align-items: center; gap: 8px; } .ihead .x { margin-left: auto; padding: 3px 9px; }
 .small { font-size: 12px; color: var(--tx2); }
+.warn { color: #f0b429; } .pwarn { border: 1px solid #f0b42966; background: #2a220d; color: #f5d27a; border-radius: 10px; padding: 8px 10px; font-size: 13px; margin: 6px 0; }
 details { border-top: 1px solid var(--line); padding: 6px 0; } summary { cursor: pointer; font-weight: 500; padding: 6px 0; }
 .f { margin: 10px 0; } .f.inline { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .fl { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 13px; color: var(--tx2); } .f.inline .fl { margin: 0; }
@@ -2451,7 +2503,7 @@ button.b.tpl { background: transparent; border: 1px solid #5c3b66; color: #ce93d
 .pk:has(.sst) { width: min(1400px, 96vw); } .pkg.sst { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
 .st { position: relative; aspect-ratio: 16 / 10; container-type: inline-size; overflow: hidden; background: #000; flex: none; }
 .stl { position: absolute; inset: 0; display: grid; place-items: center; color: #666; font-size: 12px; background: #151515; }
-.stp, .stb { position: absolute; inset: 0; overflow: hidden; color: #fff; font-family: Roboto, "Segoe UI", system-ui, sans-serif; }
+.stile, .stb {   /* 0.9.17: was .stp, which is also the Schedules step button */  position: absolute; inset: 0; overflow: hidden; color: #fff; font-family: Roboto, "Segoe UI", system-ui, sans-serif; }
 .sbg { position: absolute; inset: -6%; background-size: cover; background-position: center; filter: blur(10px) brightness(.45) saturate(1.2); }
 .sz { position: absolute; top: 1.9cqw; bottom: 1.9cqw; } .sz img { position: absolute; opacity: 0; filter: drop-shadow(0 .5cqw 1.5cqw rgba(0,0,0,.55)); }
 .snp { position: absolute; inset: 0; display: grid; place-items: center; color: #777; font-size: 3cqw; }

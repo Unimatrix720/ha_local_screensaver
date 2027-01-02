@@ -53,11 +53,11 @@ async def test_0913_management_sections(hass, media):
     await hass.async_block_till_done()
     mgr = entry.runtime_data
     assert mgr.entry.options["alarm_icons"] == {"alarm_control_panel.house": {"armed_home": "shield_home"}}
-    # photos: size, a new folder, the library
-    await api(hass, A, cmd="m_set", key="photos", field="size", value="4K")
+    # photos: upload size (0.9.17: the old Photo size buttons are gone), a new folder, the library
+    await api(hass, A, cmd="m_set", key="photos", field="upload_size", value="8K")
     await hass.async_block_till_done()
     mgr = entry.runtime_data
-    assert mgr.photo_size == "4K"
+    assert mgr.install["upload_size"] == "8K"
     r = await api(hass, A, cmd="m_act", key="photos", value="folder", data={"name": "Lobby photos", "in": "Screensaver"})
     assert (media / "Screensaver" / "Lobby photos").is_dir()
     r = await api(hass, A, cmd="m_list", value="Screensaver")

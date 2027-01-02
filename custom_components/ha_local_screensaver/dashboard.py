@@ -20,6 +20,7 @@ from .const import DASH_FILE, DASH_TITLE, DASH_URL, DOMAIN, MANAGE_KEY
 
 _LOGGER = logging.getLogger(__name__)
 ISSUE = "dashboard_failed"
+RETIRING = "dashboard_retiring"            # 0.9.17: the old dashboard goes away in 0.10 (the Studio replaces it)
 YAML_LINK = "/api/ha_local_screensaver/dashboard.yaml"
 
 
@@ -35,6 +36,11 @@ def async_apply(hass: HomeAssistant, mgr) -> None:
 
 
 def _apply(hass: HomeAssistant, mgr) -> None:
+    if mgr.dash.get("sidebar"):
+        ir.async_create_issue(hass, DOMAIN, RETIRING, is_fixable=False, severity=ir.IssueSeverity.WARNING,
+                              translation_key=RETIRING, translation_placeholders={"studio": "/screensaver-studio"})
+    else:
+        ir.async_delete_issue(hass, DOMAIN, RETIRING)
     if not mgr.dash.get("sidebar"):
         async_remove(hass)
         mgr.dash_state = {"state": "Off", "error": ""}

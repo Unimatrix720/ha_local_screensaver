@@ -15,7 +15,7 @@ Tap any picture for the full size. See the [template gallery](#gallery-starter-t
 ## What it does
 
 - Photos from any folder in `/media`, including a NAS share added through **Settings → System → Storage → Add network storage** (choose *Media*).
-- Photos are copied into a hidden `.screensaver_cache` folder in `/media`, shrunk to the size you pick (1080p, 1440p or 4K). The devices are only ever served those copies, so the screensaver keeps working if the NAS is offline.
+- Photos are copied into a cache (`/config/.cache/ha_local_screensaver`, left out of Home Assistant backups), one copy per screen size in use (0.9.17). The devices are only ever served those copies (or, set per device, the photo itself), so the screensaver keeps working if the NAS is offline.
 - The photo folders are only read at HA startup, by the **Nightly rescan** (3:00 AM by default) and when you press **Photo rescan**, so the NAS isn't touched in between.
 - A **Photo library** keeps the folder list short: each screensaver's Photo folder list only shows that folder and its subfolders, not every folder on the NAS.
 - Clock, weather and agenda cards. Each one can be shown or hidden. The weather card can show the current weather, the forecast, or both.
@@ -287,6 +287,7 @@ An admin-only page in Home Assistant's sidebar (**Screensaver Studio**, `/screen
 - **Users, Logins & Kiosk Mode, Dashboard, Backup, Activity, About in Management** (0.9.14); Configure opens to the Studio, with the old menus under Classic settings.
 - **Sample messages in the Studio** (0.9.15): a Samples switch and ▶ Play in the Message view to test message rotation, in the preview or on a screen.
 - **Browse screensavers** (0.9.16): every screensaver as a picture, to find and open one; Random shows every photo before repeating.
+- **Photo upkeep** (0.9.17): copies per screen size, upload masters (4K / 8K / Full size), per-device photo size, own folders, folder upload, storage line.
 - **Message view** (0.9.8): a Screen / Message switch above the preview; the message board full size, edited like a template (click its parts), with What it says, Shows as and the template it comes from.
 - **Default message templates** (0.9.8): the templates that ship with the integration can be changed unless Configure › Message templates › Edit default message templates is off; Reset to original puts back the shipped look.
 - **Phones and tablets** (0.9.6): under ~600 px wide the preview is on top and settings slide up from the bottom; 600–1100 px shows two columns; Save is in a bar at the bottom. On a touchscreen, Card layout is tap a card, then tap where it goes.
