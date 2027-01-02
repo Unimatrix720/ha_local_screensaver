@@ -2233,7 +2233,8 @@ class ScreensaverStudio extends HTMLElement {
         input = `<input id="${id}" list="${id}_l" value="${esc(f.value)}" ${dis} data-kind="search" placeholder="Type to search"><datalist id="${id}_l">${f.options.map(o => `<option value="${esc(o)}">`).join("")}</datalist>`;
       } else input = `<select id="${id}" ${dis}>${f.options.map(o => `<option ${o === f.value ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
     } else if (f.type === "number") {
-      input = `<div class="num"><input type="range" id="${id}" min="${f.min}" max="${f.max}" step="${f.step}" value="${f.value ?? f.min}" ${dis}><output>${f.value ?? ""}${f.unit ? " " + esc(f.unit) : ""}</output></div>`;
+      // 0.10.0b7: every slider has − and + (one step a tap), like the Schedules brightness
+      input = `<div class="num"><button class="pmb" data-nd="-1" ${dis} aria-label="Less">−</button><input type="range" id="${id}" min="${f.min}" max="${f.max}" step="${f.step}" value="${f.value ?? f.min}" ${dis}><button class="pmb" data-nd="1" ${dis} aria-label="More">+</button><output>${f.value ?? ""}${f.unit ? " " + esc(f.unit) : ""}</output></div>`;
     } else if (f.type === "switch") {
       input = `<label class="sw"><input type="checkbox" id="${id}" ${f.value ? "checked" : ""} ${dis}><span></span></label>`;
     } else if (f.type === "text") {
@@ -2260,7 +2261,15 @@ class ScreensaverStudio extends HTMLElement {
         el.onblur = () => { if (!el.value) el.value = el.dataset.was || ""; };
         el.onchange = () => { const opts = [...row.querySelectorAll("datalist option")].map(o => o.value); if (opts.includes(el.value)) send(row, f, el.value); else this.say("Pick one from the list."); };
       } else if (t === "select") el.onchange = () => send(row, f, el.value);
-      else if (t === "number") { const out = row.querySelector("output"); el.oninput = () => { out.textContent = el.value; }; el.onchange = () => send(row, f, +el.value); }
+      else if (t === "number") {
+        const out = row.querySelector("output"), unit = out.textContent.replace(/^[-\d.]+/, "");
+        el.oninput = () => { out.textContent = el.value + unit; }; el.onchange = () => send(row, f, +el.value);
+        row.querySelectorAll("[data-nd]").forEach(b => b.onclick = () => {          // 0.10.0b7: − / +
+          const st = +el.step || 1, v = Math.min(+el.max, Math.max(+el.min, +el.value + st * +b.dataset.nd));
+          const r = Math.round(v / st) * st, fix = (String(el.step).split(".")[1] || "").length;
+          el.value = fix ? r.toFixed(fix) : r; out.textContent = el.value + unit; send(row, f, +el.value);
+        });
+      }
       else if (t === "switch") el.onchange = () => send(row, f, el.checked);
       else if (t === "text") el.onchange = () => send(row, f, el.value);
       else if (t === "color") { el.onchange = () => send(row, f, el.value); const oo = row.querySelector("[data-onoff]"); if (oo) oo.onchange = () => send(row, f, oo.checked ? el.value : null); }
@@ -2528,7 +2537,7 @@ h4 { font-size: 12px; color: var(--tx2); font-weight: 500; margin: 14px 0 6px; }
 .menu { position: absolute; right: 0; top: 40px; z-index: 30; display: flex; flex-direction: column; gap: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 6px; min-width: 170px; }
 .menu[hidden] { display: none; } .menu button { text-align: left; white-space: nowrap; } .menu .danger { color: #ef9a9a; }
 .mewrap .menu { top: 46px; }
-.savebar { display: flex; align-items: center; gap: 8px; } .savebar .ok { color: var(--tx2); font-size: 13px; } .savebar .dot { color: #f0b429; font-size: 13px; }
+.savebar { flex-wrap: nowrap; display: flex; align-items: center; gap: 8px; } .savebar .ok { color: var(--tx2); font-size: 13px; } .savebar .dot { color: #f0b429; font-size: 13px; }
 #pklist { overflow-x: hidden; } .pkr.pmr { box-sizing: border-box; max-width: 100%; min-width: 0; } .pkr.pmr .pkn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 :host([layout=phone]) .ubar .savebar .ok, :host([layout=phone]) .ubar .savebar .dot { display: none; }
 :host([layout=phone]) .scope .hd b { min-width: 0; width: 100%; } :host([layout=phone]) .scope .lvs { flex-wrap: wrap; gap: 8px; }
@@ -2558,7 +2567,8 @@ details { border-top: 1px solid var(--line); padding: 6px 0; } summary { cursor:
 .b { font-size: 10px; border-radius: 4px; padding: 1px 5px; } .b.own { color: #ffb74d; border: 1px solid #6b4e1f; } .b.fol { color: #81c784; border: 1px solid #2e5a33; }
 .b.chg { background: #ffb74d; color: #222; } .b.tpl { color: #ce93d8; border: 1px solid #5c3b66; } .b.live { color: #90caf9; border: 1px solid #2f4a63; }
 .rs { padding: 0 6px; font-size: 13px; margin-left: auto; background: transparent; }
-.num { display: flex; align-items: center; gap: 8px; } .num input { flex: 1; } .num output { width: 52px; text-align: right; font-size: 13px; }
+.num { display: flex; align-items: center; gap: 8px; } .num input { flex: 1; min-width: 0; } .num output { width: 52px; text-align: right; font-size: 13px; }
+.num .pmb, .pm button { width: 40px; height: 36px; padding: 0; font-size: 18px; flex: none; }   /* 0.10.0b7: − / + on every slider */
 .col { display: flex; align-items: center; gap: 8px; } .col input[type=color] { width: 44px; height: 30px; padding: 2px; } .col input.off { opacity: .35; }
 .sw { position: relative; display: inline-block; width: 38px; height: 22px; } .sw input { opacity: 0; width: 0; height: 0; }
 .sw span { position: absolute; inset: 0; background: #555; border-radius: 11px; transition: .15s; }
@@ -2589,7 +2599,12 @@ button.b { cursor: pointer; border: 0; font: inherit; font-size: 10px; } .rs { f
 /* 0.9.6: phone (under 600 px) and two columns (600–1100 px); widths are the Studio's own, in CSS pixels */
 .pickrow2 { display: contents; } .acts { display: contents; }
 .cbar { align-self: stretch; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .cbar .grow { flex: 1; }
-:host([layout=phone]) .cbar, :host([layout=two]) .cbar { flex-wrap: nowrap; } :host([layout=phone]) .cbar .grow, :host([layout=two]) .cbar .grow { display: none; }
+/* 0.10.0b7: bars wrap instead of squeezing: buttons keep their size and never overlap; when they don't fit on one row,
+   the Save group drops to a second row on the right (a wide screen still has one row) */
+.cbar > button, .cbar > .more, .cbar > .acts > button, .cbar > .savebar > button, .ubar > button, .ubar > .more, .ubar .savebar button { flex: none; white-space: nowrap; }
+.cbar > .pkbtn, .ubar > .pkbtn { flex: 0 1 auto; min-width: 150px; }
+.cbar > .acts, .cbar > .savebar, .ubar > .savebar { margin-left: auto; flex: none; }
+:host([layout=phone]) .cbar .grow, :host([layout=two]) .cbar .grow { display: none; }
 :host([layout=phone]) #root, :host([layout=two]) #root { padding-bottom: calc(62px + env(safe-area-inset-bottom, 0px)); box-sizing: border-box; }
 :host([layout=phone]) header, :host([layout=two]) header { height: auto; padding: 6px 12px 10px; gap: 8px; }
 :host([layout=phone]) header .grow, :host([layout=two]) header .grow { display: none; }
@@ -2634,7 +2649,8 @@ button.b { cursor: pointer; border: 0; font: inherit; font-size: 10px; } .rs { f
 :host([short]) header { padding-top: 4px; padding-bottom: 6px; gap: 6px; }
 :host([short][layout=two]) header { flex-wrap: nowrap; }
 :host([short][layout=two]) nav { order: 0; width: auto; flex: 1 1 auto; min-width: 120px; }
-:host([short][layout=two]) .pickrow2 { order: 0; width: auto; flex: 0 1 260px; min-width: 140px; }
+:host([short][layout=two]) .pickrow2 { order: 0; width: auto; flex: 0 1 auto; min-width: 0; }
+.pickrow2 > button, .pickrow2 > .more { flex: none; } .pickrow2 > .pkbtn { flex: 0 1 auto; min-width: 130px; }   /* 0.10.0b7: nothing spills out */
 :host([short][layout=two]) .acts { position: static; display: flex; padding: 0; border: 0; background: none; gap: 6px; flex: none; }
 :host([short][layout=two]) .acts button { white-space: nowrap; padding: 6px 9px; } :host([short][layout=two]) .wtxt, :host([short][layout=two]) #unsaved { display: none; }
 :host([short][layout=two]) #root { padding-bottom: 0; } :host([short][layout=two]) #tmenu { top: 40px; bottom: auto; }
@@ -2667,18 +2683,25 @@ button.b { cursor: pointer; border: 0; font: inherit; font-size: 10px; } .rs { f
 /* 0.9.10 Devices / Users */
 #devpane, #userpane, #schedpane, #mgmtpane { flex: 1; min-height: 0; } #devpane[hidden], #userpane[hidden], #schedpane[hidden], #mgmtpane[hidden] { display: none; }
 .dv.mv { grid-template-columns: 300px minmax(0, 1fr); } .mm { padding: 22px 30px; overflow: auto; max-width: 760px; }
-.mm.wide { max-width: none; padding: 0; margin: 0; display: flex; flex-direction: column; } .ubar { padding: 12px 22px; border-bottom: 1px solid var(--line); }
+.mm.wide { max-width: none; padding: 0; margin: 0; display: flex; flex-direction: column; } .ubar { padding: 12px 22px; border-bottom: 1px solid var(--line); flex-wrap: wrap; row-gap: 8px; }
 .ucols { flex: 1; display: flex; min-height: 0; } .ucol { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; } .ugw { flex: 1; overflow: auto; padding: 16px 24px; background: #0b0b0b; min-width: 0; } .urw { width: 360px; border-left: 1px solid var(--line); padding: 18px 16px; overflow: auto; }
 .ugw h3, .urw h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--tx2); font-weight: 500; margin: 4px 0 10px; }
-:host([layout=phone]) .mm.wide .back { margin: 10px 14px 0; } :host([layout=phone]) .ubar { padding: 10px 12px; flex-wrap: wrap; } :host([layout=phone]) .ubar .grow { display: none; }
+:host([layout=phone]) .mm.wide .back { margin: 10px 14px 0; width: auto; box-sizing: border-box; } :host([layout=phone]) .ubar { padding: 10px 12px; flex-wrap: wrap; } :host([layout=phone]) .ubar .grow { display: none; }
 :host([layout=phone]) .ucols, :host([layout=two]) .ucols { flex-direction: column; } :host([layout=phone]) .urw, :host([layout=two]) .urw { width: auto; border-left: 0; border-top: 1px solid var(--line); }
 :host([layout=phone]) .ugw { padding: 10px 12px; } .mm h2 { font-weight: 400; font-size: 24px; margin: 0 0 8px; }
 .mm h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--tx2); font-weight: 500; margin: 20px 0 8px; } .mm .info { margin-top: 6px; } .mm .info .dvi { margin-top: 5px; }
 .rooms { max-height: 260px; overflow: auto; margin-bottom: 8px; } .lgn { margin-bottom: 8px; } .mm details { margin: 6px 0; } .mm summary { cursor: pointer; padding: 6px 0; color: var(--tx); } .ugg td { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--tx2); padding-top: 18px !important; border-top: 0 !important; }
 :host([layout=phone]) .mv:not([data-detail]) .mm { display: none; } :host([layout=phone]) .mv[data-detail] .dvl { display: none; }
 :host([layout=phone]) .mv .back { display: block; } :host([layout=phone]) .mm { padding: 12px 14px 30px; } :host([layout=phone]) #mgmtpane, :host([layout=two]) #mgmtpane { overflow: auto; }
-:host([layout=two]) .dv.mv { display: grid; grid-template-columns: 230px minmax(0, 1fr); height: 100%; }
-:host([layout=two]) .dv.mv > .dvl { overflow: auto; border-right: 1px solid var(--line); } :host([layout=two]) .mv .back { display: none; }
+/* 0.10.0b7: on a tablet-width screen (an unfolded Fold) Management works like on a phone: the list, then a section full
+   width with ‹ Management; Users and Permission groups scroll as one page (rows, then the right column's part) */
+:host([layout=two]) .dv.mv { display: block; height: auto; }
+:host([layout=two]) .mv:not([data-detail]) .mm { display: none; } :host([layout=two]) .mv[data-detail] .dvl { display: none; }
+:host([layout=two]) .mv .dvl { border-right: 0; overflow: visible; max-width: 640px; } :host([layout=two]) .mv .back { display: block; }
+:host([layout=two]) .mm.wide .back { margin: 10px 22px 0; width: auto; box-sizing: border-box; } :host([layout=two]) .mm, :host([layout=phone]) .mm { overflow-x: hidden; } :host([layout=two]) .mm:not(.wide) { max-width: none; }
+:host([layout=two]) .mm.wide, :host([layout=phone]) .mm.wide { display: block; }
+:host([layout=two]) .ucols, :host([layout=phone]) .ucols, :host([layout=two]) .ucol, :host([layout=phone]) .ucol { display: block; }
+:host([layout=two]) .ugw, :host([layout=phone]) .ugw, :host([layout=two]) .urw, :host([layout=phone]) .urw { overflow: visible; }
 :host([paneview]) .pickrow2, :host([paneview]) .acts, :host([paneview]) #lock { display: none !important; }
 :host([paneview]) #root { padding-bottom: 0 !important; }
 .dv { display: grid; grid-template-columns: 300px minmax(0, 1fr) 370px; height: 100%; min-height: 0; }

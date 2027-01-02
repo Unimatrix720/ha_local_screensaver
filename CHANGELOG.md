@@ -2,6 +2,11 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.10.0b7 (beta)
+- **Bars wrap instead of squeezing.** On a tablet-width screen (an unfolded Fold) the buttons in the Screensavers and Templates bars piled on top of each other, and on Templates spilled over the template's name. Buttons now keep their size: when they don't fit on one row, Show / Discard / Save drop to a second row on the right. A desktop still has one row.
+- **Management on a tablet-width screen** works like on a phone: the list, then a section full width with ‹ Management. Users and Permission groups scroll as one page (the rows, then name, members and Studio only), instead of squashing the rows into a thin strip.
+- **− and + on every slider**, like the Schedules brightness: Clock size, Message height, the photo and card settings and every other slider move one step per tap.
+
 ## 0.10.0b6 (beta)
 - **The Studio has its own settings.** Until now the Studio changed every setting through the old dashboard's editor entities in Home Assistant. It now has its own copies of those fields (the same options, limits and rules), made only for the Studio and never added to Home Assistant, reading and writing the settings directly. Nothing looks or works differently; this is what lets the next beta remove the old dashboard and its entities without touching the Studio.
 - The old Screensaver dashboard and its entities still work alongside for now.
