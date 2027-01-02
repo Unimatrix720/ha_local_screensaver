@@ -2,6 +2,9 @@
 
 Version numbers follow `MAJOR.MINOR.PATCH`. Each GitHub release is tagged `v<version>` (for example `v0.1.1`), and the same number is kept in `manifest.json`, `const.py` (`VERSION`) and `www/index.html` (`PAGE_VERSION`).
 
+## 0.9.18
+- **One preview size picker** in the same row as Screen | Message, on Screensavers and Templates: ‹ [Lobby Kiosk · 1920 × 1200 ▾] ›. The list groups Its devices (one entry per screen size, with how many tablets share it), Standard sizes, and Custom…. The arrows step through the sizes. It replaces the row of size buttons and "More sizes", so it stays tidy with any number of screen sizes. On phones the size shows under the row.
+
 ## 0.9.17
 - **Fixed: the Schedules tab drew one step full-screen over everything** (broken since 0.9.16; a Browse style clashed with the step list).
 - **A photo copy for each screen's size.** Each photo is kept ready at the sizes your screens use (1920, 2560 or 3840 px on the long side), so tablets get sharp photos without downloading 4K files. Photos are never cropped or stretched; ones that already fit are used as they are. Screens bigger than 4K get the photo itself.

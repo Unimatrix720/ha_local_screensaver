@@ -425,7 +425,8 @@ class ScreensaverStudio extends HTMLElement {
       ${(o.actions || []).length ? `<div class="pkf">${o.actions.map((a, i) => `<button data-act="${i}" class="wide">${esc(a.label)}</button>`).join("")}</div>` : ""}</div></div>`;
     const draw = () => {
       const n = q.trim().toLowerCase(), list = o.items.filter(x => !n || [x.name, x.detail].some(v => v && v.toLowerCase().includes(n)));
-      box.querySelector("#pklist").innerHTML = list.map(x => `<button class="pkr ${x.id === o.cur ? "on" : ""}" data-id="${esc(x.id)}">
+      let grp = null;                                  // 0.9.18: items can carry a group heading
+      box.querySelector("#pklist").innerHTML = list.map(x => `${x.group && x.group !== grp ? `<div class="pkgh">${esc(grp = x.group)}</div>` : ""}<button class="pkr ${x.id === o.cur ? "on" : ""}" data-id="${esc(x.id)}">
         <span class="pkn">${esc(x.name)}${x.lock ? " 🔒" : ""}</span>${x.detail ? `<small>${esc(x.detail)}</small>` : ""}${x.id === o.cur ? `<i class="pkc" aria-hidden="true">✓</i>` : ""}</button>`).join("")
         || `<p class="small" style="padding:10px 18px">Nothing matches.</p>`;
       box.querySelectorAll("[data-id]").forEach(b => b.onclick = () => { close(); if (b.dataset.id !== o.cur || o.always) o.onPick(b.dataset.id); });
@@ -1577,28 +1578,38 @@ class ScreensaverStudio extends HTMLElement {
     if (r) this.say(`Using ${e.data.file.replace(/\.[a-z0-9]+$/i, "")} as the ${e.data.kind} for ${this.st.name}. Save to keep it.`);
     const f = this.$("#catframe"); if (f && f.contentWindow) f.contentWindow.postMessage({ hals: "reload" }, location.origin);
   }
+  /* 0.9.18: one size picker with ‹ › in the Screen | Message row (was a row of size buttons + More sizes) */
+  sizeList() {
+    const L = [...this.devGroups().map(g => ({ ...g, group: "Its devices" })), ...PRESETS.map(p => ({ ...p, group: "Standard" }))];
+    return [...L, { id: "custom", label: "Custom…", group: "Custom", ...this.custom }];
+  }
   renderSizes() {
-    const st = this.st, box = this.$("#sizes");
-    const groups = this.devGroups(), devs = groups.length > 4 ? groups.slice(0, 3) : groups, more = groups.slice(devs.length);
-    const all = [...groups, ...PRESETS];
-    const chip = s => `<button class="chip ${this.size && this.size.id === s.id ? "on" : ""}" data-size="${esc(s.id)}" title="${esc(s.title || `${s.w} × ${s.h} px`)}">${esc(s.label)}${s.names && s.names.length === 1 && !s.set ? ` <small>${s.w}×${s.h}</small>` : ""}</button>`;
-    const moreOn = more.some(g => this.size && this.size.id === g.id);
+    const st = this.st, box = this.$("#sizes"), L = this.sizeList();
+    if (!this.size || !L.some(s => s.id === this.size.id)) this.size = { ...L[0] };
+    const cur = this.size, custom = cur.id === "custom";
+    const dim = s => `${s.w} × ${s.h}`;
     const sw = st.kind === "template" ? "" : `<span class="mvsw" role="group" aria-label="View"><button data-mv="0" class="${this.mview ? "" : "on"}" aria-pressed="${!this.mview}">Screen</button><button data-mv="1" class="${this.mview ? "on" : ""}" aria-pressed="${!!this.mview}">Message</button></span>`;
-    box.innerHTML = sw + (devs.length ? `<span class="lbl">Its devices</span>${devs.map(chip).join("")}${more.length ? `<button class="chip ${moreOn ? "on" : ""}" id="moresz">${moreOn ? esc(this.size.label) : `More sizes (${more.length})`} ▾</button>` : ""}<span class="sep"></span>` : "") +
-      PRESETS.map(chip).join("") +
-      `<button class="chip ${this.size && this.size.id === "custom" ? "on" : ""}" data-size="custom">Custom</button>` +
-      (this.size && this.size.id === "custom" ? `<span class="custom"><input id="cw" type="number" min="200" max="8000" value="${this.custom.w}" aria-label="Width"> × <input id="ch" type="number" min="200" max="8000" value="${this.custom.h}" aria-label="Height"> px
-        <label>scale <select id="cd">${[1, 1.5, 2, 2.625, 3].map(v => `<option ${v === this.custom.dpr ? "selected" : ""}>${v}</option>`).join("")}</select></label></span>` : "");
+    const name = custom ? "Custom" : cur.label.replace(/ · \d+ tablets$/, "");
+    const shared = !custom && / · \d+ tablets$/.test(cur.label);
+    box.innerHTML = sw + `<span class="szp"><button class="sza" id="szprev" aria-label="Previous size">‹</button>
+      <button class="szb" id="szpick" aria-haspopup="dialog" title="${esc(cur.title || dim(cur) + " px")}"><b>${esc(shared ? dim(cur) : name)}</b><small>· ${shared ? esc(cur.label.split(" · ")[1]) : dim(cur)}</small><i aria-hidden="true">▾</i></button>
+      <button class="sza" id="sznext" aria-label="Next size">›</button></span>` +
+      (custom ? `<span class="custom"><input id="cw" type="number" min="200" max="8000" value="${this.custom.w}" aria-label="Width"> × <input id="ch" type="number" min="200" max="8000" value="${this.custom.h}" aria-label="Height"> px
+        <label>scale <select id="cd">${[1, 1.5, 2, 2.625, 3].map(v => `<option ${v === this.custom.dpr ? "selected" : ""}>${v}</option>`).join("")}</select></label></span>` : "") +
+      `<span class="szcap">${esc(shared ? cur.label.split(" · ")[1] : dim(cur))}</span>`;   /* phone: the size under the row */
     box.querySelectorAll("[data-mv]").forEach(b => b.onclick = () => this.setMview(b.dataset.mv === "1"));
-    const mb = box.querySelector("#moresz");
-    if (mb) mb.onclick = () => this.pick({ title: "Screen sizes", cur: this.size && this.size.id, always: true,
-      items: more.map(g => ({ id: g.id, name: g.label, detail: g.title })), onPick: id => { this.size = { ...more.find(g => g.id === id) }; this.renderSizes(); this.fit(); } });
-    box.querySelectorAll("[data-size]").forEach(b => b.onclick = () => {
-      const id = b.dataset.size;
-      this.size = id === "custom" ? { id, label: "Custom", ...this.custom } : { id, ...all.find(s => s.id === id) };
-      this.renderSizes(); this.fit();
-    });
-    const upd = () => { this.custom = { w: +this.$("#cw").value || 1920, h: +this.$("#ch").value || 1080, dpr: +this.$("#cd").value || 1 }; this.size = { id: "custom", label: "Custom", ...this.custom }; this.fit(); };
+    const go = id => { const s = L.find(x => x.id === id); this.size = id === "custom" ? { ...s, label: "Custom", ...this.custom } : { ...s }; this.renderSizes(); this.fit(); };
+    const step = d => {                                  // the arrows skip Custom
+      const R = L.filter(x => x.id !== "custom"), i = R.findIndex(x => x.id === cur.id);
+      go(R[(i < 0 ? 0 : i + d + R.length) % R.length].id);
+    };
+    box.querySelector("#szprev").onclick = () => step(-1);
+    box.querySelector("#sznext").onclick = () => step(1);
+    box.querySelector("#szpick").onclick = () => this.pick({ title: "Preview size", cur: cur.id, always: true,
+      items: L.map(x => ({ id: x.id, name: x.id === "custom" ? "Custom…" : x.group === "Its devices" && / · \d+ tablets$/.test(x.label) ? dim(x) : x.label,
+        detail: x.id === "custom" ? "type a width and height" : x.group === "Its devices" ? (x.names.length > 1 ? `${x.names.length} tablets: ${x.names.join(", ")}` : `${dim(x)}${x.set ? " (set by hand)" : ""}`) : dim(x),
+        group: x.group })), onPick: go });
+    const upd = () => { this.custom = { w: +this.$("#cw").value || 1920, h: +this.$("#ch").value || 1080, dpr: +this.$("#cd").value || 1 }; this.size = { id: "custom", label: "Custom", ...this.custom }; this.renderSizes(); this.fit(); };
     ["#cw", "#ch", "#cd"].forEach(s => { const el = this.$(s); if (el) el.onchange = upd; });
   }
   /* ---------------- 0.9.8 Message view: the message board, edited like a template ---------------- */
@@ -2217,6 +2228,10 @@ h4 { font-size: 12px; color: var(--tx2); font-weight: 500; margin: 14px 0 6px; }
 .linkbtn.danger { color: #ef9a9a; }
 #stage { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 12px; padding: 12px; min-width: 0; background: #0b0b0b; position: relative; }
 #sizes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; margin-bottom: 12px; }   /* 0.9.10: clear of the frame */
+.szp { display: inline-flex; align-items: center; gap: 4px; min-width: 0; } .sza { padding: 3px 8px; font-size: 14px; line-height: 1; border-radius: 6px; }
+.szb { display: inline-flex; align-items: center; gap: 0; max-width: 340px; padding: 4px 10px; font-size: 13px; border-radius: 6px; white-space: nowrap; }
+.szb b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; } .szb small { color: var(--tx2); margin-left: 5px; } .szb i { font-style: normal; color: var(--tx2); margin-left: 8px; font-size: 11px; }
+.szcap { display: none; } .pkgh { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--tx2); padding: 12px 18px 4px; }
 .chip { border-radius: 16px; padding: 4px 12px; font-size: 13px; } .chip small { color: var(--tx2); } .chip.on small { color: #e3f2fd; }
 .lbl { font-size: 12px; color: var(--tx2); } .sep { width: 10px; } .custom input { width: 80px; padding: 4px 6px; } .custom select { padding: 3px; }
 #smenu button { white-space: nowrap; }
@@ -2295,7 +2310,9 @@ button.b { cursor: pointer; border: 0; font: inherit; font-size: 10px; } .rs { f
 :host([layout=phone]) #body { display: flex; flex-direction: column; overflow: visible; }
 :host([layout=phone]) #stage { order: 0; flex: none; } :host([layout=phone]) #left { order: 1; flex: none; }
 :host([layout=phone]) #stage { position: sticky; top: 0; z-index: 3; padding: 8px 10px; gap: 6px; }
-:host([layout=phone]) #sizes { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; width: 100%; scrollbar-width: none; }
+:host([layout=phone]) #sizes { flex-wrap: wrap; justify-content: flex-start; width: 100%; row-gap: 2px; }
+:host([layout=phone]) .szp { flex: 1; } :host([layout=phone]) .szb { flex: 1; min-width: 0; max-width: none; justify-content: space-between; } :host([layout=phone]) .szb small { display: none; }
+:host([layout=phone]) .mvsw { margin-right: 4px; } :host([layout=phone]) .szcap { display: block; width: 100%; text-align: right; font-size: 11px; color: var(--tx2); }
 :host([layout=phone]) #sizes .chip { flex: none; } :host([layout=phone]) .hint { display: none; }
 :host([layout=phone]) #device, :host([layout=two]) #device { box-shadow: 0 0 0 4px #000, 0 0 0 5px #2b2b2b; border-radius: 10px; }
 :host([layout=phone]) #left { width: auto; border: 0; padding: 10px 12px 20px; overflow: visible; }
